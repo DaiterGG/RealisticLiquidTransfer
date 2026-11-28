@@ -9,6 +9,7 @@ local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
 local DENSITY_SWAP_SPEED = 60
+local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
 
@@ -271,15 +272,17 @@ local function updateDensitySwapProgress(drops, dt)
             local distance = math.sqrt(
                 distanceX * distanceX + distanceY * distanceY
             )
+            local speed = drop.densitySwapSpeed or DENSITY_SWAP_SPEED
             drop.densitySwapProgress = math.min(
                 1,
                 drop.densitySwapProgress
-                    + dt * DENSITY_SWAP_SPEED / math.max(distance, 0.0001)
+                    + dt * speed / math.max(distance, 0.0001)
             )
             if drop.densitySwapProgress >= 1 then
                 drop.x = drop.densitySwapToX
                 drop.y = drop.densitySwapToY
                 drop.densitySwapProgress = -1
+                drop.densitySwapSpeed = nil
                 drop.densitySwapFromX = nil
                 drop.densitySwapFromY = nil
                 drop.densitySwapToX = nil
@@ -350,8 +353,16 @@ local function tryStartDensitySwaps(self)
             local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
             if higherDensityIndex then
                 local higherDensityDrop = drops[higherDensityIndex]
+                local swapSpeed = DENSITY_SWAP_SPEED * clamp(
+                    (higherDensityDrop.density - drop.density)
+                        / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
+                    0,
+                    1
+                )
                 drop.densitySwapProgress = 0
+                drop.densitySwapSpeed = swapSpeed
                 higherDensityDrop.densitySwapProgress = 0
+                higherDensityDrop.densitySwapSpeed = swapSpeed
                 drop.densitySwapFromX = drop.x
                 drop.densitySwapFromY = drop.y
                 drop.densitySwapToX = higherDensityDrop.x
