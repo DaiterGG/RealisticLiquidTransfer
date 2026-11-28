@@ -34,6 +34,9 @@ local bubbleSizeFalloff = 0.683335
 local bubbleOpacityFalloff = 5
 local activeControlTab = "liquid"
 local bubbleMotionStates = setmetatable({}, { __mode = "k" })
+local spinDropsActive = false
+local spinStates = setmetatable({}, { __mode = "k" })
+local spinAngularSpeed = 1.4
 local activeLiquidDropdownSlot
 local liquidDropdownScroll = 1
 local settingsPath = "settings.txt"
@@ -185,6 +188,72 @@ local function tankBounds()
     }
 end
 
+local function createSpinState(drop, bounds, index, dropCount)
+    local centerX = (bounds.left + bounds.right) * 0.5
+    local centerY = (bounds.top + bounds.bottom) * 0.5
+    local radiusX = math.max(1, (bounds.right - bounds.left) * 0.5 - drop.radius)
+    local radiusY = math.max(1, (bounds.bottom - bounds.top) * 0.5 - drop.radius)
+    local normalizedX = (drop.x - centerX) / radiusX
+    local normalizedY = (drop.y - centerY) / radiusY
+    local orbitRadius = math.sqrt(
+        normalizedX * normalizedX + normalizedY * normalizedY
+    )
+    local angle = math.atan2(normalizedY, normalizedX)
+
+    if orbitRadius < 0.08 then
+        angle = (index - 1) * math.pi * 2 / math.max(dropCount, 1)
+    end
+
+    return {
+        angle = angle,
+        orbitRadius = clamp(orbitRadius, 0.15, 0.9),
+    }
+end
+
+local function toggleSpinDrops(bounds)
+    spinDropsActive = not spinDropsActive
+    spinStates = setmetatable({}, { __mode = "k" })
+
+    if not spinDropsActive then
+        return
+    end
+
+    local dropCount = #simulation.drops
+    for index, drop in ipairs(simulation.drops) do
+        spinStates[drop] = createSpinState(drop, bounds, index, dropCount)
+        drop.densitySwapProgress = -1
+    end
+end
+
+local function updateSpinningDrops(dt, bounds)
+    local centerX = (bounds.left + bounds.right) * 0.5
+    local centerY = (bounds.top + bounds.bottom) * 0.5
+    local dropCount = #simulation.drops
+
+    for index, drop in ipairs(simulation.drops) do
+        local state = spinStates[drop]
+        if not state then
+            state = createSpinState(drop, bounds, index, dropCount)
+            spinStates[drop] = state
+        end
+
+        state.angle = (state.angle + spinAngularSpeed * dt) % (math.pi * 2)
+
+        local radiusX = math.max(1, (bounds.right - bounds.left) * 0.5 - drop.radius)
+        local radiusY = math.max(1, (bounds.bottom - bounds.top) * 0.5 - drop.radius)
+        local angleCos = math.cos(state.angle)
+        local angleSin = math.sin(state.angle)
+        local orbitX = radiusX * state.orbitRadius
+        local orbitY = radiusY * state.orbitRadius
+
+        drop.x = centerX + angleCos * orbitX
+        drop.y = centerY + angleSin * orbitY
+        drop.vx = -angleSin * orbitX * spinAngularSpeed
+        drop.vy = angleCos * orbitY * spinAngularSpeed
+        drop.densitySwapProgress = -1
+    end
+end
+
 local function ensureLiquidCanvases(bounds)
     local width = math.max(1, math.ceil((bounds.right - bounds.left) * fieldPixelsPerUnit))
     local height = math.max(1, math.ceil((bounds.bottom - bounds.top) * fieldPixelsPerUnit))
@@ -330,6 +399,7 @@ local function controlLayout()
         bubbleRiseSpeed = { labelX = 43, x = 150, y = height - 64, width = 300 },
         bubbleSizeFalloff = { labelX = 43, x = 150, y = height - 45, width = 300 },
         bubbleOpacityFalloff = { labelX = 43, x = 150, y = height - 26, width = 300 },
+        spinButton = { x = 310, y = height - 170, width = 126, height = 18 },
         groupStartY = height - 82,
         groupStep = 25,
     }
@@ -690,7 +760,11 @@ function love.update(dt)
 
     simulation:setBounds(tankBounds())
     if not paused then
-        simulation:update(dt)
+        if spinDropsActive then
+            updateSpinningDrops(dt, tankBounds())
+        else
+            simulation:update(dt)
+        end
     end
 end
 
@@ -872,6 +946,29 @@ function love.draw()
     drawTab(layout.liquidTab, "Liquid", activeControlTab == "liquid")
     drawTab(layout.bubbleTab, "Bubble", activeControlTab == "bubble")
     drawTab(layout.mercuryTab, "Mercury", activeControlTab == "mercury")
+    love.graphics.setColor(
+        spinDropsActive and 0.22 or 0.1,
+        spinDropsActive and 0.38 or 0.13,
+        spinDropsActive and 0.34 or 0.15,
+        1
+    )
+    love.graphics.rectangle(
+        "fill",
+        layout.spinButton.x,
+        layout.spinButton.y,
+        layout.spinButton.width,
+        layout.spinButton.height,
+        4,
+        4
+    )
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.printf(
+        spinDropsActive and "Stop spinning" or "Spin drops",
+        layout.spinButton.x,
+        layout.spinButton.y + 2,
+        layout.spinButton.width,
+        "center"
+    )
 
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.print("Drop radius", 43, layout.size.y - 7)
@@ -1133,6 +1230,15 @@ function love.mousepressed(x, y, button)
 
     if button == 1 then
         local layout = controlLayout()
+        if x >= layout.spinButton.x
+            and x <= layout.spinButton.x + layout.spinButton.width
+            and y >= layout.spinButton.y
+            and y <= layout.spinButton.y + layout.spinButton.height
+        then
+            toggleSpinDrops(tankBounds())
+            return
+        end
+
         if math.abs(y - layout.liquidTab.y) <= 10
             and x >= layout.liquidTab.x
             and x <= layout.liquidTab.x + layout.liquidTab.width
