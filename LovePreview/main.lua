@@ -25,13 +25,13 @@ local neighborAlphaInfluence = 1
 local colorLeakInfluence = 1
 local alphaFalloffExponent = 4
 local colorFalloffExponent = 4
-local bubbleOpacity = 0.35
-local bubbleRimWidth = 2.5
-local bubbleMinSize = 3
-local bubbleMaxSize = 10
-local bubbleRiseSpeed = 0.2
-local bubbleSizeFalloff = 2
-local bubbleOpacityFalloff = 2
+local bubbleOpacity = 0.283335
+local bubbleRimWidth = 5
+local bubbleMinSize = 3.216673
+local bubbleMaxSize = 7.110013
+local bubbleRiseSpeed = 0.283335
+local bubbleSizeFalloff = 0.683335
+local bubbleOpacityFalloff = 5
 local activeControlTab = "liquid"
 local bubbleMotionStates = setmetatable({}, { __mode = "k" })
 local activeLiquidDropdownSlot
@@ -40,22 +40,21 @@ local settingsPath = "settings.txt"
 local materialTextureCache = {}
 local fallbackMaterialTexture
 local mercuryParameterDefinitions = {
-    { key = "motionStart", uniform = "mercuryMotionStart", label = "Motion deadzone", minimum = 0, maximum = 0.65, default = 0.14, format = "%.2f" },
-    { key = "motionRange", uniform = "mercuryMotionRange", label = "Motion response", minimum = 0.02, maximum = 0.7, default = 0.22, format = "%.2f" },
-    { key = "flowShift", uniform = "mercuryFlowShift", label = "Flow shift", minimum = 0, maximum = 0.4, default = 0.09, format = "%.2f" },
-    { key = "flowWobble", uniform = "mercuryFlowWobble", label = "Flow wobble", minimum = 0, maximum = 0.15, default = 0.025, format = "%.3f" },
-    { key = "patternScale", uniform = "mercuryPatternScale", label = "Pattern scale", minimum = 2, maximum = 48, default = 16, format = "%.1fx" },
-    { key = "patternContrast", uniform = "mercuryPatternContrast", label = "Pattern contrast", minimum = 0.01, maximum = 0.5, default = 0.16, format = "%.2f" },
-    { key = "patternStart", uniform = "mercuryPatternStart", label = "Pattern onset", minimum = 0, maximum = 0.8, default = 0.2, format = "%.2f" },
-    { key = "patternRange", uniform = "mercuryPatternRange", label = "Pattern ramp", minimum = 0.02, maximum = 0.8, default = 0.4, format = "%.2f" },
-    { key = "patternAmount", uniform = "mercuryPatternAmount", label = "Pattern amount", minimum = 0, maximum = 1, default = 1, format = "%.0f%%", displayScale = 100 },
-    { key = "spotStart", uniform = "mercurySpotStart", label = "Spot onset", minimum = 0, maximum = 0.95, default = 0.55, format = "%.2f" },
-    { key = "spotRange", uniform = "mercurySpotRange", label = "Spot ramp", minimum = 0.01, maximum = 0.8, default = 0.3, format = "%.2f" },
-    { key = "spotIntensity", uniform = "mercurySpotIntensity", label = "Spot intensity", minimum = 0, maximum = 1, default = 0.94, format = "%.0f%%", displayScale = 100 },
-    { key = "reflection", uniform = "mercuryReflection", label = "Reflection", minimum = 0, maximum = 1, default = 0.32, format = "%.0f%%", displayScale = 100 },
-    { key = "edgeReflection", uniform = "mercuryEdgeReflection", label = "Edge highlight", minimum = 0, maximum = 1, default = 0.28, format = "%.0f%%", displayScale = 100 },
-    { key = "blackLevel", uniform = "mercuryBlackLevel", label = "Black level", minimum = 0, maximum = 0.2, default = 0.008, format = "%.3f" },
-    { key = "whiteLevel", uniform = "mercuryWhiteLevel", label = "White level", minimum = 0.5, maximum = 1.5, default = 0.92, format = "%.2f" },
+    { key = "motionStart", uniform = "mercuryMotionStart", label = "Motion deadzone", minimum = 0, maximum = 0.65, default = 0, format = "%.2f" },
+    { key = "motionRange", uniform = "mercuryMotionRange", label = "Motion response", minimum = 0.02, maximum = 0.7, default = 0.7, format = "%.2f" },
+    { key = "reflection", uniform = "mercuryReflection", label = "Reflection", minimum = 0, maximum = 1, default = 0, format = "%.0f%%", displayScale = 100 },
+    { key = "edgeReflection", uniform = "mercuryEdgeReflection", label = "Edge highlight", minimum = 0, maximum = 1, default = 1, format = "%.0f%%", displayScale = 100 },
+    { key = "blackLevel", uniform = "mercuryBlackLevel", label = "Black level", minimum = 0, maximum = 2, default = 1.324608, format = "%.2f" },
+    { key = "blackRed", uniform = "mercuryBlackR", label = "Black color R", minimum = 0, maximum = 1, default = 0, format = "%.2f" },
+    { key = "blackGreen", uniform = "mercuryBlackG", label = "Black color G", minimum = 0, maximum = 1, default = 0, format = "%.2f" },
+    { key = "blackBlue", uniform = "mercuryBlackB", label = "Black color B", minimum = 0, maximum = 1, default = 0, format = "%.2f" },
+    { key = "whiteLevel", uniform = "mercuryWhiteLevel", label = "White level", minimum = 0, maximum = 4, default = 0.806284, format = "%.2f" },
+    { key = "whiteRed", uniform = "mercuryWhiteR", label = "White color R", minimum = 0, maximum = 1, default = 1, format = "%.2f" },
+    { key = "whiteGreen", uniform = "mercuryWhiteG", label = "White color G", minimum = 0, maximum = 1, default = 1, format = "%.2f" },
+    { key = "whiteBlue", uniform = "mercuryWhiteB", label = "White color B", minimum = 0, maximum = 1, default = 1, format = "%.2f" },
+    { key = "cycleCount", uniform = "mercuryCycleCount", label = "Motion cycles", minimum = 1, maximum = 5, default = 2, format = "%.0f", step = 1 },
+    { key = "cycleStrength", uniform = "mercuryCycleStrength", label = "Cycle strength", minimum = 0, maximum = 1, default = 0.240838, format = "%.0f%%", displayScale = 100 },
+    { key = "cycleShape", uniform = "mercuryCycleShape", label = "Cycle shape", minimum = 0.25, maximum = 3, default = 0.732331, format = "%.2f" },
 }
 local mercuryParameters = {}
 
@@ -403,8 +402,13 @@ local function setControlValue(control, x)
     local value = sliderValue(control.slider, x)
     if control.kind == "mercury" then
         local parameter = control.parameter
-        mercuryParameters[control.key] =
+        local parameterValue =
             parameter.minimum + value * (parameter.maximum - parameter.minimum)
+        if parameter.step then
+            parameterValue = math.floor(parameterValue / parameter.step + 0.5)
+                * parameter.step
+        end
+        mercuryParameters[control.key] = parameterValue
     elseif control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
     elseif control.kind == "borderOpacity" then
@@ -650,13 +654,13 @@ function love.load()
     colorLeakInfluence = (savedSettings.colorLeak or 0.2) * 5
     alphaFalloffExponent = (savedSettings.alphaFalloff or 0.2) * 20
     colorFalloffExponent = (savedSettings.colorFalloff or 0.2) * 20
-    bubbleOpacity = (savedSettings.bubbleOpacity or 0.07) * 5
-    bubbleRimWidth = (savedSettings.bubbleRimWidth or 0.5) * 5
-    bubbleMinSize = 1 + (savedSettings.bubbleMinSize or (2 / 19)) * 19
-    bubbleMaxSize = 1 + (savedSettings.bubbleMaxSize or (9 / 39)) * 39
-    bubbleRiseSpeed = (savedSettings.bubbleRiseSpeed or 0.04) * 5
-    bubbleSizeFalloff = (savedSettings.bubbleSizeFalloff or 0.4) * 5
-    bubbleOpacityFalloff = (savedSettings.bubbleOpacityFalloff or 0.4) * 5
+    bubbleOpacity = (savedSettings.bubbleOpacity or 0.056667) * 5
+    bubbleRimWidth = (savedSettings.bubbleRimWidth or 1) * 5
+    bubbleMinSize = 1 + (savedSettings.bubbleMinSize or 0.116667) * 19
+    bubbleMaxSize = 1 + (savedSettings.bubbleMaxSize or 0.156667) * 39
+    bubbleRiseSpeed = (savedSettings.bubbleRiseSpeed or 0.056667) * 5
+    bubbleSizeFalloff = (savedSettings.bubbleSizeFalloff or 0.136667) * 5
+    bubbleOpacityFalloff = (savedSettings.bubbleOpacityFalloff or 1) * 5
     local selectedLiquidIndices = {}
     for kind = 1, 3 do
         local normalizedIndex = savedSettings["liquid_" .. kind]
@@ -767,7 +771,6 @@ function love.draw()
         shader:send("lightMaterial", lightOverride.metallic)
         shader:send("mediumMaterial", mediumOverride.metallic)
         shader:send("heavyMaterial", heavyOverride.metallic)
-        shader:send("time", love.timer.getTime())
         for _, parameter in ipairs(mercuryParameterDefinitions) do
             shader:send(parameter.uniform, mercuryParameters[parameter.key])
         end
