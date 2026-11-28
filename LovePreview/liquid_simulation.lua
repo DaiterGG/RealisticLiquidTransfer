@@ -8,7 +8,7 @@ local GRAVITY = 430
 local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
-local DENSITY_SWAP_DURATION = 1
+local DENSITY_SWAP_SPEED = 60
 local DENSITY_SWAP_MAXIMUM_SPEED = 8
 local MOD_DEFAULT_DROP_RADIUS = 0.95
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
@@ -265,11 +265,20 @@ local function isDensitySwapActive(drop)
     return drop.densitySwapProgress and drop.densitySwapProgress >= 0
 end
 
+local function hasActiveDensitySwap(drops)
+    for _, drop in ipairs(drops) do
+        if isDensitySwapActive(drop) then
+            return true
+        end
+    end
+    return false
+end
+
 local function updateDensitySwapProgress(drops, dt)
     for _, drop in ipairs(drops) do
         if isDensitySwapActive(drop) then
-            local duration = drop.densitySwapDuration or DENSITY_SWAP_DURATION
-            drop.densitySwapProgress = drop.densitySwapProgress + dt / duration
+            drop.densitySwapProgress = drop.densitySwapProgress
+                + dt / drop.densitySwapDuration
             if drop.densitySwapProgress >= 1 then
                 drop.densitySwapProgress = -1
                 drop.densitySwapDuration = nil
@@ -331,7 +340,7 @@ local function tryStartDensitySwaps(self)
     local drops = self.drops
     local count = #drops
     if count == 0 then
-        return false
+        return
     end
 
     local candidatesToCheck = math.min(count, DENSITY_SWAP_CANDIDATE_BUDGET)
@@ -348,8 +357,10 @@ local function tryStartDensitySwaps(self)
             local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
             if higherDensityIndex then
                 local higherDensityDrop = drops[higherDensityIndex]
-                local duration = DENSITY_SWAP_DURATION
-                    * (0.75 + love.math.random() * 0.5)
+                local dx = higherDensityDrop.x - drop.x
+                local dy = higherDensityDrop.y - drop.y
+                local duration = math.sqrt(dx * dx + dy * dy)
+                    / DENSITY_SWAP_SPEED
                 drop.densitySwapProgress = 0
                 drop.densitySwapDuration = duration
                 higherDensityDrop.densitySwapProgress = 0
@@ -363,17 +374,14 @@ local function tryStartDensitySwaps(self)
                 drop.y, higherDensityDrop.y = higherDensityDrop.y, drop.y
                 drop.vx, drop.vy = 0, 0
                 higherDensityDrop.vx, higherDensityDrop.vy = 0, 0
-                return true
+                return
             end
         end
     end
-
-    return false
 end
 
 function Simulation:update(dt)
     self.accumulator = self.accumulator + math.min(dt, 0.05)
-    local startedSwapThisUpdate = false
 
     while self.accumulator >= FIXED_STEP do
         local step = FIXED_STEP
@@ -397,8 +405,8 @@ function Simulation:update(dt)
             containDrop(drop, self.bounds)
         end
 
-        if not startedSwapThisUpdate then
-            startedSwapThisUpdate = tryStartDensitySwaps(self)
+        if not hasActiveDensitySwap(self.drops) then
+            tryStartDensitySwaps(self)
         end
     end
 end
@@ -409,9 +417,8 @@ function Simulation:getVisualPosition(drop)
         return drop.x, drop.y
     end
 
-    local easedProgress = progress * progress * (3 - 2 * progress)
-    return drop.densitySwapFromX + (drop.x - drop.densitySwapFromX) * easedProgress,
-        drop.densitySwapFromY + (drop.y - drop.densitySwapFromY) * easedProgress
+    return drop.densitySwapFromX + (drop.x - drop.densitySwapFromX) * progress,
+        drop.densitySwapFromY + (drop.y - drop.densitySwapFromY) * progress
 end
 
 function Simulation:countByType()
