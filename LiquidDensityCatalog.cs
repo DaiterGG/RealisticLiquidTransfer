@@ -74,7 +74,7 @@ internal static class LiquidDensityCatalog
             ("Bio-chem fluid", 1.02f),
             ("Blood", 1.06f),
             ("Groundwater", 1.00f),
-            ("Lumalgae", 1.02f),
+            ("Lumalgae", 0.50f),
             ("Mold", 1.10f),
             ("Red blood", 1.06f),
             ("Red sludge", 1.20f),

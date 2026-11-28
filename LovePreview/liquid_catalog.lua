@@ -36,7 +36,7 @@ return {
     { id = "lrdserum", name = "L.R.D. Serum", density = 1.03, opacity = 0.72, color = { 0.831373, 0.796078, 0.529412 } },
     { id = "lemonade", name = "Lemonade", density = 1.04, opacity = 0.36, color = { 1.000000, 0.968627, 0.380392 } },
     { id = "localanesthetic", name = "Local anesthetic", density = 1.00, opacity = 0.24, color = { 0.807843, 0.729412, 1.000000 } },
-    { id = "lumalgae", name = "Lumalgae", density = 1.02, opacity = 0.92, color = { 0.129412, 0.600000, 0.000000 } },
+    { id = "lumalgae", name = "Lumalgae", density = 0.50, opacity = 0.92, color = { 0.129412, 0.600000, 0.000000 } },
     { id = "midgradestimulant", name = "Medical-grade stimulant", density = 1.00, opacity = 0.68, color = { 0.819608, 0.819608, 0.819608 } },
     { id = "mercury", name = "Mercury", density = 13.55, opacity = 1.00, color = { 0.301961, 0.301961, 0.301961 } },
     { id = "milk", name = "Milk", density = 1.03, opacity = 0.96, color = { 1.000000, 1.000000, 1.000000 } },
