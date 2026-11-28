@@ -1085,7 +1085,7 @@ internal sealed class LiquidSimulation
     {
         Array.Clear(containerInflowTotals, 0, containerInflowTotals.Length);
         SetSurfaceShaderEnabled(true);
-        SetColorTransitionSharpness(2f);
+        SetColorTransitionSharpness(0f);
         SetSimulationFrozen(frozen);
         SetDropCollisionPasses(DefaultDropCollisionPasses);
         SetCollisionCorrectionPercent(DefaultCollisionCorrectionPercent);

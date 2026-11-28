@@ -164,14 +164,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float blend = saturate(
                     dot(centerPremultiplied - beforePremultiplied, colorSpan)
                     / strongestContrast);
-                float configuredSharpness = saturate(_ColorTransitionSharpness / 3.0);
-                float opacityContrast = abs(colorBefore.a - colorAfter.a);
-                float sharpness = max(configuredSharpness, opacityContrast);
-                if (sharpness < 0.0001)
-                {
-                    return centerColor;
-                }
-
+                float sharpness = saturate(_ColorTransitionSharpness / 3.0);
                 float transitionWidth = lerp(1.0, 0.08, sharpness);
                 float splineBlend = smoothstep(
                     0.5 - transitionWidth * 0.5,
@@ -194,11 +187,14 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float4 sampledLiquidColor = tex2D(_LiquidColorTex, input.uv);
                 float2 screenDx = ddx(input.uv);
                 float2 screenDy = ddy(input.uv);
-                sampledLiquidColor = SharpenLiquidColorTransition(
-                    input.uv,
-                    screenDx,
-                    screenDy,
-                    sampledLiquidColor);
+                if (_ColorTransitionSharpness > 0.0)
+                {
+                    sampledLiquidColor = SharpenLiquidColorTransition(
+                        input.uv,
+                        screenDx,
+                        screenDy,
+                        sampledLiquidColor);
+                }
 
                 float leftDensity = tex2D(_MainTex, input.uv - float2(_MainTex_TexelSize.x, 0.0)).r;
                 float rightDensity = tex2D(_MainTex, input.uv + float2(_MainTex_TexelSize.x, 0.0)).r;
@@ -212,15 +208,18 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float trailingEdge = saturate(dot(normal.xy, -velocityDirection)) * velocityMagnitude;
                 float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
                 float diffuse = 0.58 + 0.42 * saturate(dot(normal, lightDirection));
+                float3 halfDirection = normalize(lightDirection + float3(0.0, 0.0, 1.0));
+                float specular = pow(saturate(dot(normal, halfDirection)), 28.0);
                 float alpha = smoothstep(0.44, 0.56, density);
-                float edge = 1.0 - smoothstep(0.44, 0.78, density);
+                float edge = 1.0 - smoothstep(0.55, 0.8, density);
 
                 fixed4 color = fixed4(
                     sampledLiquidColor.rgb,
                     input.color.a * sampledLiquidColor.a);
                 color.rgb *= diffuse;
-                color.rgb *= lerp(1.0, 0.22, edge);
+                color.rgb = lerp(color.rgb * 0.62, color.rgb, 1.0 - edge * 0.35);
                 color.rgb = lerp(color.rgb, color.rgb * float3(0.62, 0.78, 0.96), trailingEdge * 0.35);
+                color.rgb += specular * 0.28;
                 color.a *= alpha;
 
                 #ifdef UNITY_UI_CLIP_RECT

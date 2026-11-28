@@ -4,6 +4,7 @@ extern vec2 velocity;
 extern number dropOpacity;
 extern number dropGroup;
 extern number dropRadius;
+extern number borderOpacityInfluence;
 extern number fieldMode;
 
 vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
@@ -51,18 +52,22 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
 
     if (fieldMode < 1.5)
     {
+        number groupWeight = mix(
+            contribution,
+            dropOpacity * contribution,
+            clamp(borderOpacityInfluence, 0.0, 1.0));
         vec3 groupWeights = vec3(0.0);
         if (dropGroup < 0.5)
         {
-            groupWeights.r = dropOpacity * contribution;
+            groupWeights.r = groupWeight;
         }
         else if (dropGroup < 1.5)
         {
-            groupWeights.g = dropOpacity * contribution;
+            groupWeights.g = groupWeight;
         }
         else
         {
-            groupWeights.b = dropOpacity * contribution;
+            groupWeights.b = groupWeight;
         }
         return vec4(groupWeights, 0.0);
     }

@@ -22,3 +22,8 @@ After making changes commit all task changes on current branch.
   ```powershell
   & .\tools\LiquidSimulationDiagnostics\Run.ps1 -Scenario <scenario>
   ```
+
+## Working on Love2D shaders
+Be as quick as possible, only think on the actual shader math and approaches, don't touch git don't read other files
+when possible make changes only to shader file so hot reload can pick changes up
+when asked to make a slider, provide huge range for it

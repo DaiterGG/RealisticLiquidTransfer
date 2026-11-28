@@ -1,31 +1,53 @@
 local Simulation = {}
 Simulation.__index = Simulation
 
-Simulation.types = {
-    { name = "Light", density = 0.65, hue = 0.54, saturation = 0.72, value = 1.0, opacity = 1.0, color = { 0.28, 0.78, 1.0 } },
-    { name = "Medium", density = 1.0, hue = 0.36, saturation = 0.61, value = 1.0, opacity = 1.0, color = { 0.35, 0.9, 0.46 } },
-    { name = "Heavy", density = 1.45, hue = 0.05, saturation = 0.8, value = 1.0, opacity = 1.0, color = { 1.0, 0.42, 0.2 } },
-}
+Simulation.liquidCatalog = require("liquid_catalog")
 
 local DROP_COUNT = 198
 local GRAVITY = 430
 local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
+local DENSITY_SWAP_DURATION = 1
+local DENSITY_SWAP_MAXIMUM_SPEED = 8
+local MOD_DEFAULT_DROP_RADIUS = 0.95
+local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
+local DENSITY_SWAP_CANDIDATE_BUDGET = 96
+local MAXIMUM_DENSITY_SWAP_PAIRS_PER_STEP = 2
 
 Simulation.defaultDropRadius = 30
+
+local liquidIndexById = {}
+for index, liquid in ipairs(Simulation.liquidCatalog) do
+    liquidIndexById[liquid.id] = index
+end
+Simulation.defaultLiquidIndices = {
+    liquidIndexById.alcohol,
+    liquidIndexById.water,
+    liquidIndexById.mercury,
+}
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
-function Simulation.new(bounds)
+function Simulation.new(bounds, selectedLiquidIndices)
     local self = setmetatable({
         bounds = bounds,
         drops = {},
         accumulator = 0,
         dropRadius = Simulation.defaultDropRadius,
+        densitySwapScanCursor = 1,
+        types = {},
+        selectedLiquidIndices = {},
     }, Simulation)
+    for kind = 1, 3 do
+        local catalogIndex = selectedLiquidIndices and selectedLiquidIndices[kind]
+            or Simulation.defaultLiquidIndices[kind]
+        catalogIndex = math.floor(clamp(catalogIndex, 1, #Simulation.liquidCatalog))
+        self.types[kind] = Simulation.liquidCatalog[catalogIndex]
+        self.selectedLiquidIndices[kind] = catalogIndex
+    end
     self:reset(bounds)
     return self
 end
@@ -39,89 +61,29 @@ function Simulation:setDropRadius(radius)
     end
 end
 
-local function hueToColor(hue, saturation, value)
-    value = value or 1
-    local sector = hue * 6
-    local index = math.floor(sector)
-    local fraction = sector - index
-    local p = value * (1 - saturation)
-    local q = value * (1 - saturation * fraction)
-    local t = value * (1 - saturation * (1 - fraction))
-    local colors = {
-        { value, t, p },
-        { q, value, p },
-        { p, value, t },
-        { p, q, value },
-        { t, p, value },
-        { value, p, q },
-    }
-    return colors[index % 6 + 1]
-end
-Simulation.colorForHue = hueToColor
+function Simulation:setTypeLiquid(kind, catalogIndex)
+    if type(kind) ~= "number"
+        or type(catalogIndex) ~= "number"
+        or kind < 1
+        or kind > #self.types
+        or kind % 1 ~= 0
+    then
+        return false
+    end
 
-local function updateLiquidColor(liquid)
-    local color = hueToColor(liquid.hue, liquid.saturation, liquid.value)
-    liquid.color[1], liquid.color[2], liquid.color[3] = color[1], color[2], color[3]
-end
-
-function Simulation:setTypeHue(kind, hue)
-    local liquid = Simulation.types[kind]
+    catalogIndex = math.floor(catalogIndex)
+    local liquid = Simulation.liquidCatalog[catalogIndex]
     if not liquid then
         return false
     end
 
-    liquid.hue = clamp(hue, 0, 1)
-    updateLiquidColor(liquid)
-    return true
-end
-
-function Simulation:setTypeSaturation(kind, saturation)
-    local liquid = Simulation.types[kind]
-    if not liquid then
-        return false
-    end
-
-    liquid.saturation = clamp(saturation, 0, 1)
-    updateLiquidColor(liquid)
-    return true
-end
-
-function Simulation:setTypeValue(kind, value)
-    local liquid = Simulation.types[kind]
-    if not liquid then
-        return false
-    end
-
-    liquid.value = clamp(value, 0, 1)
-    updateLiquidColor(liquid)
-    return true
-end
-
-function Simulation:setTypeOpacity(kind, opacity)
-    local liquid = Simulation.types[kind]
-    if not liquid then
-        return false
-    end
-
-    liquid.opacity = clamp(opacity, 0, 1)
-    for _, drop in ipairs(self.drops) do
-        if drop.kind == kind then
-            drop.opacity = liquid.opacity
-        end
-    end
-    return true
-end
-
-function Simulation:setTypeDensity(kind, density)
-    local liquid = Simulation.types[kind]
-    if not liquid then
-        return false
-    end
-
-    liquid.density = clamp(density, 0.4, 1.8)
+    self.types[kind] = liquid
+    self.selectedLiquidIndices[kind] = catalogIndex
     for _, drop in ipairs(self.drops) do
         if drop.kind == kind then
             drop.density = liquid.density
+            drop.opacity = liquid.opacity
+            drop.color = liquid.color
         end
     end
     return true
@@ -139,11 +101,12 @@ function Simulation:reset(bounds)
     self:setBounds(bounds)
     self.drops = {}
     self.accumulator = 0
+    self.densitySwapScanCursor = 1
 
     local kinds = {}
-    local countPerType = math.floor(DROP_COUNT / #Simulation.types)
-    local remainder = DROP_COUNT % #Simulation.types
-    for kind in ipairs(Simulation.types) do
+    local countPerType = math.floor(DROP_COUNT / #self.types)
+    local remainder = DROP_COUNT % #self.types
+    for kind in ipairs(self.types) do
         local count = countPerType + (kind <= remainder and 1 or 0)
         for _ = 1, count do
             kinds[#kinds + 1] = kind
@@ -180,7 +143,7 @@ function Simulation:reset(bounds)
 end
 
 function Simulation:addDrop(kind, x, y)
-    local liquid = Simulation.types[kind]
+    local liquid = self.types[kind]
     if not liquid then
         return false
     end
@@ -300,12 +263,125 @@ local function containDrop(drop, bounds)
     end
 end
 
+local function isDensitySwapActive(drop)
+    return drop.densitySwapProgress and drop.densitySwapProgress >= 0
+end
+
+local function updateDensitySwapProgress(drops, dt)
+    for _, drop in ipairs(drops) do
+        if isDensitySwapActive(drop) then
+            drop.densitySwapProgress = drop.densitySwapProgress + dt / DENSITY_SWAP_DURATION
+            if drop.densitySwapProgress >= 1 then
+                drop.densitySwapProgress = -1
+            end
+        end
+    end
+end
+
+local function isContained(drop, bounds)
+    return drop.x >= bounds.left + drop.radius
+        and drop.x <= bounds.right - drop.radius
+        and drop.y >= bounds.top + drop.radius
+        and drop.y <= bounds.bottom - drop.radius
+end
+
+local function isWithinDensitySwapSpeed(drop)
+    local maximumSpeed = DENSITY_SWAP_MAXIMUM_SPEED
+        * drop.radius
+        / MOD_DEFAULT_DROP_RADIUS
+    return drop.vx * drop.vx + drop.vy * drop.vy <= maximumSpeed * maximumSpeed
+end
+
+local function findHigherDensityDrop(drops, dropIndex)
+    local drop = drops[dropIndex]
+    local radius = drop.radius
+    local maximumOffsetSquared = radius * radius * 0.85 * 0.85
+    local targetOffsets = {
+        { x = 0, y = -radius * 2 },
+        { x = -radius, y = -radius * math.sqrt(3) },
+        { x = radius, y = -radius * math.sqrt(3) },
+    }
+    local highestDensity = drop.density + DENSITY_SWAP_COMPARISON_TOLERANCE
+    local higherDensityIndex
+
+    for neighborIndex, neighbor in ipairs(drops) do
+        if neighborIndex ~= dropIndex
+            and not isDensitySwapActive(neighbor)
+            and isWithinDensitySwapSpeed(neighbor)
+            and neighbor.density > highestDensity
+        then
+            local dx = neighbor.x - drop.x
+            local dy = neighbor.y - drop.y
+            for _, offset in ipairs(targetOffsets) do
+                local offsetX = dx - offset.x
+                local offsetY = dy - offset.y
+                if offsetX * offsetX + offsetY * offsetY <= maximumOffsetSquared then
+                    highestDensity = neighbor.density
+                    higherDensityIndex = neighborIndex
+                    break
+                end
+            end
+        end
+    end
+
+    return higherDensityIndex
+end
+
+local function tryStartDensitySwaps(self)
+    local drops = self.drops
+    local count = #drops
+    if count == 0 then
+        return
+    end
+
+    self.densitySwapScanCursor = (self.densitySwapScanCursor - 1) % count + 1
+    local candidatesToCheck = math.min(count, DENSITY_SWAP_CANDIDATE_BUDGET)
+    local pendingPairs = {}
+
+    for _ = 1, candidatesToCheck do
+        local dropIndex = self.densitySwapScanCursor
+        self.densitySwapScanCursor = self.densitySwapScanCursor % count + 1
+        local drop = drops[dropIndex]
+
+        if not isDensitySwapActive(drop)
+            and isWithinDensitySwapSpeed(drop)
+            and isContained(drop, self.bounds)
+        then
+            local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
+            if higherDensityIndex then
+                local higherDensityDrop = drops[higherDensityIndex]
+                drop.densitySwapProgress = 0
+                higherDensityDrop.densitySwapProgress = 0
+                pendingPairs[#pendingPairs + 1] = { dropIndex, higherDensityIndex }
+                if #pendingPairs >= MAXIMUM_DENSITY_SWAP_PAIRS_PER_STEP then
+                    break
+                end
+            end
+        end
+    end
+
+    for _, pair in ipairs(pendingPairs) do
+        local drop = drops[pair[1]]
+        local higherDensityDrop = drops[pair[2]]
+        drop.densitySwapFromX = drop.x
+        drop.densitySwapFromY = drop.y
+        higherDensityDrop.densitySwapFromX = higherDensityDrop.x
+        higherDensityDrop.densitySwapFromY = higherDensityDrop.y
+
+        drop.x, higherDensityDrop.x = higherDensityDrop.x, drop.x
+        drop.y, higherDensityDrop.y = higherDensityDrop.y, drop.y
+        drop.vx, drop.vy = 0, 0
+        higherDensityDrop.vx, higherDensityDrop.vy = 0, 0
+    end
+end
+
 function Simulation:update(dt)
     self.accumulator = self.accumulator + math.min(dt, 0.05)
 
     while self.accumulator >= FIXED_STEP do
         local step = FIXED_STEP
         self.accumulator = self.accumulator - step
+        updateDensitySwapProgress(self.drops, step)
 
         for _, drop in ipairs(self.drops) do
             drop.vy = drop.vy + GRAVITY * step
@@ -323,11 +399,27 @@ function Simulation:update(dt)
         for _, drop in ipairs(self.drops) do
             containDrop(drop, self.bounds)
         end
+
+        tryStartDensitySwaps(self)
     end
 end
 
+function Simulation:getVisualPosition(drop)
+    local progress = drop.densitySwapProgress
+    if not progress or progress < 0 then
+        return drop.x, drop.y
+    end
+
+    local easedProgress = progress * progress * (3 - 2 * progress)
+    return drop.densitySwapFromX + (drop.x - drop.densitySwapFromX) * easedProgress,
+        drop.densitySwapFromY + (drop.y - drop.densitySwapFromY) * easedProgress
+end
+
 function Simulation:countByType()
-    local counts = { 0, 0, 0 }
+    local counts = {}
+    for kind in ipairs(self.types) do
+        counts[kind] = 0
+    end
     for _, drop in ipairs(self.drops) do
         counts[drop.kind] = counts[drop.kind] + 1
     end
