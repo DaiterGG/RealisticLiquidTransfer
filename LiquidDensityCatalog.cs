@@ -150,7 +150,7 @@ internal static class LiquidDensityCatalog
 
 internal static class LiquidTransparencyCatalog
 {
-    private static readonly Dictionary<string, int> TransparencyPercentByLiquidId =
+    private static readonly Dictionary<string, float> TransparencyPercentByLiquidId =
         CreateTransparencyPercentMap();
 
     internal static bool TryGetAlpha(string liquidId, out float alpha)
@@ -168,9 +168,9 @@ internal static class LiquidTransparencyCatalog
         return true;
     }
 
-    private static Dictionary<string, int> CreateTransparencyPercentMap()
+    private static Dictionary<string, float> CreateTransparencyPercentMap()
     {
-        var definitions = new (string LiquidId, int TransparencyPercent)[]
+        var definitions = new (string LiquidId, float TransparencyPercent)[]
         {
             ("water", 100),
             ("carbonatedwater", 95),
@@ -190,7 +190,7 @@ internal static class LiquidTransparencyCatalog
             ("highgradestimulant", 95),
             ("midgradestimulant", 40),
             ("lowgradestimulant", 90),
-            ("applejuice", 65),
+            ("applejuice", 87.5f),
             ("orangejuice", 15),
             ("lemonade", 80),
             ("urine", 85),
@@ -236,7 +236,7 @@ internal static class LiquidTransparencyCatalog
             ("redblood", 5),
             ("alienblood", 0),
             ("disinfectant", 90),
-            ("groundwater", 65),
+            ("groundwater", 100f),
             ("lumalgae", 10),
             ("redsludge", 0),
             ("oil", 90),
@@ -248,7 +248,7 @@ internal static class LiquidTransparencyCatalog
             ("refinedjuice", 75)
         };
 
-        var transparencies = new Dictionary<string, int>(
+        var transparencies = new Dictionary<string, float>(
             definitions.Length,
             StringComparer.Ordinal);
         foreach (var definition in definitions)
