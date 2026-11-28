@@ -39,6 +39,29 @@ local liquidDropdownScroll = 1
 local settingsPath = "settings.txt"
 local materialTextureCache = {}
 local fallbackMaterialTexture
+local mercuryParameterDefinitions = {
+    { key = "motionStart", uniform = "mercuryMotionStart", label = "Motion deadzone", minimum = 0, maximum = 0.65, default = 0.14, format = "%.2f" },
+    { key = "motionRange", uniform = "mercuryMotionRange", label = "Motion response", minimum = 0.02, maximum = 0.7, default = 0.22, format = "%.2f" },
+    { key = "flowShift", uniform = "mercuryFlowShift", label = "Flow shift", minimum = 0, maximum = 0.4, default = 0.09, format = "%.2f" },
+    { key = "flowWobble", uniform = "mercuryFlowWobble", label = "Flow wobble", minimum = 0, maximum = 0.15, default = 0.025, format = "%.3f" },
+    { key = "patternScale", uniform = "mercuryPatternScale", label = "Pattern scale", minimum = 2, maximum = 48, default = 16, format = "%.1fx" },
+    { key = "patternContrast", uniform = "mercuryPatternContrast", label = "Pattern contrast", minimum = 0.01, maximum = 0.5, default = 0.16, format = "%.2f" },
+    { key = "patternStart", uniform = "mercuryPatternStart", label = "Pattern onset", minimum = 0, maximum = 0.8, default = 0.2, format = "%.2f" },
+    { key = "patternRange", uniform = "mercuryPatternRange", label = "Pattern ramp", minimum = 0.02, maximum = 0.8, default = 0.4, format = "%.2f" },
+    { key = "patternAmount", uniform = "mercuryPatternAmount", label = "Pattern amount", minimum = 0, maximum = 1, default = 1, format = "%.0f%%", displayScale = 100 },
+    { key = "spotStart", uniform = "mercurySpotStart", label = "Spot onset", minimum = 0, maximum = 0.95, default = 0.55, format = "%.2f" },
+    { key = "spotRange", uniform = "mercurySpotRange", label = "Spot ramp", minimum = 0.01, maximum = 0.8, default = 0.3, format = "%.2f" },
+    { key = "spotIntensity", uniform = "mercurySpotIntensity", label = "Spot intensity", minimum = 0, maximum = 1, default = 0.94, format = "%.0f%%", displayScale = 100 },
+    { key = "reflection", uniform = "mercuryReflection", label = "Reflection", minimum = 0, maximum = 1, default = 0.32, format = "%.0f%%", displayScale = 100 },
+    { key = "edgeReflection", uniform = "mercuryEdgeReflection", label = "Edge highlight", minimum = 0, maximum = 1, default = 0.28, format = "%.0f%%", displayScale = 100 },
+    { key = "blackLevel", uniform = "mercuryBlackLevel", label = "Black level", minimum = 0, maximum = 0.2, default = 0.008, format = "%.3f" },
+    { key = "whiteLevel", uniform = "mercuryWhiteLevel", label = "White level", minimum = 0.5, maximum = 1.5, default = 0.92, format = "%.2f" },
+}
+local mercuryParameters = {}
+
+for _, parameter in ipairs(mercuryParameterDefinitions) do
+    mercuryParameters[parameter.key] = parameter.default
+end
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -76,6 +99,7 @@ local function getMaterialOverride(liquid)
         enabled = texture ~= nil and 1 or 0,
         unlit = override.unlit and 1 or 0,
         metallic = override.metallic and 1 or 0,
+        velocityDriven = override.velocityDriven and 1 or 0,
     }
     materialTextureCache[liquid.id] = cached
     return cached
@@ -128,6 +152,12 @@ local function saveSliderSettings()
         liquid_3 = (simulation.selectedLiquidIndices[3] - 1)
             / (#Simulation.liquidCatalog - 1),
     }
+
+    for _, parameter in ipairs(mercuryParameterDefinitions) do
+        settings["mercury_" .. parameter.key] =
+            (mercuryParameters[parameter.key] - parameter.minimum)
+            / (parameter.maximum - parameter.minimum)
+    end
 
     local keys = {}
     for key in pairs(settings) do
@@ -286,6 +316,7 @@ local function controlLayout()
         panelTop = height - 170,
         liquidTab = { x = 43, y = height - 161, width = 72 },
         bubbleTab = { x = 119, y = height - 161, width = 80 },
+        mercuryTab = { x = 203, y = height - 161, width = 95 },
         size = { x = 130, y = height - 140, width = 100 },
         borderOpacity = { labelX = 285, x = 380, y = height - 140, width = 65 },
         alphaFalloff = { labelX = 495, x = 590, y = height - 140, width = 65 },
@@ -303,6 +334,35 @@ local function controlLayout()
         groupStartY = height - 82,
         groupStep = 25,
     }
+end
+
+local function mercurySliderEntries(layout)
+    local screenWidth = love.graphics.getWidth()
+    local rowsPerColumn = math.ceil(#mercuryParameterDefinitions / 2)
+    local columnWidth = (screenWidth - 96) * 0.5
+    local sliderWidth = math.max(70, columnWidth - 170)
+    local entries = {}
+
+    for index, parameter in ipairs(mercuryParameterDefinitions) do
+        local column = index <= rowsPerColumn and 1 or 2
+        local row = column == 1
+            and index - 1
+            or index - rowsPerColumn - 1
+        local labelX = column == 1 and 43 or screenWidth * 0.5 + 8
+        entries[#entries + 1] = {
+            kind = "mercury",
+            key = parameter.key,
+            parameter = parameter,
+            slider = {
+                x = labelX + 105,
+                y = layout.panelTop + 30 + row * 17,
+                width = sliderWidth,
+            },
+            labelX = labelX,
+        }
+    end
+
+    return entries
 end
 
 local function liquidDropdownLayout()
@@ -341,7 +401,11 @@ end
 
 local function setControlValue(control, x)
     local value = sliderValue(control.slider, x)
-    if control.kind == "size" then
+    if control.kind == "mercury" then
+        local parameter = control.parameter
+        mercuryParameters[control.key] =
+            parameter.minimum + value * (parameter.maximum - parameter.minimum)
+    elseif control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
     elseif control.kind == "borderOpacity" then
         borderOpacityInfluence = value
@@ -405,6 +469,17 @@ local function controlAt(x, y)
             { kind = "bubbleOpacityFalloff", slider = layout.bubbleOpacityFalloff },
         }
         for _, entry in ipairs(bubbleSliders) do
+            if math.abs(y - entry.slider.y) <= 8
+                and x >= entry.slider.x - 6
+                and x <= entry.slider.x + entry.slider.width + 6
+            then
+                return entry
+            end
+        end
+        return nil
+    end
+    if activeControlTab == "mercury" then
+        for _, entry in ipairs(mercurySliderEntries(layout)) do
             if math.abs(y - entry.slider.y) <= 8
                 and x >= entry.slider.x - 6
                 and x <= entry.slider.x + entry.slider.width + 6
@@ -560,6 +635,14 @@ function love.load()
     love.math.setRandomSeed(os.time())
     fallbackMaterialTexture = createSolidTexture({ 1, 1, 1 })
     local savedSettings = readSliderSettings()
+    for _, parameter in ipairs(mercuryParameterDefinitions) do
+        local normalized = savedSettings["mercury_" .. parameter.key]
+        if normalized then
+            mercuryParameters[parameter.key] =
+                parameter.minimum
+                + normalized * (parameter.maximum - parameter.minimum)
+        end
+    end
     local defaultSize = (Simulation.defaultDropRadius - 4) / 38
     Simulation.defaultDropRadius = 4 + (savedSettings.size or defaultSize) * 38
     borderOpacityInfluence = savedSettings.borderOpacity or borderOpacityInfluence
@@ -678,10 +761,16 @@ function love.draw()
         shader:send("lightUnlit", lightOverride.unlit)
         shader:send("mediumUnlit", mediumOverride.unlit)
         shader:send("heavyUnlit", heavyOverride.unlit)
+        shader:send("lightVelocityDriven", lightOverride.velocityDriven)
+        shader:send("mediumVelocityDriven", mediumOverride.velocityDriven)
+        shader:send("heavyVelocityDriven", heavyOverride.velocityDriven)
         shader:send("lightMaterial", lightOverride.metallic)
         shader:send("mediumMaterial", mediumOverride.metallic)
         shader:send("heavyMaterial", heavyOverride.metallic)
         shader:send("time", love.timer.getTime())
+        for _, parameter in ipairs(mercuryParameterDefinitions) do
+            shader:send(parameter.uniform, mercuryParameters[parameter.key])
+        end
         shader:send("neighborAlphaInfluence", neighborAlphaInfluence)
         shader:send("colorLeakInfluence", colorLeakInfluence)
         shader:send("alphaFalloffExponent", alphaFalloffExponent)
@@ -779,6 +868,7 @@ function love.draw()
     end
     drawTab(layout.liquidTab, "Liquid", activeControlTab == "liquid")
     drawTab(layout.bubbleTab, "Bubble", activeControlTab == "bubble")
+    drawTab(layout.mercuryTab, "Mercury", activeControlTab == "mercury")
 
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.print("Drop radius", 43, layout.size.y - 7)
@@ -955,6 +1045,41 @@ function love.draw()
             layout.bubbleOpacityFalloff.y - 7
         )
     end
+    if activeControlTab == "mercury" then
+        love.graphics.setColor(0.035, 0.035, 0.035, 0.98)
+        love.graphics.rectangle(
+            "fill",
+            33,
+            layout.panelTop + 22,
+            love.graphics.getWidth() - 66,
+            137,
+            4,
+            4
+        )
+
+        for _, entry in ipairs(mercurySliderEntries(layout)) do
+            local parameter = entry.parameter
+            local value = mercuryParameters[parameter.key]
+            local normalized = (value - parameter.minimum)
+                / (parameter.maximum - parameter.minimum)
+            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.print(
+                parameter.label,
+                entry.labelX,
+                entry.slider.y - 7
+            )
+            drawSlider(entry.slider, normalized, { 0.8, 0.72, 0.42 })
+            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.print(
+                string.format(
+                    parameter.format,
+                    value * (parameter.displayScale or 1)
+                ),
+                entry.slider.x + entry.slider.width + 8,
+                entry.slider.y - 7
+            )
+        end
+    end
     love.graphics.setColor(1, 1, 1, 1)
     local pauseText = paused and "PAUSED" or "RUNNING"
     love.graphics.printf(
@@ -1016,6 +1141,12 @@ function love.mousepressed(x, y, button)
             and x <= layout.bubbleTab.x + layout.bubbleTab.width
         then
             activeControlTab = "bubble"
+            return
+        elseif math.abs(y - layout.mercuryTab.y) <= 10
+            and x >= layout.mercuryTab.x
+            and x <= layout.mercuryTab.x + layout.mercuryTab.width
+        then
+            activeControlTab = "mercury"
             return
         end
 

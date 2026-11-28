@@ -26,6 +26,27 @@ extern number lightUnlit;
 extern number mediumUnlit;
 extern number heavyUnlit;
 
+extern number lightVelocityDriven;
+extern number mediumVelocityDriven;
+extern number heavyVelocityDriven;
+
+extern number mercuryMotionStart;
+extern number mercuryMotionRange;
+extern number mercuryFlowShift;
+extern number mercuryFlowWobble;
+extern number mercuryPatternScale;
+extern number mercuryPatternContrast;
+extern number mercuryPatternStart;
+extern number mercuryPatternRange;
+extern number mercuryPatternAmount;
+extern number mercurySpotStart;
+extern number mercurySpotRange;
+extern number mercurySpotIntensity;
+extern number mercuryReflection;
+extern number mercuryEdgeReflection;
+extern number mercuryBlackLevel;
+extern number mercuryWhiteLevel;
+
 extern number time;
 
 extern number lightOpacity;
@@ -315,6 +336,17 @@ number getLiquidUnlit(number group)
     return lightUnlit;
 }
 
+number getLiquidVelocityDriven(number group)
+{
+    if (group > 1.5)
+        return heavyVelocityDriven;
+
+    if (group > 0.5)
+        return mediumVelocityDriven;
+
+    return lightVelocityDriven;
+}
+
 
 vec3 sampleLiquidTexture(number group, vec2 textureUV)
 {
@@ -348,11 +380,222 @@ number mercuryWave(vec2 p)
 // Chrome reflection driven by surface normal and velocity.
 
 vec3 shadeMercury(
+    vec3 baseColor,
     vec2 uv,
     vec3 normal,
     vec2 velocity,
-    number speed,
+    number movement,
     number edge
 )
 {
-    vec3 silver = vec3(0.94,
+    vec2 flowDirection = length(velocity) > 0.0001
+        ? normalize(velocity)
+        : vec2(1.0, 0.0);
+    vec2 perpendicular = vec2(-flowDirection.y, flowDirection.x);
+    vec2 surfaceUV = (uv
+        + flowDirection * movement * mercuryFlowShift
+        + perpendicular * movement
+            * mercuryWave(uv * vec2(13.0, 11.0)) * mercuryFlowWobble)
+        * vec2(mercuryPatternScale, mercuryPatternScale * 0.8125);
+    number surfaceWave = mercuryWave(surfaceUV);
+    number reflectionBand = 0.5 + 0.5 * cos(
+        normal.x * 0.8
+            + normal.y * 1.1
+            + surfaceWave * 1.7
+    );
+    number reflection = smoothstep(0.18, 0.86, reflectionBand);
+    number flowPattern = smoothstep(
+        -mercuryPatternContrast,
+        mercuryPatternContrast,
+        surfaceWave
+    );
+    number patternEnd = min(mercuryPatternStart + mercuryPatternRange, 1.0);
+    number patternStrength = smoothstep(
+        mercuryPatternStart,
+        patternEnd,
+        movement
+    ) * mercuryPatternAmount
+        * (1.0 - smoothstep(0.5, 1.0, movement));
+    number cycleBrightness = 0.5
+        + 0.5 * cos(movement * 6.2831853);
+    number blackWhite = cycleBrightness
+        * mix(1.0, flowPattern, patternStrength);
+    vec3 chrome = mix(
+        vec3(mercuryBlackLevel),
+        max(baseColor, vec3(mercuryWhiteLevel)),
+        blackWhite
+    );
+    number spotEnd = min(mercurySpotStart + mercurySpotRange, 1.0);
+    number movingRegion = smoothstep(
+        mercurySpotStart,
+        spotEnd,
+        movement
+    );
+    number darkSpots = movingRegion
+        * (1.0 - cycleBrightness)
+        * (1.0 - smoothstep(-0.48, 0.12, surfaceWave))
+        * mercurySpotIntensity;
+    chrome = mix(chrome, vec3(mercuryBlackLevel * 0.5), darkSpots);
+    number edgeReflection = clamp(edge * 0.68, 0.0, 1.0);
+    number chromeHighlight = (
+        reflection * mercuryReflection
+            + edgeReflection * mercuryEdgeReflection
+    ) * cycleBrightness;
+    return mix(chrome, vec3(1.0), chromeHighlight);
+}
+
+
+number getMovementSample(vec2 uv)
+{
+    vec4 field = Texel(densityField, uv);
+    return clamp(field.a / max(field.r, 0.0001), 0.0, 1.0);
+}
+
+
+number getMovementActivity(vec2 uv)
+{
+    vec2 texel = fieldTexelSize;
+    number activity = 4.0 * getMovementSample(uv);
+    activity += 2.0 * getMovementSample(uv + vec2(texel.x, 0.0));
+    activity += 2.0 * getMovementSample(uv - vec2(texel.x, 0.0));
+    activity += 2.0 * getMovementSample(uv + vec2(0.0, texel.y));
+    activity += 2.0 * getMovementSample(uv - vec2(0.0, texel.y));
+    activity += getMovementSample(uv + texel);
+    activity += getMovementSample(uv + vec2(texel.x, -texel.y));
+    activity += getMovementSample(uv + vec2(-texel.x, texel.y));
+    activity += getMovementSample(uv - texel);
+
+    return clamp(activity / 16.0, 0.0, 1.0);
+}
+
+
+vec4 effect(
+    vec4 vertexColor,
+    Image texture,
+    vec2 textureCoords,
+    vec2 screenCoords
+)
+{
+    if (bubbleMode > 0.5)
+        return renderBubble(vertexColor, screenCoords);
+
+    vec2 uv = clamp(
+        (screenCoords - tankOrigin) / tankSize,
+        0.0,
+        1.0
+    );
+    number density = getDensity(uv);
+    vec4 densitySample = Texel(densityField, uv);
+    vec2 velocity = clamp(
+        densitySample.gb / max(densitySample.r, 0.0001),
+        0.0,
+        1.0
+    ) * 2.0 - 1.0;
+    number velocityLength = length(velocity);
+    vec2 velocityDirection = velocity
+        / max(velocityLength, 0.0001);
+    vec2 textureDirection = velocityLength > 0.0001
+        ? velocityDirection
+        : vec2(1.0, 0.0);
+    vec2 textureBaseUV = uv * 12.0;
+    vec2 texturePerpendicular = vec2(
+        -textureDirection.y,
+        textureDirection.x
+    );
+    vec2 materialUV = vec2(
+        dot(textureBaseUV, textureDirection),
+        dot(textureBaseUV, texturePerpendicular)
+    ) + textureDirection * velocityLength * time * 0.08;
+
+    number group = getLiquidGroup(uv);
+    number material = getLiquidMaterial(group);
+    vec4 liquidColor = getLiquidColor(uv);
+    vec3 materialTexture = sampleLiquidTexture(group, materialUV);
+    number textureEnabled = getLiquidTextureEnabled(group);
+    liquidColor.rgb = mix(
+        liquidColor.rgb,
+        materialTexture,
+        textureEnabled
+    );
+
+    number leftDensity = getDensity(uv - vec2(fieldTexelSize.x, 0.0));
+    number rightDensity = getDensity(uv + vec2(fieldTexelSize.x, 0.0));
+    number downDensity = getDensity(uv - vec2(0.0, fieldTexelSize.y));
+    number upDensity = getDensity(uv + vec2(0.0, fieldTexelSize.y));
+    vec2 gradient = vec2(
+        rightDensity - leftDensity,
+        upDensity - downDensity
+    );
+    vec3 normal = normalize(vec3(-gradient * 5.0, 0.8));
+    number rawMovement = max(
+            getMovementActivity(uv),
+            velocityLength
+        );
+    number movement = getLiquidVelocityDriven(group) > 0.5
+            ? smoothstep(
+                mercuryMotionStart,
+                min(mercuryMotionStart + mercuryMotionRange, 1.0),
+                rawMovement
+            )
+        : 0.0;
+    number pixelLeft = getDensity(uv - vec2(1.0 / tankSize.x, 0.0));
+    number pixelRight = getDensity(uv + vec2(1.0 / tankSize.x, 0.0));
+    number pixelDown = getDensity(uv - vec2(0.0, 1.0 / tankSize.y));
+    number pixelUp = getDensity(uv + vec2(0.0, 1.0 / tankSize.y));
+    number densityDerivative = max(
+        max(abs(pixelRight - pixelLeft), abs(pixelUp - pixelDown)) * 0.5,
+        0.0005
+    );
+    number edge = 1.0 - smoothstep(
+        0.0,
+        2.0,
+        (density - 0.5) / densityDerivative
+    );
+    number specular = pow(
+        clamp(dot(normal, normalize(vec3(-0.45, 0.65, 0.8))), 0.0, 1.0),
+        28.0
+    );
+    number trailingEdge = clamp(
+        dot(normal.xy, -velocityDirection),
+        0.0,
+        1.0
+    ) * velocityLength;
+    vec4 result = vec4(
+        liquidColor.rgb,
+        vertexColor.a * liquidColor.a * step(0.5, density)
+    );
+
+    if (getLiquidUnlit(group) > 0.5)
+    {
+        result.rgb = materialTexture;
+    }
+    else if (material > 0.5)
+    {
+        result.rgb = shadeMercury(
+            result.rgb,
+            uv,
+            normal,
+            velocity,
+            movement,
+            edge
+        );
+    }
+    else
+    {
+        number diffuse = 0.58 + 0.42
+            * clamp(dot(normal, normalize(vec3(-0.45, 0.65, 0.8))), 0.0, 1.0);
+        result.rgb = result.rgb * diffuse + specular * 0.28;
+        result.rgb = mix(
+            result.rgb * 0.62,
+            result.rgb,
+            1.0 - edge * 0.35
+        );
+        result.rgb = mix(
+            result.rgb,
+            result.rgb * vec3(0.62, 0.78, 0.96),
+            trailingEdge * 0.35
+        );
+    }
+
+    return result;
+}

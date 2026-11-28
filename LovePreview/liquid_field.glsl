@@ -47,7 +47,7 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
             contribution,
             encodedVelocity.x * contribution,
             encodedVelocity.y * contribution,
-            0.0);
+            clamp(speed / 800.0, 0.0, 1.0) * contribution);
     }
 
     if (fieldMode < 1.5)
