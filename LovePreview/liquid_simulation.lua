@@ -9,6 +9,7 @@ local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
 local DENSITY_SWAP_SPEED = 60
+local DENSITY_SWAP_MINIMUM_SPEED = 15
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
@@ -353,11 +354,14 @@ local function tryStartDensitySwaps(self)
             local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
             if higherDensityIndex then
                 local higherDensityDrop = drops[higherDensityIndex]
-                local swapSpeed = DENSITY_SWAP_SPEED * clamp(
-                    (higherDensityDrop.density - drop.density)
-                        / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
-                    0,
-                    1
+                local swapSpeed = math.max(
+                    DENSITY_SWAP_MINIMUM_SPEED,
+                    DENSITY_SWAP_SPEED * clamp(
+                        (higherDensityDrop.density - drop.density)
+                            / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
+                        0,
+                        1
+                    )
                 )
                 drop.densitySwapProgress = 0
                 drop.densitySwapSpeed = swapSpeed
