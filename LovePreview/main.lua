@@ -19,7 +19,7 @@ local shaderEnabled = true
 local status = "Loading shader..."
 local draggingControl
 local fieldPixelsPerUnit = 0.5
-local edgeBlur = 1.5
+local borderBlur = 2
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -118,7 +118,7 @@ local function controlLayout()
     return {
         panelTop = height - 146,
         size = { x = 150, y = height - 124, width = 240 },
-        edgeBlur = { labelX = 480, x = 555, y = height - 124, width = 180 },
+        borderBlur = { labelX = 480, x = 555, y = height - 124, width = 180 },
         groupStartY = height - 92,
         groupStep = 30,
         hue = { labelX = 110, x = 150, width = 140 },
@@ -150,8 +150,8 @@ local function setControlValue(control, x)
     local value = sliderValue(control.slider, x)
     if control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
-    elseif control.kind == "edgeBlur" then
-        edgeBlur = value * 6
+    elseif control.kind == "borderBlur" then
+        borderBlur = value * 6
     elseif control.kind == "hue" then
         simulation:setTypeHue(control.group, value)
     elseif control.kind == "saturation" then
@@ -220,12 +220,12 @@ local function controlAt(x, y)
         return { kind = "size", slider = sizeSlider }
     end
 
-    local edgeBlurSlider = layout.edgeBlur
-    if math.abs(y - edgeBlurSlider.y) <= 11
-        and x >= edgeBlurSlider.x - 6
-        and x <= edgeBlurSlider.x + edgeBlurSlider.width + 6
+    local borderBlurSlider = layout.borderBlur
+    if math.abs(y - borderBlurSlider.y) <= 11
+        and x >= borderBlurSlider.x - 6
+        and x <= borderBlurSlider.x + borderBlurSlider.width + 6
     then
-        return { kind = "edgeBlur", slider = edgeBlurSlider }
+        return { kind = "borderBlur", slider = borderBlurSlider }
     end
 
     for group = 1, #Simulation.types do
@@ -363,7 +363,7 @@ function love.draw()
         shader:send("lightColor", Simulation.types[1].color)
         shader:send("mediumColor", Simulation.types[2].color)
         shader:send("heavyColor", Simulation.types[3].color)
-        shader:send("edgeBlur", edgeBlur)
+        shader:send("borderBlur", borderBlur)
 
         love.graphics.setBlendMode("alpha", "alphamultiply")
         love.graphics.setShader(shader)
@@ -450,12 +450,12 @@ function love.draw()
     love.graphics.print(string.format("%.1f px", simulation.dropRadius), 400, layout.size.y - 7)
 
     love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.print("Edge blur", layout.edgeBlur.labelX, layout.edgeBlur.y - 7)
-    drawSlider(layout.edgeBlur, edgeBlur / 6, { 0.55, 0.78, 0.9 })
+    love.graphics.print("Border blur", layout.borderBlur.labelX, layout.borderBlur.y - 7)
+    drawSlider(layout.borderBlur, borderBlur / 6, { 0.55, 0.78, 0.9 })
     love.graphics.print(
-        string.format("%.1f px", edgeBlur),
-        layout.edgeBlur.x + layout.edgeBlur.width + 10,
-        layout.edgeBlur.y - 7
+        string.format("%.1f px", borderBlur),
+        layout.borderBlur.x + layout.borderBlur.width + 10,
+        layout.borderBlur.y - 7
     )
 
     for kind, liquid in ipairs(types) do
