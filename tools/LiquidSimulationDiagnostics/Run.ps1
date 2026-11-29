@@ -53,6 +53,7 @@ New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $sourceFiles = @(
     'LiquidSimulation.cs',
+    'LiquidSimulation.Diagnostics.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
     'ContainerShapeCollision.cs',
@@ -66,6 +67,7 @@ try {
     foreach ($sourceFile in $sourceFiles) {
         $destination = Join-Path $generatedDirectory (Split-Path -Leaf $sourceFile)
         $source = Get-Content -LiteralPath (Join-Path $repositoryRoot $sourceFile) -Raw
+        $source = "#define LIQUID_TRANSFER_DIAGNOSTICS`r`n" + $source
         $source = [regex]::Replace(
             $source,
             '(?m)^namespace RealisticLiquidTransfer;',

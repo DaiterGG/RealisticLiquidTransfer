@@ -20,33 +20,7 @@ internal readonly struct LiquidProfileEntry
     internal Color Color { get; }
 }
 
-internal readonly struct LiquidDropSnapshot
-{
-    internal LiquidDropSnapshot(
-        int id,
-        Vector2 position,
-        Vector2 velocity,
-        byte containerAssignment,
-        int volume,
-        string composition)
-    {
-        Id = id;
-        Position = position;
-        Velocity = velocity;
-        ContainerAssignment = containerAssignment;
-        Volume = volume;
-        Composition = composition;
-    }
-
-    internal int Id { get; }
-    internal Vector2 Position { get; }
-    internal Vector2 Velocity { get; }
-    internal byte ContainerAssignment { get; }
-    internal int Volume { get; }
-    internal string Composition { get; }
-}
-
-internal sealed class LiquidSimulation
+internal sealed partial class LiquidSimulation
 {
     private const int MaximumDrops = 20000;
     private const int MillilitersPerDropTier = 500;
@@ -65,6 +39,7 @@ internal sealed class LiquidSimulation
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
     private const int DropsPerGraphic = 4096;
+    private const int HighSpeedCollisionWindowSteps = 30;
     private const float SpawnRate = 1000f;
     private const float MergeDelaySeconds = 2f;
     private const float Gravity = 420f;
@@ -81,7 +56,6 @@ internal sealed class LiquidSimulation
     internal const int DefaultDensitySwapPairsPerStep = 1;
     private const float VelocityRampDuration = 2f;
     private const float OutsideDropExtraBoundsPadding = 1f;
-    private const int HighSpeedCollisionWindowSteps = 30;
     private readonly bool headless;
     internal const int MinimumDropCollisionPasses = 2;
     internal const int MaximumDropCollisionPasses = 6;
@@ -109,10 +83,10 @@ internal sealed class LiquidSimulation
     private readonly float[] liquidTypeDensities;
     private readonly float[] initialSimulatedLiquidAmounts;
     private readonly float[] containerInflowTotals = new float[2];
-    private readonly int[] highSpeedCollisionCountsByStep =
-        new int[HighSpeedCollisionWindowSteps];
     private readonly float[] remainingProfileAmounts;
     private readonly int[] liquidProfileCursors = new int[2];
+    private readonly int[] highSpeedCollisionCountsByStep =
+        new int[HighSpeedCollisionWindowSteps];
     private int liquidTypeCount;
     private Vector2[] positions = new Vector2[MaximumDrops];
     private Vector2[] previousPositions = new Vector2[MaximumDrops];
@@ -211,8 +185,6 @@ internal sealed class LiquidSimulation
     private int activeCellCount;
     private int activeDropCount;
     private bool hasUnassignedAggregate;
-    private int highSpeedCollisionStepIndex = -1;
-    private float highSpeedCollisionSpeedThresholdSquared = float.PositiveInfinity;
     private float cellSize;
     private float dropRadius = DefaultDropRadius;
     private float initialPacking = DefaultPackingTenths / 100f;
@@ -232,7 +204,6 @@ internal sealed class LiquidSimulation
     private float spawnAccumulator;
     private float velocityRampElapsed;
     private float diagnosticTimer;
-    private int topSeededDropId;
     private long assignmentCorrections;
     private int offscreenDeleted;
     private int offscreenDeletedThisInterval;
@@ -241,6 +212,8 @@ internal sealed class LiquidSimulation
     private int mergedAggregatesThisInterval;
     private int splitAggregatesThisInterval;
     private int largestSplitBatchThisInterval;
+    private int highSpeedCollisionStepIndex = -1;
+    private float highSpeedCollisionSpeedThresholdSquared = float.PositiveInfinity;
     private int activeDensitySwapCount;
     private int maximumDensitySwapPairsPerStep = DefaultDensitySwapPairsPerStep;
     private float densitySwapMinimumSpeed;
@@ -393,27 +366,7 @@ internal sealed class LiquidSimulation
     internal int LiquidTypeCount => liquidTypeCount;
     internal int LiquidTypeBufferLength => liquidTypeCapacity;
     internal event Action<int, int, float> DensitySwapStarted;
-    internal System.Action<float> HighSpeedDropCollisionDetected;
-
-    internal void SetDensitySwapSpeeds(float minimumSpeed, float maximumSpeed)
-    {
-        densitySwapMinimumSpeed = Mathf.Clamp(
-            minimumSpeed,
-            MinimumDensitySwapSpeed,
-            MaximumDensitySwapSpeed);
-        densitySwapMaximumSpeed = Mathf.Clamp(
-            maximumSpeed,
-            densitySwapMinimumSpeed,
-            MaximumDensitySwapSpeed);
-    }
-
-    internal void SetMaximumDensitySwapPairsPerStep(int maximumPairs)
-    {
-        maximumDensitySwapPairsPerStep = Mathf.Clamp(
-            maximumPairs,
-            MinimumDensitySwapPairsPerStep,
-            MaximumDensitySwapPairsPerStep);
-    }
+    internal Action<float> HighSpeedDropCollisionDetected;
 
     internal int HighSpeedDropCollisionsLastSecond
     {
@@ -434,6 +387,26 @@ internal sealed class LiquidSimulation
         speed = Mathf.Max(0f, speed);
         highSpeedCollisionSpeedThresholdSquared = speed * speed;
     }
+    internal void SetDensitySwapSpeeds(float minimumSpeed, float maximumSpeed)
+    {
+        densitySwapMinimumSpeed = Mathf.Clamp(
+            minimumSpeed,
+            MinimumDensitySwapSpeed,
+            MaximumDensitySwapSpeed);
+        densitySwapMaximumSpeed = Mathf.Clamp(
+            maximumSpeed,
+            densitySwapMinimumSpeed,
+            MaximumDensitySwapSpeed);
+    }
+
+    internal void SetMaximumDensitySwapPairsPerStep(int maximumPairs)
+    {
+        maximumDensitySwapPairsPerStep = Mathf.Clamp(
+            maximumPairs,
+            MinimumDensitySwapPairsPerStep,
+            MaximumDensitySwapPairsPerStep);
+    }
+
 
     internal string GetLiquidId(int typeIndex)
     {
@@ -1185,16 +1158,6 @@ internal sealed class LiquidSimulation
         return assignedCount;
     }
 
-    internal int GetInitialContainerDropCount(int containerIndex)
-    {
-        if ((uint)containerIndex >= initialContainerDropCounts.Length)
-        {
-            throw new ArgumentOutOfRangeException(nameof(containerIndex));
-        }
-
-        return initialContainerDropCounts[containerIndex];
-    }
-
     internal int[] GetFinalContainerDropCounts()
     {
         var finalCounts = new int[containers.Length];
@@ -1221,62 +1184,6 @@ internal sealed class LiquidSimulation
         return finalCounts;
     }
 
-    internal LiquidDropSnapshot[] CaptureDropSnapshots()
-    {
-        var snapshots = new LiquidDropSnapshot[count];
-        for (var drop = 0; drop < count; drop++)
-        {
-            var composition = new System.Text.StringBuilder();
-            for (var unit = dropUnitHeads[drop]; unit >= 0; unit = unitNext[unit])
-            {
-                for (var component = unitComponentHeads[unit];
-                    component >= 0;
-                    component = componentNext[component])
-                {
-                    if (composition.Length > 0)
-                    {
-                        composition.Append(", ");
-                    }
-
-                    composition.Append(liquidIds[componentTypeIndices[component]]);
-                    composition.Append(':');
-                    composition.Append(componentAmounts[component].ToString("F3"));
-                }
-            }
-
-            snapshots[drop] = new LiquidDropSnapshot(
-                dropIds[drop],
-                positions[drop],
-                velocities[drop],
-                containerAssignments[drop],
-                dropVolumes[drop],
-                composition.ToString());
-        }
-
-        return snapshots;
-    }
-
-    internal bool SetDropKinematicsForDiagnostics(
-        int id,
-        Vector2 position,
-        Vector2 velocity)
-    {
-        for (var drop = 0; drop < count; drop++)
-        {
-            if (dropIds[drop] != id)
-            {
-                continue;
-            }
-
-            positions[drop] = position;
-            previousPositions[drop] = position;
-            velocities[drop] = velocity;
-            graphicsDirty = true;
-            return true;
-        }
-
-        return false;
-    }
 
     internal bool IsInsideContainer(Vector2 point)
     {
@@ -1759,6 +1666,7 @@ internal sealed class LiquidSimulation
             Array.Clear(containerPoseChanged, 0, containerPoseChanged.Length);
         }
 
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (topSeededDropId != 0 && DebugLog.IsFileEnabled)
         {
             for (var i = 0; i < count; i++)
@@ -1775,6 +1683,7 @@ internal sealed class LiquidSimulation
                 }
             }
         }
+#endif
 
         diagnosticTimer += deltaTime;
         if (diagnosticTimer >= 1f)
@@ -1883,6 +1792,7 @@ internal sealed class LiquidSimulation
             }
         }
 
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (topSeededDropId == 0 && seeded > 0)
         {
             topSeededDropId = nextDropId - 1;
@@ -1891,6 +1801,7 @@ internal sealed class LiquidSimulation
                 + $"position=({topSeededPosition.x:F2},{topSeededPosition.y:F2}), "
                 + $"radius={dropRadius:F2}.");
         }
+#endif
 
         if (seeded < amount)
         {
@@ -2076,9 +1987,11 @@ internal sealed class LiquidSimulation
 
     private void Step(float deltaTime)
     {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         highSpeedCollisionStepIndex =
             (highSpeedCollisionStepIndex + 1) % HighSpeedCollisionWindowSteps;
         highSpeedCollisionCountsByStep[highSpeedCollisionStepIndex] = 0;
+#endif
 
         var profilingStart = SimulationProfiler.Begin();
         RefreshContainerGeometry();
@@ -3388,10 +3301,12 @@ internal sealed class LiquidSimulation
                     + $"position=({higherPosition.x:F1},{higherPosition.y:F1}), "
                     + $"swapSpeed={densitySwapSpeeds[drop]:F2}, velocity={dropSpeed:F2}.");
             }
+ #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             DensitySwapStarted?.Invoke(
                 dropIds[drop],
                 dropIds[higherDensityDrop],
                 densitySwapSpeeds[drop]);
+#endif
         }
     }
 
@@ -3778,6 +3693,7 @@ internal sealed class LiquidSimulation
 
     private void ReportHighSpeedCollision(int first, int second)
     {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (float.IsPositiveInfinity(highSpeedCollisionSpeedThresholdSquared))
         {
             return;
@@ -3793,6 +3709,7 @@ internal sealed class LiquidSimulation
 
         highSpeedCollisionCountsByStep[highSpeedCollisionStepIndex]++;
         HighSpeedDropCollisionDetected?.Invoke(Mathf.Sqrt(maximumSpeedSquared));
+#endif
     }
 
     private void ResolvePairVelocity(int first, int second)
