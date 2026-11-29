@@ -62,6 +62,8 @@ public static class LiquidSimulationDiagnosticsRunner
         "empty-water-bottle-into-filled-minibarrel";
     private const string RealContainerCrossZoneMergeScenario =
         "real-container-cross-zone-merge";
+    private const string RealContainerOwnerZoneOnlyScenario =
+        "real-container-owner-zone-only";
     private static StreamWriter log;
 
     public static void Run()
@@ -107,6 +109,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == RealContainerCrossZoneMergeScenario)
             {
                 RunRealContainerCrossZoneMergeScenario();
+                return;
+            }
+
+            if (scenario == RealContainerOwnerZoneOnlyScenario)
+            {
+                RunRealContainerOwnerZoneOnlyScenario();
                 return;
             }
 
@@ -2465,6 +2473,232 @@ public static class LiquidSimulationDiagnosticsRunner
         }
 
         EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunRealContainerOwnerZoneOnlyScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            var repositoryRoot = GetArgument("-repositoryRoot");
+            if (string.IsNullOrWhiteSpace(logPath) || string.IsNullOrWhiteSpace(repositoryRoot))
+            {
+                throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
+            }
+
+            if (!GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
+                || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
+                || !bottleBoundary.HasOpening
+                || !barrelBoundary.HasOpening)
+            {
+                throw new InvalidOperationException(
+                    "Generated water-bottle or minibarrel boundaries are missing.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine($"Scenario '{RealContainerOwnerZoneOnlyScenario}' started at {DateTime.Now:O}.");
+
+            var screenPixelSize = new Vector2(Screen.width, Screen.height);
+            var uiScale = screenPixelSize.y / 1080f;
+            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
+            {
+                throw new InvalidOperationException($"Invalid Unity screen dimensions: {screenPixelSize}.");
+            }
+
+            var viewportSize = screenPixelSize / uiScale;
+            screenObject = new GameObject("OwnerZoneOnlyDiagnosticsCanvas", typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            canvasRoot.localScale = Vector3.one * uiScale;
+            var screen = new GameObject("OwnerZoneOnlyDiagnosticsScreen", typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var root = new GameObject("OwnerZoneOnlyDiagnosticsRoot", typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var bottleSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "waterbottle.png"));
+            var barrelSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "minibarreltop.png"));
+            var bottle = CreateContainer(root, "EmptyOwnerZoneBottle", bottleSpriteSize);
+            bottle.anchoredPosition = new Vector2(-160f, 0f);
+            var barrel = CreateContainer(root, "VolumeElevenOwnerZoneBarrel", barrelSpriteSize);
+            barrel.anchoredPosition = new Vector2(160f, 0f);
+
+            var sourceLiquids = new[]
+            {
+                new LiquidProfileEntry("water", 11f, new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                bottle,
+                bottleBoundary.WallCenterlinePoints,
+                bottleBoundary.InteriorWalls,
+                WaterBottleCapacity,
+                barrel,
+                barrelBoundary.WallCenterlinePoints,
+                barrelBoundary.InteriorWalls,
+                MiniBarrelCapacity,
+                0f,
+                11f,
+                Array.Empty<LiquidProfileEntry>(),
+                sourceLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].Volume != 11
+                || initialDrops[0].ContainerAssignment != 2)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture seeded {initialDrops.Length} source drops; expected one volume-11 owner-2 drop.");
+            }
+
+            var trackedId = initialDrops[0].Id;
+            var sourcePosition = initialDrops[0].Position;
+            var bottleZonePoint = (Vector2)root.InverseTransformPoint(
+                bottle.TransformPoint(new Vector2(0f, -70f)));
+            var previousBarrelPosition = barrel.anchoredPosition;
+            barrel.anchoredPosition += bottleZonePoint - sourcePosition;
+            simulation.ApplyContainerPoseChange(
+                barrel,
+                previousBarrelPosition,
+                barrel.localEulerAngles.z,
+                barrel.anchoredPosition,
+                barrel.localEulerAngles.z,
+                Vector2.one);
+
+            var maximumFrameMovement = 0f;
+            var maximumVelocity = 0f;
+            var previousPosition = bottleZonePoint;
+            var sawWrongBottleSizeZone = false;
+            var sawSplit = false;
+            var initialSourceOffset = (Vector2)barrel.InverseTransformPoint(
+                root.TransformPoint(bottleZonePoint));
+
+            const int frameCount = 16 * GameUpdatesPerSecond;
+            for (var frame = 0; frame <= frameCount; frame++)
+            {
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var trackedFound = false;
+                foreach (var drop in drops)
+                {
+                    var insideBottle = simulation.ContainsContainer(0, drop.Position);
+                    var insideBarrel = simulation.ContainsContainer(1, drop.Position);
+                    var frameMovement = Vector2.Distance(previousPosition, drop.Position);
+                    var barrelLocal = (Vector2)barrel.InverseTransformPoint(
+                        root.TransformPoint(drop.Position));
+                    var sourceDrift = Vector2.Distance(initialSourceOffset, barrelLocal);
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
+
+                    if (drop.Id == trackedId)
+                    {
+                        trackedFound = true;
+                        previousPosition = drop.Position;
+                        sawWrongBottleSizeZone |= drop.ContainerAssignment == 2
+                            && insideBottle
+                            && drop.Volume != 11;
+                        sawSplit |= drop.ContainerAssignment == 2 && drop.Volume != 11;
+                    }
+
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={drop.Id} volume={drop.Volume} "
+                        + $"insideBottle={insideBottle} insideBarrel={insideBarrel} "
+                        + $"owner={drop.ContainerAssignment} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({barrelLocal.x:F3},{barrelLocal.y:F3}) "
+                        + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} "
+                        + "removed=false.");
+                }
+
+                if (!trackedFound)
+                {
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={trackedId} volume=0 owner=removed "
+                        + "position=(0,0) velocity=(0,0) sourceLocal=(0,0) "
+                        + "frameMove=0.000 sourceDrift=0.000 removed=true.");
+                    break;
+                }
+            }
+
+            var finalDrops = simulation.CaptureDropSnapshots();
+            var finalSourceUnits = 0;
+            var finalSourceAggregates = 0;
+            var finalSingles = 0;
+            foreach (var drop in finalDrops)
+            {
+                if (drop.ContainerAssignment == 2)
+                {
+                    finalSourceUnits += drop.Volume;
+                    if (drop.Volume == 11)
+                    {
+                        finalSourceAggregates++;
+                    }
+                    if (drop.Volume == 1)
+                    {
+                        finalSingles++;
+                    }
+                }
+            }
+
+            WriteLine(
+                $"Owner-zone observations: trackedId={trackedId}, "
+                + $"sawWrongBottleSizeZone={sawWrongBottleSizeZone}, sawSplit={sawSplit}, "
+                + $"finalSourceUnits={finalSourceUnits}, finalVolumeElevenAggregates={finalSourceAggregates}, "
+                + $"finalSingles={finalSingles}, finalParticles={finalDrops.Length}, "
+                + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
+                + $"maximumVelocity={maximumVelocity:F3}px/s, duration={16f:F1}s.");
+
+            if (simulation.Count != 11
+                || finalSourceUnits != 11
+                || finalSourceAggregates != 1
+                || finalSingles != 0
+                || sawWrongBottleSizeZone
+                || sawSplit)
+            {
+                throw new InvalidOperationException(
+                    "A source-container drop split or changed size zone while crossing the receiver container.");
+            }
+
+            WriteLine("PASS: only the drop owner applies size/merge zones.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+            log?.Dispose();
+            log = null;
+            EditorApplication.Exit(exitCode);
+        }
     }
 
     private static void RunRealContainerCrossZoneMergeScenario()

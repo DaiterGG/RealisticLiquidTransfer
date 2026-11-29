@@ -2334,7 +2334,8 @@ internal sealed partial class LiquidSimulation
             {
                 var containerIndex = (firstContainerIndex + containerOffset) % containers.Length;
                 var container = containers[containerIndex];
-                if (container.CrossesSizeZone(previousPosition, position, out var enteringSizeZone))
+                if (assignment == containerIndex + 1
+                    && container.CrossesSizeZone(previousPosition, position, out var enteringSizeZone))
                 {
                     var containerAssignment = (byte)(containerIndex + 1);
                     if (enteringSizeZone)
@@ -2347,7 +2348,8 @@ internal sealed partial class LiquidSimulation
                     }
                 }
 
-                if (container.CrossesMergeSizeZone(previousPosition, position, out var enteringMergeZone))
+                if (assignment == containerIndex + 1
+                    && container.CrossesMergeSizeZone(previousPosition, position, out var enteringMergeZone))
                 {
                     if (enteringMergeZone)
                     {
@@ -2390,6 +2392,23 @@ internal sealed partial class LiquidSimulation
                     || !ownerMoved && (crossedOwnerOpening || enteredAnotherContainer)))
             {
                 assignment = GetContainerAssignment(position, radius);
+            }
+
+            if (assignment == 0)
+            {
+                sizeZoneAssignment = 0;
+                mergeDelayRemaining[i] = 0f;
+            }
+            else
+            {
+                var ownerContainer = containers[assignment - 1];
+                sizeZoneAssignment = ownerContainer.IsPastSizeZone(position)
+                    ? (byte)assignment
+                    : (byte)0;
+                if (!ownerContainer.IsPastMergeSizeZone(position))
+                {
+                    mergeDelayRemaining[i] = 0f;
+                }
             }
 
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
