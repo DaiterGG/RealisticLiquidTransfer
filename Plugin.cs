@@ -1,5 +1,4 @@
 using BepInEx;
-using BepInEx.Configuration;
 #if LIQUID_TRANSFER_DEBUG_LOGGING
 using BepInEx.Logging;
 #endif
@@ -17,8 +16,6 @@ public sealed class Plugin : BaseUnityPlugin
     public const string PluginVersion = "0.1.0";
 
     private static Plugin instance;
-    internal static ConfigEntry<float> DensitySwapMinimumSpeed { get; private set; }
-    internal static ConfigEntry<float> DensitySwapMaximumSpeed { get; private set; }
 
 #if LIQUID_TRANSFER_DEBUG_LOGGING
     internal static ManualLogSource LogSource { get; private set; }
@@ -30,21 +27,6 @@ public sealed class Plugin : BaseUnityPlugin
     private void Awake()
     {
         instance = this;
-        var densitySwapSpeedRange = new AcceptableValueRange<float>(60f, 300f);
-        DensitySwapMinimumSpeed = Config.Bind(
-            "Liquid Simulation",
-            "Minimum Density Swap Speed",
-            60f,
-            new ConfigDescription(
-                "Minimum density-swap speed in UI pixels per second.",
-                densitySwapSpeedRange));
-        DensitySwapMaximumSpeed = Config.Bind(
-            "Liquid Simulation",
-            "Maximum Density Swap Speed",
-            300f,
-            new ConfigDescription(
-                "Maximum density-swap speed in UI pixels per second.",
-                densitySwapSpeedRange));
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         LogSource = Logger;
 #endif
