@@ -63,6 +63,8 @@ internal sealed class LiquidTransferMinigame : Minigame
         "realliquidtransfer.densityswapminimumspeed";
     private const string DensitySwapMaximumSpeedPref =
         "realliquidtransfer.densityswapmaximumspeed";
+    private const string SurfaceShaderEnabledPref =
+        "realliquidtransfer.surfaceshaderenabled";
     private const float DefaultDensitySwapMinimumSpeed = 60f;
     private const float DefaultDensitySwapMaximumSpeed = 300f;
     private const int MinimumConcurrentSplashSounds = 1;
@@ -135,6 +137,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Text funnelGapLabel;
     private Slider densitySwapMinimumSpeedSlider;
     private Slider densitySwapMaximumSpeedSlider;
+    private UnityEngine.UI.Toggle surfaceShaderToggle;
 #endif
     private RectTransform screenRoot;
     private RectTransform overlayRoot;
@@ -629,6 +632,12 @@ internal sealed class LiquidTransferMinigame : Minigame
 
         InitializeSyringeHandlePositions();
         liquidSimulation.ConfigureForMinigame(SimulationFrozen);
+#if LIQUID_TRANSFER_DEBUG_LAUNCH
+        if (surfaceShaderToggle)
+        {
+            liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderToggle.isOn);
+        }
+#endif
         liquidSimulation.GetContainerInflowTotals(lastContainerInflowTotals);
         DebugLog.Write(
             $"Minigame started: receiver outline points={receivingContainer.OutlinePoints.Length}, "
@@ -1216,7 +1225,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(24f, -24f);
-        panelRect.sizeDelta = new Vector2(360f, 280f);
+        panelRect.sizeDelta = new Vector2(360f, 320f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = true;
 
@@ -1329,6 +1338,77 @@ internal sealed class LiquidTransferMinigame : Minigame
                 ApplyDensitySwapSpeeds();
             });
 
+        var toggleObject = new GameObject(
+            "SurfaceShaderToggle",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Toggle));
+        surfaceShaderToggle = toggleObject.GetComponent<UnityEngine.UI.Toggle>();
+        var toggleRect = surfaceShaderToggle.GetComponent<RectTransform>();
+        toggleRect.SetParent(panelRect, false);
+        toggleRect.anchorMin = new Vector2(0f, 1f);
+        toggleRect.anchorMax = new Vector2(0f, 1f);
+        toggleRect.pivot = new Vector2(0f, 1f);
+        toggleRect.anchoredPosition = new Vector2(18f, -232f);
+        toggleRect.sizeDelta = new Vector2(20f, 20f);
+
+        var toggleBackground = new GameObject(
+            "Background",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image)).GetComponent<UnityEngine.UI.Image>();
+        var toggleBackgroundRect = toggleBackground.rectTransform;
+        toggleBackgroundRect.SetParent(toggleRect, false);
+        toggleBackgroundRect.anchorMin = Vector2.zero;
+        toggleBackgroundRect.anchorMax = Vector2.one;
+        toggleBackgroundRect.sizeDelta = Vector2.zero;
+        toggleBackground.color = new Color(0.24f, 0.3f, 0.33f, 1f);
+        toggleBackground.raycastTarget = true;
+
+        var toggleCheckmark = new GameObject(
+            "Checkmark",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image)).GetComponent<UnityEngine.UI.Image>();
+        var toggleCheckmarkRect = toggleCheckmark.rectTransform;
+        toggleCheckmarkRect.SetParent(toggleBackgroundRect, false);
+        toggleCheckmarkRect.anchorMin = Vector2.zero;
+        toggleCheckmarkRect.anchorMax = Vector2.one;
+        toggleCheckmarkRect.offsetMin = new Vector2(3f, 3f);
+        toggleCheckmarkRect.offsetMax = new Vector2(-3f, -3f);
+        toggleCheckmark.color = new Color(0.35f, 0.88f, 0.58f, 1f);
+        toggleCheckmark.raycastTarget = false;
+
+        surfaceShaderToggle.targetGraphic = toggleBackground;
+        surfaceShaderToggle.graphic = toggleCheckmark;
+        surfaceShaderToggle.isOn = PlayerPrefs.GetInt(SurfaceShaderEnabledPref, 1) != 0;
+        surfaceShaderToggle.onValueChanged.AddListener(enabled =>
+        {
+            PlayerPrefs.SetInt(SurfaceShaderEnabledPref, enabled ? 1 : 0);
+            if (liquidSimulation != null)
+            {
+                liquidSimulation.SetSurfaceShaderEnabled(enabled);
+            }
+        });
+
+        var toggleLabel = new GameObject(
+            "SurfaceShaderToggleLabel",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Text)).GetComponent<UnityEngine.UI.Text>();
+        var toggleLabelRect = toggleLabel.rectTransform;
+        toggleLabelRect.SetParent(panelRect, false);
+        toggleLabelRect.anchorMin = new Vector2(0f, 1f);
+        toggleLabelRect.anchorMax = new Vector2(0f, 1f);
+        toggleLabelRect.pivot = new Vector2(0f, 1f);
+        toggleLabelRect.anchoredPosition = new Vector2(46f, -232f);
+        toggleLabelRect.sizeDelta = new Vector2(210f, 20f);
+        toggleLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        toggleLabel.fontSize = 12;
+        toggleLabel.alignment = TextAnchor.MiddleLeft;
+        toggleLabel.color = Color.white;
+        toggleLabel.text = "Surface shader";
+        toggleLabel.raycastTarget = false;
+
         var status = new GameObject(
                 "FastDropCollisionStatus",
                 typeof(RectTransform),
@@ -1341,7 +1421,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         statusRect.anchorMin = new Vector2(0f, 1f);
         statusRect.anchorMax = new Vector2(1f, 1f);
         statusRect.pivot = new Vector2(0.5f, 1f);
-        statusRect.anchoredPosition = new Vector2(0f, -254f);
+        statusRect.anchoredPosition = new Vector2(0f, -294f);
         statusRect.sizeDelta = new Vector2(-20f, 18f);
         status.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
         status.fontSize = 12;
