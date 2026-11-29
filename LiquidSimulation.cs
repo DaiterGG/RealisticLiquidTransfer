@@ -3331,7 +3331,6 @@ internal sealed class LiquidSimulation
             }
 
             var higherPosition = positions[higherDensityDrop];
-            var dropSpeed = velocities[candidateDrop].magnitude;
             var densityDifference = GetDensityForDrop(higherDensityDrop) - dropDensity;
             var densityFactor = Mathf.Clamp01(
                 densityDifference / DensitySwapFullSpeedDifference);
@@ -3369,8 +3368,7 @@ internal sealed class LiquidSimulation
             var higherDensityDrop = pendingDensitySwapSecondDrops[pair];
             var position = positions[drop];
             var higherPosition = positions[higherDensityDrop];
-            var dropSpeed = velocities[drop].magnitude;
-            var dropDensity = GetDensityForDrop(drop);
+            var dropSpeed = diagnosticsEnabled ? velocities[drop].magnitude : 0f;
             positions[drop] = higherPosition;
             positions[higherDensityDrop] = position;
             previousPositions[drop] = higherPosition;
@@ -3380,6 +3378,7 @@ internal sealed class LiquidSimulation
             activeDensitySwapCount += 2;
             if (diagnosticsEnabled)
             {
+                var dropDensity = GetDensityForDrop(drop);
                 densitySwapStartedSinceDiagnostic++;
                 DebugLog.Write(
                     $"Density swap started: low id={dropIds[drop]}, density={dropDensity:F3}, "
