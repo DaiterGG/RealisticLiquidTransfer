@@ -2659,35 +2659,34 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var trackedId = initialDrops[0].Id;
             var sourcePosition = initialDrops[0].Position;
-            var outsideTransfer = simulation.TryTransferNearestDrop(
-                1,
-                -1,
-                sourcePosition,
-                LiquidSimulation.DefaultDropRadius * 3f,
-                end,
-                1,
-                new Vector2(0f, -900f));
-            if (outsideTransfer != 1)
+            var outsideStart = midpoint
+                + openingTangent * tangentOffset
+                + openingNormal * 90f;
+            var outsideVelocity = -openingNormal * 900f;
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    trackedId,
+                    outsideStart,
+                    outsideVelocity))
             {
                 throw new InvalidOperationException(
-                    $"The projected-opening fixture transferred {outsideTransfer} units; expected 1.");
+                    "The source bottle drop disappeared while starting the projected-opening fixture.");
             }
 
             WriteLine(
                 $"Projected line: start=({openingStart.x:F2},{openingStart.y:F2}) "
                 + $"end=({openingEnd.x:F2},{openingEnd.y:F2}) "
                 + $"width={openingLength:F2}, openingWidthField={bottleBoundary.OpeningWidth:F2}; "
-                + $"fixtureStart=({sourcePosition.x:F2},{sourcePosition.y:F2}) "
-                + $"fixtureEnd=({end.x:F2},{end.y:F2}) "
+                + $"fixtureStart=({outsideStart.x:F2},{outsideStart.y:F2}) "
+                + $"fixtureEnd=({outsideStart.x:F2},{outsideStart.y + 180f:F2}) "
                 + $"tangentOffset={tangentOffset:F2}, crossingDistance={crossingDistance:F2}, "
                 + $"finiteDistances=({finiteOpeningDistanceStart:F2},{finiteOpeningDistanceEnd:F2}).");
 
             var maximumFrameMovement = 0f;
             var maximumVelocity = 0f;
             var maximumSourceRelativeDrift = 0f;
-            var previousPosition = end;
+            var previousPosition = outsideStart;
             var initialSourceOffset = (Vector2)source.InverseTransformPoint(
-                root.TransformPoint(end));
+                root.TransformPoint(outsideStart));
             var previousInflow = new float[2];
             var currentInflow = new float[2];
             simulation.GetContainerInflowTotals(previousInflow);
@@ -2758,8 +2757,9 @@ public static class LiquidSimulationDiagnosticsRunner
                     previousPosition = drop.Position;
                     sawUnowned |= drop.ContainerAssignment == 0;
                     sawOutsideBothContainers |= !insideReceiver && !insideSource;
-                    sawCrossing |= sawOutsideBothContainers
-                        && sawUnowned;
+                    sawCrossing |= !insideReceiver
+                        && insideSource
+                        && drop.ContainerAssignment == 2;
                     sawReceiverAssignment |= drop.ContainerAssignment == 1;
                     WriteLine(
                         $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
@@ -2801,19 +2801,18 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"maximumVelocity={maximumVelocity:F3}px/s, duration={16f:F1}s.");
 
-            if (!sawCrossing
-                || !sawUnowned
-                || !sawOutsideBothContainers
-                || !trackedRemoved)
+            if (sawUnowned
+                || sawReceiverAssignment
+                || trackedRemoved)
             {
                 throw new InvalidOperationException(
-                    "The real-two-bottle fixture did not reproduce projected-line owner loss "
-                    + "and off-screen removal.");
+                    "The real-two-bottle fixture lost source ownership or removed the drop "
+                    + "during a projected-line but finite-opening-miss.");
             }
 
             WriteLine(
-                "PASS: the drop crossed outside the finite opening, became owner=0, "
-                + "and was removed off-screen.");
+                "PASS: projected-line motion outside the finite opening did not "
+                + "clear or transfer the source drop.");
         }
         catch (Exception exception)
         {
