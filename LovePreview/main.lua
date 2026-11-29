@@ -317,13 +317,17 @@ local function renderLiquidFields(bounds)
             local centerX = (visualX - bounds.left) * scaleX
             local centerY = (visualY - bounds.top) * scaleY
             local supportRadius = drop.radius * 2.2
-            local speed = math.sqrt(drop.vx * drop.vx + drop.vy * drop.vy)
+            local transitioning = drop.densitySwapProgress
+                and drop.densitySwapProgress >= 0
+            local velocityX = transitioning and 0 or drop.vx
+            local velocityY = transitioning and 0 or drop.vy
+            local speed = math.sqrt(velocityX * velocityX + velocityY * velocityY)
             local tailLength = drop.radius * 2.5 * clamp(speed / 600, 0, 1)
             local extent = supportRadius + tailLength
 
             fieldShader:send("center", { centerX, centerY })
             fieldShader:send("pixelScale", { scaleX, scaleY })
-            fieldShader:send("velocity", { drop.vx, drop.vy })
+            fieldShader:send("velocity", { velocityX, velocityY })
             fieldShader:send("dropOpacity", drop.opacity)
             fieldShader:send("dropGroup", drop.kind - 1)
             fieldShader:send("borderOpacityInfluence", borderOpacityInfluence)

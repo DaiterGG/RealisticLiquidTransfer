@@ -4217,17 +4217,11 @@ internal sealed class LiquidSimulation
         {
             var position = GetDensitySwapVisualPosition(drop);
             var transitioning = densitySwapProgress[drop] >= 0f;
-            var path = densitySwapPaths[drop];
-            var transitionStart = transitioning
-                ? new Vector2(path.x, path.y)
-                : position;
-            var transitionSegment = position - transitionStart;
-            var transitionSegmentLengthSquared = transitionSegment.sqrMagnitude;
             var dropRadius = GetDropRadius(drop);
             var supportRadius = dropRadius * 2.2f;
             var supportRadiusSquared = supportRadius * supportRadius;
             var inverseSupportRadiusSquared = 1f / supportRadiusSquared;
-            var velocity = velocities[drop];
+            var velocity = transitioning ? Vector2.zero : velocities[drop];
             var speed = velocity.magnitude;
             var hasDirection = speed > 0.001f;
             var direction = hasDirection ? velocity / speed : Vector2.zero;
@@ -4244,25 +4238,6 @@ internal sealed class LiquidSimulation
             var lastX = Mathf.Min(densityTextureWidth - 1, Mathf.CeilToInt(centerX + radiusX));
             var firstY = Mathf.Max(0, Mathf.FloorToInt(centerY - radiusY));
             var lastY = Mathf.Min(densityTextureHeight - 1, Mathf.CeilToInt(centerY + radiusY));
-            if (transitioning)
-            {
-                var startCenterX = (transitionStart.x - minimumScreenX) * xScale;
-                var startCenterY = (transitionStart.y - minimumScreenY) * yScale;
-                var bridgeRadiusX = supportRadius * xScale;
-                var bridgeRadiusY = supportRadius * yScale;
-                firstX = Mathf.Min(
-                    firstX,
-                    Mathf.Max(0, Mathf.FloorToInt(startCenterX - bridgeRadiusX)));
-                lastX = Mathf.Max(
-                    lastX,
-                    Mathf.Min(densityTextureWidth - 1, Mathf.CeilToInt(startCenterX + bridgeRadiusX)));
-                firstY = Mathf.Min(
-                    firstY,
-                    Mathf.Max(0, Mathf.FloorToInt(startCenterY - bridgeRadiusY)));
-                lastY = Mathf.Max(
-                    lastY,
-                    Mathf.Min(densityTextureHeight - 1, Mathf.CeilToInt(startCenterY + bridgeRadiusY)));
-            }
 
             for (var y = firstY; y <= lastY; y++)
             {
@@ -4282,25 +4257,6 @@ internal sealed class LiquidSimulation
                     {
                         var baseRemaining = 1f - normalizedDistanceSquared;
                         contribution = DensityContribution * baseRemaining * baseRemaining;
-                    }
-
-                    if (transitioning && transitionSegmentLengthSquared > 0.0001f)
-                    {
-                        var worldPosition = position + new Vector2(dx, dy);
-                        var segmentProgress = Mathf.Clamp01(
-                            Vector2.Dot(worldPosition - transitionStart, transitionSegment)
-                                / transitionSegmentLengthSquared);
-                        var nearestPathPosition = transitionStart + transitionSegment * segmentProgress;
-                        var bridgeOffset = worldPosition - nearestPathPosition;
-                        var bridgeDistanceSquared =
-                            bridgeOffset.sqrMagnitude * inverseSupportRadiusSquared;
-                        if (bridgeDistanceSquared < 1f)
-                        {
-                            var bridgeRemaining = 1f - bridgeDistanceSquared;
-                            contribution = Mathf.Max(
-                                contribution,
-                                DensityContribution * bridgeRemaining * bridgeRemaining);
-                        }
                     }
 
                     if (contribution <= 0f)
@@ -4372,23 +4328,14 @@ internal sealed class LiquidSimulation
     {
         for (var i = 0; i < count; i++)
         {
-            var position = positions[i];
-            var velocity = velocities[i];
+            var transitioning = densitySwapProgress[i] >= 0f;
+            var position = GetDensitySwapVisualPosition(i);
+            var velocity = transitioning ? Vector2.zero : velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
             computeDropRadii[i] = GetDropRadius(i);
             computeDropColors[i] = dropColors[i];
+            computeDropColors[i].w = 1f;
             computeDropOpacities[i] = dropColors[i].w;
-            if (densitySwapProgress[i] >= 0f)
-            {
-                computeDropColors[i].w = densitySwapProgress[i];
-                densitySwapPaths[i].z = position.x;
-                densitySwapPaths[i].w = position.y;
-                computeDropSwapPathBuffer.SetData(densitySwapPaths, i, i, 1);
-            }
-            else
-            {
-                computeDropColors[i].w = 1f;
-            }
         }
 
         if (count > 0)
