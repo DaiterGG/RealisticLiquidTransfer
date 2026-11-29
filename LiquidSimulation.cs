@@ -203,30 +203,12 @@ internal sealed partial class LiquidSimulation
     private float simulationTime;
     private float spawnAccumulator;
     private float velocityRampElapsed;
-    private float diagnosticTimer;
-    private long assignmentCorrections;
-    private int offscreenDeleted;
-    private int offscreenDeletedThisInterval;
-    private int offscreenUnitsDeletedThisInterval;
-    private int offscreenSamplesThisInterval;
-    private int mergedAggregatesThisInterval;
-    private int splitAggregatesThisInterval;
-    private int largestSplitBatchThisInterval;
     private int highSpeedCollisionStepIndex = -1;
     private float highSpeedCollisionSpeedThresholdSquared = float.PositiveInfinity;
     private int activeDensitySwapCount;
     private int maximumDensitySwapPairsPerStep = DefaultDensitySwapPairsPerStep;
     private float densitySwapMinimumSpeed;
     private float densitySwapMaximumSpeed;
-    private float densitySwapDiagnosticsTimer;
-    private int densitySwapScansSinceDiagnostic;
-    private int densitySwapCandidatesSinceDiagnostic;
-    private int densitySwapUnqualifiedSinceDiagnostic;
-    private int densitySwapEligibleSinceDiagnostic;
-    private int densitySwapOutsideContainerSinceDiagnostic;
-    private int densitySwapNoHigherDensitySinceDiagnostic;
-    private int densitySwapStartedSinceDiagnostic;
-    private int densitySwapCompletedSinceDiagnostic;
     private uint randomState = 0xA341316Cu;
     private uint densitySwapSelectionRandomState = 0xC8013EA4u;
 
@@ -365,7 +347,6 @@ internal sealed partial class LiquidSimulation
     internal int Count => totalLiquidUnits;
     internal int LiquidTypeCount => liquidTypeCount;
     internal int LiquidTypeBufferLength => liquidTypeCapacity;
-    internal event Action<int, int, float> DensitySwapStarted;
     internal Action<float> HighSpeedDropCollisionDetected;
 
     internal int HighSpeedDropCollisionsLastSecond
@@ -1685,31 +1666,9 @@ internal sealed partial class LiquidSimulation
         }
 #endif
 
-        diagnosticTimer += deltaTime;
-        if (diagnosticTimer >= 1f)
-        {
-            var particleUnits = CountParticleUnits(
-                out var singleParticles,
-                out var aggregateParticles,
-                out var invalidVolumeParticles);
-            DebugLog.Write(
-                $"Simulation: particles={count}, tracked units={totalLiquidUnits}/{MaximumDrops}, "
-                + $"particle units={particleUnits} ({singleParticles} singles, {aggregateParticles} aggregates, "
-                + $"{invalidVolumeParticles} invalid), merged/split this interval="
-                + $"{mergedAggregatesThisInterval}/{splitAggregatesThisInterval} "
-                + $"(largest split batch={largestSplitBatchThisInterval}), "
-                + $"off-screen deleted this interval={offscreenDeletedThisInterval} particles/"
-                + $"{offscreenUnitsDeletedThisInterval} units (total={offscreenDeleted}), "
-                + $"assignment corrections={assignmentCorrections}.");
-            SimulationProfiler.Report(count);
-            offscreenDeletedThisInterval = 0;
-            offscreenUnitsDeletedThisInterval = 0;
-            offscreenSamplesThisInterval = 0;
-            mergedAggregatesThisInterval = 0;
-            splitAggregatesThisInterval = 0;
-            largestSplitBatchThisInterval = 0;
-            diagnosticTimer %= 1f;
-        }
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
+        ReportSimulationDiagnostics(deltaTime);
+#endif
 
         if (graphicsDirty && !headless)
         {
@@ -2020,11 +1979,13 @@ internal sealed partial class LiquidSimulation
                     densitySwapProgress[i] = -1f;
                     densitySwapSpeeds[i] = 0f;
                     activeDensitySwapCount--;
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                     if (DebugLog.IsFileEnabled)
                     {
                         densitySwapCompletedSinceDiagnostic++;
                         DebugLog.Write($"Density swap completed: drop id={dropIds[i]}.");
                     }
+#endif
                 }
             }
 
@@ -2066,7 +2027,9 @@ internal sealed partial class LiquidSimulation
         profilingStart = SimulationProfiler.Begin();
         RemoveOffscreenDrops();
         SimulationProfiler.End(SimulationProfileStage.OffscreenCleanup, profilingStart);
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         UpdateDensitySwapDiagnostics(deltaTime);
+#endif
         graphicsDirty = true;
     }
 
@@ -2261,6 +2224,7 @@ internal sealed partial class LiquidSimulation
             }
 
             var deletedVolume = dropVolumes[i];
+ #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             if (DebugLog.IsFileEnabled)
             {
                 offscreenDeletedThisInterval++;
@@ -2274,6 +2238,7 @@ internal sealed partial class LiquidSimulation
                     offscreenSamplesThisInterval++;
                 }
             }
+#endif
 
             totalLiquidUnits -= deletedVolume;
             count--;
@@ -2299,39 +2264,12 @@ internal sealed partial class LiquidSimulation
                 mergeDelayRemaining[i] = mergeDelayRemaining[count];
                 fastOutsideDrops[i] = fastOutsideDrops[count];
             }
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             offscreenDeleted++;
+#endif
         }
     }
 
-    private int CountParticleUnits(
-        out int singleParticles,
-        out int aggregateParticles,
-        out int invalidVolumeParticles)
-    {
-        var units = 0;
-        singleParticles = 0;
-        aggregateParticles = 0;
-        invalidVolumeParticles = 0;
-        for (var i = 0; i < count; i++)
-        {
-            var volume = dropVolumes[i];
-            units += volume;
-            if (volume == 1)
-            {
-                singleParticles++;
-            }
-            else if (volume > 1)
-            {
-                aggregateParticles++;
-            }
-            else
-            {
-                invalidVolumeParticles++;
-            }
-        }
-
-        return units;
-    }
 
     private bool IsOutsideScreen(Vector2 position, float radius)
     {
@@ -2496,7 +2434,9 @@ internal sealed partial class LiquidSimulation
                         var correctionNormal = (correctedPosition - position).normalized;
                         position = correctedPosition;
                         velocity = RemoveInwardBoundaryVelocity(velocity, correctionNormal);
+ #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                         assignmentCorrections++;
+#endif
                     }
 
                     continue;
@@ -2511,7 +2451,9 @@ internal sealed partial class LiquidSimulation
                 var distance = Mathf.Sqrt(classification.DistanceSquared);
                 position += normal * (radius - distance + 0.01f);
                 velocity = RemoveInwardBoundaryVelocity(velocity, normal);
+ #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                 assignmentCorrections++;
+#endif
             }
 
             positions[i] = position;
@@ -2860,6 +2802,7 @@ internal sealed partial class LiquidSimulation
         }
 
         count = outputCount;
+ #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (DebugLog.IsFileEnabled)
         {
             var particleCountChange = originalDropCount - outputCount;
@@ -2874,6 +2817,7 @@ internal sealed partial class LiquidSimulation
                 largestSplitBatchThisInterval = Mathf.Max(largestSplitBatchThisInterval, splitCount);
             }
         }
+#endif
 
         SwapBuffers(ref positions, ref reorderedPositions);
         SwapBuffers(ref previousPositions, ref reorderedPreviousPositions);
@@ -3176,11 +3120,15 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         var diagnosticsEnabled = DebugLog.IsFileEnabled;
+#endif
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (diagnosticsEnabled)
         {
             densitySwapScansSinceDiagnostic++;
         }
+#endif
 
         var candidatesToCheck = Mathf.Min(count, DensitySwapCandidateBudget);
         var scanIndex = NextDensitySwapStartIndex(count);
@@ -3188,10 +3136,12 @@ internal sealed partial class LiquidSimulation
         var pendingDensitySwapCount = 0;
         for (var candidateIndex = 0; candidateIndex < candidatesToCheck; candidateIndex++)
         {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             if (diagnosticsEnabled)
             {
                 densitySwapCandidatesSinceDiagnostic++;
             }
+#endif
 
             if (scanIndex >= count)
             {
@@ -3203,10 +3153,12 @@ internal sealed partial class LiquidSimulation
                 || containerAssignments[candidateDrop] == 0
                 || containerAssignments[candidateDrop] > containers.Length)
             {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                 if (diagnosticsEnabled)
                 {
                     densitySwapUnqualifiedSinceDiagnostic++;
                 }
+#endif
 
                 continue;
             }
@@ -3215,18 +3167,22 @@ internal sealed partial class LiquidSimulation
             var position = positions[candidateDrop];
             if (!containers[containerIndex].Contains(position))
             {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                 if (diagnosticsEnabled)
                 {
                     densitySwapOutsideContainerSinceDiagnostic++;
                 }
+#endif
 
                 continue;
             }
 
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             if (diagnosticsEnabled)
             {
                 densitySwapEligibleSinceDiagnostic++;
             }
+#endif
 
             var dropDensity = GetDensityForDrop(candidateDrop);
             if (!TryFindHigherDensityDrop(
@@ -3235,10 +3191,12 @@ internal sealed partial class LiquidSimulation
                     dropDensity,
                     out var higherDensityDrop))
             {
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
                 if (diagnosticsEnabled)
                 {
                     densitySwapNoHigherDensitySinceDiagnostic++;
                 }
+#endif
 
                 continue;
             }
@@ -3281,7 +3239,9 @@ internal sealed partial class LiquidSimulation
             var higherDensityDrop = pendingDensitySwapSecondDrops[pair];
             var position = positions[drop];
             var higherPosition = positions[higherDensityDrop];
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             var dropSpeed = diagnosticsEnabled ? velocities[drop].magnitude : 0f;
+#endif
             positions[drop] = higherPosition;
             positions[higherDensityDrop] = position;
             previousPositions[drop] = higherPosition;
@@ -3289,6 +3249,7 @@ internal sealed partial class LiquidSimulation
             velocities[drop] = Vector2.zero;
             velocities[higherDensityDrop] = Vector2.zero;
             activeDensitySwapCount += 2;
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             if (diagnosticsEnabled)
             {
                 var dropDensity = GetDensityForDrop(drop);
@@ -3301,6 +3262,7 @@ internal sealed partial class LiquidSimulation
                     + $"position=({higherPosition.x:F1},{higherPosition.y:F1}), "
                     + $"swapSpeed={densitySwapSpeeds[drop]:F2}, velocity={dropSpeed:F2}.");
             }
+#endif
  #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
             DensitySwapStarted?.Invoke(
                 dropIds[drop],
@@ -3310,39 +3272,6 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void UpdateDensitySwapDiagnostics(float deltaTime)
-    {
-        if (!DebugLog.IsFileEnabled)
-        {
-            return;
-        }
-
-        densitySwapDiagnosticsTimer += deltaTime;
-        if (densitySwapDiagnosticsTimer < 1f)
-        {
-            return;
-        }
-
-        densitySwapDiagnosticsTimer %= 1f;
-        DebugLog.Write(
-            $"Density swap diagnostics: drops={count}, collisionActiveDrops={activeDropCount}, "
-            + $"activeSwapDrops={activeDensitySwapCount}, "
-            + $"scans={densitySwapScansSinceDiagnostic}, candidates={densitySwapCandidatesSinceDiagnostic}, "
-            + $"unqualified={densitySwapUnqualifiedSinceDiagnostic}, "
-            + $"outsideContainer={densitySwapOutsideContainerSinceDiagnostic}, "
-            + $"eligible={densitySwapEligibleSinceDiagnostic}, "
-            + $"noHigherDensity={densitySwapNoHigherDensitySinceDiagnostic}, "
-            + $"started={densitySwapStartedSinceDiagnostic}, "
-            + $"completed={densitySwapCompletedSinceDiagnostic}.");
-        densitySwapScansSinceDiagnostic = 0;
-        densitySwapCandidatesSinceDiagnostic = 0;
-        densitySwapUnqualifiedSinceDiagnostic = 0;
-        densitySwapEligibleSinceDiagnostic = 0;
-        densitySwapOutsideContainerSinceDiagnostic = 0;
-        densitySwapNoHigherDensitySinceDiagnostic = 0;
-        densitySwapStartedSinceDiagnostic = 0;
-        densitySwapCompletedSinceDiagnostic = 0;
-    }
 
     private bool TryFindHigherDensityDrop(
         int drop,
