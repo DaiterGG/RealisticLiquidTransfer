@@ -73,11 +73,13 @@ internal sealed class LiquidSimulation
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
-    private const float DensitySwapMinimumSpeed = 15f;
-    private const float DensitySwapMaximumSpeed = 60f;
+    private const float DensitySwapMinimumSpeed = 60f;
+    private const float DensitySwapMaximumSpeed = 300f;
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
     private const int DensitySwapCandidateBudget = 96;
+    private const float DensitySwapNeighborMovementThreshold = 0.5f;
+    private const float DensitySwapNeighborRangePadding = 6f;
     private const float VelocityRampDuration = 2f;
     private const float OutsideDropExtraBoundsPadding = 1f;
     private const int HighSpeedCollisionWindowSteps = 30;
@@ -127,6 +129,12 @@ internal sealed class LiquidSimulation
     private Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
     private float[] densitySwapProgress = new float[MaximumDrops];
     private float[] densitySwapSpeeds = new float[MaximumDrops];
+    private readonly Vector2[] previousDensitySwapVisualPositions =
+        new Vector2[MaximumDrops];
+    private readonly Dictionary<int, int> densitySwapPartners = new Dictionary<int, int>();
+    private readonly float densitySwapMinimumSpeed;
+    private readonly float densitySwapMaximumSpeed;
+    private bool densitySwapAbortedThisStep;
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private Vector2[] reorderedPositions = new Vector2[MaximumDrops];
@@ -268,10 +276,20 @@ internal sealed class LiquidSimulation
         bool headless = false,
         Vector2[] funnelWallPoints = null,
         float firstContainerDropRadiusMultiplier = 1f,
-        float secondContainerDropRadiusMultiplier = 1f)
+        float secondContainerDropRadiusMultiplier = 1f,
+        float densitySwapMinimumSpeed = DensitySwapMinimumSpeed,
+        float densitySwapMaximumSpeed = DensitySwapMaximumSpeed)
     {
         this.root = root;
         this.headless = headless;
+        this.densitySwapMinimumSpeed = Mathf.Clamp(
+            densitySwapMinimumSpeed,
+            DensitySwapMinimumSpeed,
+            DensitySwapMaximumSpeed);
+        this.densitySwapMaximumSpeed = Mathf.Clamp(
+            densitySwapMaximumSpeed,
+            this.densitySwapMinimumSpeed,
+            DensitySwapMaximumSpeed);
         ValidateDropRadiusMultiplier(
             firstContainerDropRadiusMultiplier,
             nameof(firstContainerDropRadiusMultiplier));
@@ -380,6 +398,7 @@ internal sealed class LiquidSimulation
     internal int Count => totalLiquidUnits;
     internal event Action<int, int, float> DensitySwapStarted;
     internal event Action<int> DensitySwapDropCompleted;
+    internal event Action<int, int, int> DensitySwapAborted;
     internal int LiquidTypeCount => liquidTypeCount;
     internal int LiquidTypeBufferLength => liquidTypeCapacity;
     internal System.Action<float> HighSpeedDropCollisionDetected;
@@ -2095,6 +2114,7 @@ internal sealed class LiquidSimulation
 
     private void Step(float deltaTime)
     {
+        densitySwapAbortedThisStep = false;
         highSpeedCollisionStepIndex =
             (highSpeedCollisionStepIndex + 1) % HighSpeedCollisionWindowSteps;
         highSpeedCollisionCountsByStep[highSpeedCollisionStepIndex] = 0;
@@ -2109,6 +2129,7 @@ internal sealed class LiquidSimulation
         for (var i = 0; i < count; i++)
         {
             previousPositions[i] = positions[i];
+            previousDensitySwapVisualPositions[i] = GetDensitySwapVisualPosition(i);
             mergeDelayRemaining[i] = Mathf.Max(0f, mergeDelayRemaining[i] - deltaTime);
             if (activeDensitySwapCount > 0 && densitySwapProgress[i] >= 0f)
             {
@@ -2126,6 +2147,7 @@ internal sealed class LiquidSimulation
                     densitySwapProgress[i] = -1f;
                     densitySwapSpeeds[i] = 0f;
                     activeDensitySwapCount--;
+                    ForgetDensitySwapPair(dropIds[i]);
                     DensitySwapDropCompleted?.Invoke(dropIds[i]);
                     if (DebugLog.IsFileEnabled)
                     {
@@ -2151,6 +2173,7 @@ internal sealed class LiquidSimulation
         }
 
         ResolveFunnelWallPositions();
+        AbortDensitySwapsNearMovingDrops();
 
         profilingStart = SimulationProfiler.Begin();
         for (var i = 0; i < count; i++)
@@ -2396,6 +2419,7 @@ internal sealed class LiquidSimulation
                 densitySwapSpeeds[i] = 0f;
             }
 
+            ForgetDensitySwapPair(dropIds[i]);
             count--;
             ReleaseDropLiquidUnits(i);
             if (i != count)
@@ -3288,7 +3312,7 @@ internal sealed class LiquidSimulation
 
     private void TryStartDensitySwaps()
     {
-        if (count == 0)
+        if (densitySwapAbortedThisStep || count == 0)
         {
             return;
         }
@@ -3357,10 +3381,12 @@ internal sealed class LiquidSimulation
 
             var higherPosition = positions[higherDensityDrop];
             var densityDifference = GetDensityForDrop(higherDensityDrop) - dropDensity;
-            var swapSpeed = Mathf.Max(
-                DensitySwapMinimumSpeed,
-                DensitySwapMaximumSpeed * Mathf.Clamp01(
-                    densityDifference / DensitySwapFullSpeedDifference));
+            var densitySpeedFactor = Mathf.Clamp01(
+                densityDifference / DensitySwapFullSpeedDifference);
+            var swapSpeed = Mathf.Lerp(
+                densitySwapMinimumSpeed,
+                densitySwapMaximumSpeed,
+                densitySpeedFactor);
             densitySwapPaths[drop] = new Vector4(
                 position.x,
                 position.y,
@@ -3375,6 +3401,8 @@ internal sealed class LiquidSimulation
             densitySwapProgress[higherDensityDrop] = 0f;
             densitySwapSpeeds[drop] = swapSpeed;
             densitySwapSpeeds[higherDensityDrop] = swapSpeed;
+            densitySwapPartners[dropIds[drop]] = dropIds[higherDensityDrop];
+            densitySwapPartners[dropIds[higherDensityDrop]] = dropIds[drop];
             positions[drop] = higherPosition;
             positions[higherDensityDrop] = position;
             previousPositions[drop] = higherPosition;
@@ -3400,6 +3428,160 @@ internal sealed class LiquidSimulation
 
             return;
         }
+    }
+
+    private void AbortDensitySwapsNearMovingDrops()
+    {
+        if (activeDensitySwapCount < 2 || densitySwapPartners.Count == 0)
+        {
+            return;
+        }
+
+        var movementThresholdSquared =
+            DensitySwapNeighborMovementThreshold * DensitySwapNeighborMovementThreshold;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (densitySwapProgress[drop] < 0f
+                || !densitySwapPartners.TryGetValue(dropIds[drop], out var partnerId)
+                || dropIds[drop] >= partnerId)
+            {
+                continue;
+            }
+
+            var partner = FindDropIndex(partnerId);
+            if (partner < 0 || densitySwapProgress[partner] < 0f)
+            {
+                ForgetDensitySwapPair(dropIds[drop]);
+                continue;
+            }
+
+            var movingNeighbor = -1;
+            for (var neighbor = 0; neighbor < count; neighbor++)
+            {
+                if (neighbor == drop
+                    || neighbor == partner
+                    || containerAssignments[neighbor] != containerAssignments[drop]
+                    || densitySwapProgress[neighbor] >= 0f)
+                {
+                    continue;
+                }
+
+                var movement = positions[neighbor] - previousPositions[neighbor];
+                if (movement.sqrMagnitude > movementThresholdSquared
+                    && (IsNearDensitySwapPath(drop, neighbor)
+                        || IsNearDensitySwapPath(partner, neighbor)))
+                {
+                    movingNeighbor = neighbor;
+                    break;
+                }
+            }
+
+            if (movingNeighbor >= 0)
+            {
+                CancelDensitySwap(drop, partner, movingNeighbor);
+                return;
+            }
+        }
+    }
+
+    private bool IsNearDensitySwapPath(int participant, int neighbor)
+    {
+        var range = GetDropRadius(participant)
+            + GetDropRadius(neighbor)
+            + DensitySwapNeighborRangePadding;
+        var rangeSquared = range * range;
+        var previousParticipant = previousDensitySwapVisualPositions[participant];
+        var currentParticipant = GetDensitySwapVisualPosition(participant);
+        var previousNeighbor = previousPositions[neighbor];
+        var currentNeighbor = positions[neighbor];
+
+        return IsWithinRange(previousParticipant, previousNeighbor, rangeSquared)
+            || IsWithinRange(previousParticipant, currentNeighbor, rangeSquared)
+            || IsWithinRange(currentParticipant, previousNeighbor, rangeSquared)
+            || IsWithinRange(currentParticipant, currentNeighbor, rangeSquared);
+    }
+
+    private static bool IsWithinRange(Vector2 first, Vector2 second, float rangeSquared)
+    {
+        return (second - first).sqrMagnitude <= rangeSquared;
+    }
+
+    private void CancelDensitySwap(int first, int second, int movingNeighbor)
+    {
+        var firstId = dropIds[first];
+        var secondId = dropIds[second];
+        var firstPosition = GetDensitySwapVisualPosition(first);
+        var secondPosition = GetDensitySwapVisualPosition(second);
+        firstPosition = GetDensitySwapAbortPosition(first, firstPosition);
+        secondPosition = GetDensitySwapAbortPosition(second, secondPosition);
+
+        positions[first] = previousPositions[first] = firstPosition;
+        positions[second] = previousPositions[second] = secondPosition;
+        velocities[first] = Vector2.zero;
+        velocities[second] = Vector2.zero;
+        densitySwapProgress[first] = -1f;
+        densitySwapProgress[second] = -1f;
+        densitySwapSpeeds[first] = 0f;
+        densitySwapSpeeds[second] = 0f;
+        densitySwapPaths[first] = new Vector4(
+            firstPosition.x,
+            firstPosition.y,
+            firstPosition.x,
+            firstPosition.y);
+        densitySwapPaths[second] = new Vector4(
+            secondPosition.x,
+            secondPosition.y,
+            secondPosition.x,
+            secondPosition.y);
+        activeDensitySwapCount = Mathf.Max(0, activeDensitySwapCount - 2);
+        densitySwapAbortedThisStep = true;
+        ForgetDensitySwapPair(firstId);
+        DensitySwapAborted?.Invoke(firstId, secondId, dropIds[movingNeighbor]);
+        if (DebugLog.IsFileEnabled)
+        {
+            DebugLog.Write(
+                $"Density swap aborted: first id={firstId}, second id={secondId}, "
+                + $"moving neighbor id={dropIds[movingNeighbor]}.");
+        }
+
+        graphicsDirty = true;
+    }
+
+    private Vector2 GetDensitySwapAbortPosition(int drop, Vector2 visualPosition)
+    {
+        var assignment = containerAssignments[drop];
+        if (assignment > 0
+            && assignment <= containers.Length
+            && CanFitDropInContainer(drop, assignment - 1, visualPosition))
+        {
+            return visualPosition;
+        }
+
+        var path = densitySwapPaths[drop];
+        return new Vector2(path.x, path.y);
+    }
+
+    private int FindDropIndex(int id)
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] == id)
+            {
+                return drop;
+            }
+        }
+
+        return -1;
+    }
+
+    private void ForgetDensitySwapPair(int dropId)
+    {
+        if (densitySwapPartners.TryGetValue(dropId, out var partnerId))
+        {
+            densitySwapPartners.Remove(partnerId);
+        }
+
+        densitySwapPartners.Remove(dropId);
     }
 
     private void UpdateDensitySwapDiagnostics(float deltaTime)

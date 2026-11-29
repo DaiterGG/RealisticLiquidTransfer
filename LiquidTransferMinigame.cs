@@ -575,7 +575,9 @@ internal sealed class LiquidTransferMinigame : Minigame
             firstOriginalLiquidComposition,
             secondOriginalLiquidComposition,
             LiquidSimulation.DefaultPackingTenths / 100f,
-            funnelWallPoints: funnelWallPoints);
+            funnelWallPoints: funnelWallPoints,
+            densitySwapMinimumSpeed: Plugin.DensitySwapMinimumSpeed.Value,
+            densitySwapMaximumSpeed: Plugin.DensitySwapMaximumSpeed.Value);
         liquidSimulation.SetHighSpeedCollisionThreshold(fastDropCollisionSpeedThreshold);
         liquidSimulation.HighSpeedDropCollisionDetected += OnHighSpeedDropCollision;
         if (leftFunnelSide)

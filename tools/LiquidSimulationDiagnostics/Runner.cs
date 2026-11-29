@@ -44,6 +44,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string FastDropCollisionScenario = "fast-drop-collision";
     private const string DensitySwapScenario = "density-swap";
+    private const string DensitySwapNeighborMotionScenario = "density-swap-neighbor-motion";
     private const string CircularBottleMotionScenario = "water-bottle-circular-motion-trace";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
@@ -70,9 +71,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 return;
             }
 
-            if (scenario == DensitySwapScenario)
+            if (scenario == DensitySwapScenario
+                || scenario == DensitySwapNeighborMotionScenario)
             {
-                RunDensitySwapScenario();
+                RunDensitySwapScenario(scenario == DensitySwapNeighborMotionScenario);
                 return;
             }
 
@@ -1973,7 +1975,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
-    private static void RunDensitySwapScenario()
+    private static void RunDensitySwapScenario(bool testMovingNeighbor)
     {
         GameObject screenObject = null;
         var exitCode = 0;
@@ -1993,7 +1995,10 @@ public static class LiquidSimulationDiagnosticsRunner
             };
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
-            WriteLine($"Scenario '{DensitySwapScenario}' started at {DateTime.Now:O}.");
+            var scenarioName = testMovingNeighbor
+                ? DensitySwapNeighborMotionScenario
+                : DensitySwapScenario;
+            WriteLine($"Scenario '{scenarioName}' started at {DateTime.Now:O}.");
 
             var screenPixelSize = new Vector2(Screen.width, Screen.height);
             var uiScale = screenPixelSize.y / 1080f;
@@ -2024,11 +2029,18 @@ public static class LiquidSimulationDiagnosticsRunner
                 new Vector2(250f, -200f),
                 new Vector2(250f, 200f)
             };
-            var liquids = new[]
-            {
-                new LiquidProfileEntry("water", 2f, new Color(0.16f, 0.5f, 0.95f)),
-                new LiquidProfileEntry("mercury", 1f, Color.black)
-            };
+            var liquids = testMovingNeighbor
+                ? new[]
+                {
+                    new LiquidProfileEntry("water", 2f, new Color(0.16f, 0.5f, 0.95f)),
+                    new LiquidProfileEntry("mercury", 1f, Color.black),
+                    new LiquidProfileEntry("saline", 1f, Color.white)
+                }
+                : new[]
+                {
+                    new LiquidProfileEntry("water", 2f, new Color(0.16f, 0.5f, 0.95f)),
+                    new LiquidProfileEntry("mercury", 1f, Color.black)
+                };
             var simulation = new LiquidSimulation(
                 root,
                 receiver,
@@ -2040,32 +2052,50 @@ public static class LiquidSimulationDiagnosticsRunner
                 Array.Empty<Vector2[]>(),
                 500f,
                 0f,
-                3f,
+                testMovingNeighbor ? 4f : 3f,
                 Array.Empty<LiquidProfileEntry>(),
                 liquids,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true);
             simulation.ConfigureForMinigame(false);
             var initialDrops = simulation.CaptureDropSnapshots();
-            if (simulation.GetInitialContainerDropCount(1) != 3
-                || initialDrops.Length != 2)
+            var expectedUnits = testMovingNeighbor ? 4 : 3;
+            var expectedDropCount = testMovingNeighbor ? 3 : 2;
+            if (simulation.GetInitialContainerDropCount(1) != expectedUnits
+                || initialDrops.Length != expectedDropCount)
             {
                 throw new InvalidOperationException(
                     $"Fixture seeded {simulation.GetInitialContainerDropCount(1)} units in "
-                    + $"{initialDrops.Length} drops; expected three units split across two sizes.");
+                    + $"{initialDrops.Length} drops; expected {expectedUnits} units across "
+                    + $"{expectedDropCount} drops.");
             }
 
             var largeDrop = Array.Find(initialDrops, drop => drop.Volume == 2);
-            var smallDrop = Array.Find(initialDrops, drop => drop.Volume == 1);
+            var smallDrop = Array.Find(
+                initialDrops,
+                drop => drop.Volume == 1 && drop.Composition.Contains("mercury"));
+            var movingNeighborDrop = testMovingNeighbor
+                ? Array.Find(
+                    initialDrops,
+                    drop => drop.Composition.Contains("saline"))
+                : default;
             if (largeDrop.Id == 0 || smallDrop.Id == 0)
             {
                 throw new InvalidOperationException("The mixed-size fixture did not produce both drop sizes.");
             }
+            if (testMovingNeighbor && movingNeighborDrop.Id == 0)
+            {
+                throw new InvalidOperationException("The fixture did not produce the moving support drop.");
+            }
 
             var swapStarts = 0;
             var swapCompletions = 0;
+            var swapAborts = 0;
+            var movingNeighborInjected = false;
+            var releasedDropsObservedMoving = false;
             var observedSwapSpeeds = new List<float>();
             var activeSwapIds = new HashSet<int>();
+            var abortedDropPositions = new Dictionary<int, Vector2>();
             simulation.DensitySwapStarted += (firstId, secondId, speed) =>
             {
                 swapStarts++;
@@ -2074,12 +2104,50 @@ public static class LiquidSimulationDiagnosticsRunner
                 activeSwapIds.Add(secondId);
                 WriteLine(
                     $"Swap started: first={firstId}, second={secondId}, speed={speed:F3}px/s.");
+                if (testMovingNeighbor
+                    && !movingNeighborInjected
+                    && firstId != movingNeighborDrop.Id
+                    && secondId != movingNeighborDrop.Id)
+                {
+                    var activeDrops = simulation.CaptureDropSnapshots();
+                    var firstDrop = Array.Find(activeDrops, drop => drop.Id == firstId);
+                    var supportPosition = firstDrop.VisualPosition + new Vector2(20f, 0f);
+                    if (!simulation.SetDropKinematicsForDiagnostics(
+                            movingNeighborDrop.Id,
+                            supportPosition,
+                            new Vector2(300f, 0f)))
+                    {
+                        throw new InvalidOperationException(
+                            "Could not move the surrounding drop during the active swap.");
+                    }
+
+                    movingNeighborInjected = true;
+                    WriteLine(
+                        $"Injected moving neighbor: id={movingNeighborDrop.Id}, "
+                        + $"position=({supportPosition.x:F3},{supportPosition.y:F3}), "
+                        + "velocity=(300.000,0.000).");
+                }
             };
             simulation.DensitySwapDropCompleted += id =>
             {
                 swapCompletions++;
                 activeSwapIds.Remove(id);
                 WriteLine($"Swap drop completed: id={id}.");
+            };
+            simulation.DensitySwapAborted += (firstId, secondId, neighborId) =>
+            {
+                swapAborts++;
+                activeSwapIds.Remove(firstId);
+                activeSwapIds.Remove(secondId);
+                WriteLine(
+                    $"Swap aborted: first={firstId}, second={secondId}, movingNeighbor={neighborId}.");
+                foreach (var drop in simulation.CaptureDropSnapshots())
+                {
+                    if (drop.Id == firstId || drop.Id == secondId)
+                    {
+                        abortedDropPositions[drop.Id] = drop.Position;
+                    }
+                }
             };
 
             var previousPositions = new Dictionary<int, Vector2>();
@@ -2099,7 +2167,8 @@ public static class LiquidSimulationDiagnosticsRunner
             var previousContainerPosition = sourceOrigin;
             var previousContainerAngle = source.localEulerAngles.z;
             WriteLine(
-                $"Fixture: two drops with volumes={largeDrop.Volume},{smallDrop.Volume}; "
+                $"Fixture: {expectedDropCount} drops with tracked volumes="
+                + $"{largeDrop.Volume},{smallDrop.Volume}; "
                 + $"container=500x400px; duration={durationSeconds}s.");
             foreach (var drop in initialDrops)
             {
@@ -2173,6 +2242,13 @@ public static class LiquidSimulationDiagnosticsRunner
                     var frameMovement = previousPositions.TryGetValue(drop.Id, out var previousPosition)
                         ? Vector2.Distance(previousPosition, drop.VisualPosition)
                         : 0f;
+                    if (abortedDropPositions.TryGetValue(drop.Id, out var abortPosition)
+                        && (Vector2.Distance(abortPosition, drop.Position) > 0.1f
+                            || drop.Velocity.magnitude > 0.1f))
+                    {
+                        releasedDropsObservedMoving = true;
+                        abortedDropPositions.Remove(drop.Id);
+                    }
                     var sourceRelativeDrift = Vector2.Distance(initialSourceLocal, sourceLocal);
                     maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
                     maximumSourceRelativeDrift =
@@ -2240,6 +2316,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 $"Density swap observations: duration={durationSeconds}s, starts={swapStarts}, "
                 + $"completedDrops={swapCompletions}, observedSpeeds="
                 + $"{string.Join(",", observedSwapSpeeds.ConvertAll(speed => speed.ToString("F3")))}px/s, "
+                + $"abortedSwaps={swapAborts}, movingNeighborInjected={movingNeighborInjected}, "
+                + $"releasedDropsObservedMoving={releasedDropsObservedMoving}, "
                 + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
                 + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"maximumDropSpeed={maximumDropSpeed:F3}px/s, "
@@ -2247,14 +2325,20 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"finalUnits={simulation.Count}, ownerMismatchFrames={ownershipMismatchFrames}, "
                 + $"unitMismatchFrames={unitMismatchFrames}, removedDrops={removedDropCount}.");
             if (swapStarts == 0
-                || swapCompletions == 0
+                || (!testMovingNeighbor && swapCompletions == 0)
+                || (testMovingNeighbor
+                    && (swapAborts == 0
+                        || !movingNeighborInjected
+                        || !releasedDropsObservedMoving))
                 || ownershipMismatchFrames > 0
                 || unitMismatchFrames > 0
                 || removedDropCount > 0
-                || maximumFrameMovement > DensitySwapMaximumFrameMovement
-                || maximumSourceRelativeDrift > DensitySwapMaximumSourceRelativeDrift
-                || maximumDropSpeed > DensitySwapMaximumSpeed
-                || simulation.Count != 3)
+                || (!testMovingNeighbor
+                    && maximumFrameMovement > DensitySwapMaximumFrameMovement)
+                || (!testMovingNeighbor
+                    && maximumSourceRelativeDrift > DensitySwapMaximumSourceRelativeDrift)
+                || (!testMovingNeighbor && maximumDropSpeed > DensitySwapMaximumSpeed)
+                || simulation.Count != expectedUnits)
             {
                 throw new InvalidOperationException(
                     "Density swapping exceeded its observed motion bounds or violated ownership/accounting: "
@@ -2263,10 +2347,11 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"speed={maximumDropSpeed:F3}/{DensitySwapMaximumSpeed:F3}px/s, "
                     + $"removed={removedDropCount}, starts={swapStarts}, "
                     + $"completedDrops={swapCompletions}, ownerMismatchFrames={ownershipMismatchFrames}, "
-                    + $"unitMismatchFrames={unitMismatchFrames}, units={simulation.Count}.");
+                    + $"unitMismatchFrames={unitMismatchFrames}, units={simulation.Count}, "
+                    + $"aborts={swapAborts}, neighborInjected={movingNeighborInjected}.");
             }
 
-            WriteLine("PASS: density-swap diagnostic completed; inspect observed movement metrics above.");
+            WriteLine($"PASS: {scenarioName} diagnostic completed; inspect observed movement metrics above.");
         }
         catch (Exception exception)
         {

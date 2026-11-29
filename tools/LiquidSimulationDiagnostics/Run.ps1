@@ -6,6 +6,7 @@ param(
         'water-bottle-single-drop',
         'fast-drop-collision',
         'density-swap',
+        'density-swap-neighbor-motion',
         'water-bottle-circular-motion-trace',
         'container-movement-no-inflow',
         'funnel-wall-single-drop',
