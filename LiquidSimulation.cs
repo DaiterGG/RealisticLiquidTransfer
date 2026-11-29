@@ -165,7 +165,6 @@ internal sealed partial class LiquidSimulation
     private ComputeBuffer computeDropRadiusBuffer;
     private ComputeBuffer computeDropColorBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
-    private ComputeBuffer computeDropSwapPathBuffer;
     private ComputeShader densityComputeShader;
     private bool supportsPartialTextureCopy;
     private bool useComputeRendering;
@@ -3847,7 +3846,6 @@ internal sealed partial class LiquidSimulation
                 computeDropRadiusBuffer,
                 computeDropColorBuffer,
                 computeDropOpacityBuffer,
-                computeDropSwapPathBuffer,
                 colorAccumulationBuffer);
         }
         if (LiquidShaderAssets.SurfaceMaterial)
@@ -3948,10 +3946,6 @@ internal sealed partial class LiquidSimulation
         computeDropRadiusBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
         computeDropColorBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
         computeDropOpacityBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
-        computeDropSwapPathBuffer = new ComputeBuffer(
-            MaximumDrops,
-            sizeof(float) * 4,
-            ComputeBufferType.Structured);
         computeDropData = new Vector4[MaximumDrops];
         computeDropRadii = new float[MaximumDrops];
         computeDropColors = new Vector4[MaximumDrops];
@@ -3965,7 +3959,6 @@ internal sealed partial class LiquidSimulation
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropRadii", computeDropRadiusBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropColors", computeDropColorBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropOpacities", computeDropOpacityBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropSwapPaths", computeDropSwapPathBuffer);
         densityComputeShader.SetBuffer(resolveDensityKernel, "_Accumulation", densityAccumulationBuffer);
         densityComputeShader.SetBuffer(resolveDensityKernel, "_ColorAccumulation", colorAccumulationBuffer);
         densityComputeShader.SetTexture(resolveDensityKernel, "_DensityOutput", densityRenderTexture);
@@ -5474,7 +5467,6 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     private ComputeBuffer computeDropRadiusBuffer;
     private ComputeBuffer computeDropColorBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
-    private ComputeBuffer computeDropSwapPathBuffer;
     private Material surfaceMaterial;
 
     public override Texture mainTexture => densityTexture ? densityTexture : s_WhiteTexture;
@@ -5525,7 +5517,6 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         ComputeBuffer dropRadii,
         ComputeBuffer dropColors,
         ComputeBuffer dropOpacities,
-        ComputeBuffer dropSwapPaths,
         ComputeBuffer colorAccumulation)
     {
         densityAccumulationBuffer = accumulation;
@@ -5533,7 +5524,6 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         computeDropRadiusBuffer = dropRadii;
         computeDropColorBuffer = dropColors;
         computeDropOpacityBuffer = dropOpacities;
-        computeDropSwapPathBuffer = dropSwapPaths;
         colorAccumulationBuffer = colorAccumulation;
     }
 
@@ -5601,8 +5591,6 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         computeDropColorBuffer = null;
         computeDropOpacityBuffer?.Release();
         computeDropOpacityBuffer = null;
-        computeDropSwapPathBuffer?.Release();
-        computeDropSwapPathBuffer = null;
         if (surfaceMaterial)
         {
             Destroy(surfaceMaterial);
