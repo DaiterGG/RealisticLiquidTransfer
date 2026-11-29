@@ -58,6 +58,7 @@ internal static class FunnelItem
 
         Recipes.recipes.Add(new Recipe
         {
+            index = Recipes.recipes.Count,
             INT = 6,
             result = new RecipeResult { id = Id },
             items = new List<RecipeItem>
