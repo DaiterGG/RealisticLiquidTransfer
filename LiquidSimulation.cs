@@ -4716,21 +4716,19 @@ internal sealed partial class LiquidSimulation
          }
 
          var movement = end - start;
-         var movementCrossing = Cross(openingSegment, movement);
-         if (Mathf.Abs(movementCrossing) <= Mathf.Epsilon)
+         var denominator = Cross(movement, openingSegment);
+         if (Mathf.Abs(denominator) <= Mathf.Epsilon)
          {
              return false;
          }
 
-         var openingCrossing = start - openingStart;
-         var openingDistance =
-             Cross(openingCrossing, movement) / movementCrossing;
-         var movementDistance =
-             Cross(openingCrossing, openingSegment) / movementCrossing;
-         return openingDistance >= -Mathf.Epsilon
-             && openingDistance <= 1f + Mathf.Epsilon
-             && movementDistance >= -Mathf.Epsilon
-             && movementDistance <= 1f + Mathf.Epsilon;
+         var offset = openingStart - start;
+         var movementRatio = Cross(offset, openingSegment) / denominator;
+         var openingRatio = Cross(offset, movement) / denominator;
+         return movementRatio >= 0f
+             && movementRatio <= 1f
+             && openingRatio >= 0f
+             && openingRatio <= 1f;
      }
 
      internal bool IsNearOpening(Vector2 point, float margin)
