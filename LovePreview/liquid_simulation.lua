@@ -12,9 +12,7 @@ local DENSITY_SWAP_MAXIMUM_SPEED = 300
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
-local DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED = 8
-local DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_SQUARED =
-    DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED * DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED
+local DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_PER_RADIUS = 1
 
 Simulation.defaultDropRadius = 30
 Simulation.minimumDensitySwapSpeed = DENSITY_SWAP_MINIMUM_SPEED
@@ -289,6 +287,10 @@ end
 local function findHigherDensityDrop(drops, dropIndex, bounds)
     local drop = drops[dropIndex]
     local radius = drop.radius
+    local maximumQualificationSpeed =
+        radius * DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_PER_RADIUS
+    local maximumQualificationSpeedSquared =
+        maximumQualificationSpeed * maximumQualificationSpeed
     local maximumOffsetSquared = radius * radius * 0.85 * 0.85
     local targetOffsets = {
         { x = 0, y = -radius * 2 },
@@ -304,7 +306,7 @@ local function findHigherDensityDrop(drops, dropIndex, bounds)
             and neighbor.radius == drop.radius
             and isContained(neighbor, bounds)
             and neighbor.vx * neighbor.vx + neighbor.vy * neighbor.vy
-                <= DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_SQUARED
+                <= maximumQualificationSpeedSquared
             and neighbor.density > highestDensity
         then
             local dx = neighbor.x - drop.x
@@ -337,11 +339,13 @@ local function tryStartDensitySwaps(self)
     for candidateOffset = 0, candidatesToCheck - 1 do
         local dropIndex = (startIndex + candidateOffset - 1) % count + 1
         local drop = drops[dropIndex]
+        local maximumQualificationSpeed =
+            drop.radius * DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_PER_RADIUS
 
         if not isDensitySwapActive(drop)
             and isContained(drop, self.bounds)
             and drop.vx * drop.vx + drop.vy * drop.vy
-                <= DENSITY_SWAP_MAXIMUM_QUALIFICATION_SPEED_SQUARED
+                <= maximumQualificationSpeed * maximumQualificationSpeed
         then
             local higherDensityIndex = findHigherDensityDrop(
                 drops,
