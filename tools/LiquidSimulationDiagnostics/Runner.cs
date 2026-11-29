@@ -29,9 +29,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float FastDropMaximumSourceRelativeDrift = 220f;
     private const float FastDropMaximumSpeed = 1800f;
     private const float FastDropMaximumCollisionSpeed = 1000f;
-    private const float DensitySortingMaximumFrameMovement = 21f;
-    private const float DensitySortingMaximumSourceRelativeDrift = 165f;
-    private const float DensitySortingMaximumSpeed = 415f;
+    private const float DensitySortingMaximumFrameMovement = 22f;
+    private const float DensitySortingMaximumSourceRelativeDrift = 160f;
+    private const float DensitySortingMaximumSpeed = 400f;
     private const int CircularBottleMotionDurationSeconds = 20;
     private const float CircularBottleMotionRadius = 160f;
     private const float CircularBottleMotionPeriodSeconds = 1f;
