@@ -6,7 +6,7 @@ param(
         'water-bottle-single-drop',
         'fast-drop-collision',
         'density-swap-size-scaling-trace',
-        'water-bottle-circular-motion-trace',
+        'water-bottle-impact-angle-trace',
         'container-movement-no-inflow',
         'funnel-wall-single-drop',
         'syringe-center-bottle-intake',

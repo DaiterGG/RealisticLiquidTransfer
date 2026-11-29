@@ -32,9 +32,14 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float DensitySwapMaximumFrameMovement = 45f;
     private const float DensitySwapMaximumSourceRelativeDrift = 220f;
     private const float DensitySwapMaximumTrackedSpeed = 500f;
-    private const int CircularBottleMotionDurationSeconds = 20;
-    private const float CircularBottleMotionRadius = 160f;
-    private const float CircularBottleMotionPeriodSeconds = 1f;
+    private const int BottleImpactDurationSeconds = 20;
+    private const int BottleImpactCycleSeconds = 2;
+    private const float BottleImpactApproachDistance = 160f;
+    private const float BottleImpactOverlap = 12f;
+    private static readonly float[] BottleImpactAngles =
+    {
+        0f, 15f, -15f, 30f, -30f, 45f, -45f, 60f, -60f, 90f
+    };
     private const float CenterBottleSyringeCapacity = 100f;
     private const float CenterBottleSyringeIntakeRate = 25.2f;
     private const float CenterBottleSyringePlungerRate = CenterBottleSyringeIntakeRate * 0.8f;
@@ -44,7 +49,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string FastDropCollisionScenario = "fast-drop-collision";
     private const string DensitySwapSizeScalingScenario = "density-swap-size-scaling-trace";
-    private const string CircularBottleMotionScenario = "water-bottle-circular-motion-trace";
+    private const string BottleImpactAngleScenario = "water-bottle-impact-angle-trace";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
     private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
@@ -76,9 +81,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 return;
             }
 
-            if (scenario == CircularBottleMotionScenario)
+            if (scenario == BottleImpactAngleScenario)
             {
-                RunCircularBottleMotionScenario();
+                RunBottleImpactAngleScenario();
                 return;
             }
 
@@ -1365,7 +1370,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
-    private static void RunCircularBottleMotionScenario()
+    private static void RunBottleImpactAngleScenario()
     {
         GameObject screenObject = null;
         var exitCode = 0;
@@ -1385,7 +1390,7 @@ public static class LiquidSimulationDiagnosticsRunner
             };
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
-            WriteLine($"Scenario '{CircularBottleMotionScenario}' started at {DateTime.Now:O}.");
+            WriteLine($"Scenario '{BottleImpactAngleScenario}' started at {DateTime.Now:O}.");
 
             if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
@@ -1414,18 +1419,16 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             var viewportSize = screenPixelSize / uiScale;
-            screenObject = new GameObject("CircularBottleMotionDiagnosticsCanvas", typeof(RectTransform));
+            screenObject = new GameObject("BottleImpactAngleDiagnosticsCanvas", typeof(RectTransform));
             var canvasRoot = screenObject.GetComponent<RectTransform>();
             ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
             canvasRoot.localScale = Vector3.one * uiScale;
             var screenObjectRoot = new GameObject(
-                "CircularBottleMotionDiagnosticsScreen",
+                "BottleImpactAngleDiagnosticsScreen",
                 typeof(RectTransform));
             var screen = screenObjectRoot.GetComponent<RectTransform>();
             ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
-            var rootObject = new GameObject(
-                "CircularBottleMotionDiagnosticsRoot",
-                typeof(RectTransform));
+            var rootObject = new GameObject("BottleImpactAngleDiagnosticsRoot", typeof(RectTransform));
             var root = rootObject.GetComponent<RectTransform>();
             ConfigureRect(root, screen, viewportSize, Vector2.zero);
 
@@ -1436,8 +1439,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 "containers",
                 "waterbottle.png");
             var bottleSpriteSize = LoadVisibleSpriteSize(bottleSpritePath);
-            var sideBottle = CreateContainer(root, "SideWaterBottle", bottleSpriteSize);
-            var movingBottle = CreateContainer(root, "MovingFullWaterBottle", bottleSpriteSize);
+            var sideBottle = CreateContainer(root, "StationaryWaterBottle", bottleSpriteSize);
+            var movingBottle = CreateContainer(root, "ImpactingFullWaterBottle", bottleSpriteSize);
             var bottleScale = LiquidContainerLayout.TryGetAreaScaledScale(
                 WaterBottleCapacity,
                 ReferenceCapacity,
@@ -1448,14 +1451,37 @@ public static class LiquidSimulationDiagnosticsRunner
                 : throw new InvalidOperationException("Could not calculate the water-bottle scale.");
             sideBottle.localScale = Vector3.one * bottleScale;
             movingBottle.localScale = Vector3.one * bottleScale;
-            LiquidContainerLayout.PositionContainersSideBySide(
-                sideBottle,
-                bottleBoundary.OpeningPosition,
-                movingBottle,
-                bottleBoundary.OpeningPosition);
-            sideBottle.anchoredPosition -= movingBottle.anchoredPosition;
-            sideBottle.anchoredPosition += Vector2.left * CircularBottleMotionRadius;
-            movingBottle.anchoredPosition = Vector2.right * CircularBottleMotionRadius;
+            sideBottle.anchoredPosition = Vector2.left * (bottleSpriteSize.x * bottleScale * 0.5f);
+            movingBottle.anchoredPosition = Vector2.zero;
+
+            var stationaryBottleRight = float.NegativeInfinity;
+            foreach (var point in bottleBoundary.WallCenterlinePoints)
+            {
+                stationaryBottleRight = Mathf.Max(
+                    stationaryBottleRight,
+                    root.InverseTransformPoint(sideBottle.TransformPoint(point)).x);
+            }
+
+            var impactPositions = new Vector2[BottleImpactAngles.Length];
+            for (var angleIndex = 0; angleIndex < BottleImpactAngles.Length; angleIndex++)
+            {
+                movingBottle.localRotation = Quaternion.Euler(0f, 0f, BottleImpactAngles[angleIndex]);
+                var movingBottleLeft = float.PositiveInfinity;
+                foreach (var point in bottleBoundary.WallCenterlinePoints)
+                {
+                    movingBottleLeft = Mathf.Min(
+                        movingBottleLeft,
+                        root.InverseTransformPoint(movingBottle.TransformPoint(point)).x);
+                }
+
+                impactPositions[angleIndex] = new Vector2(
+                    stationaryBottleRight - movingBottleLeft - BottleImpactOverlap,
+                    0f);
+            }
+
+            movingBottle.localRotation = Quaternion.identity;
+            var farPosition = impactPositions[0] + Vector2.right * BottleImpactApproachDistance;
+            movingBottle.anchoredPosition = farPosition;
 
             var fitScale = LiquidContainerLayout.GetFitScale(screen, root, sideBottle, movingBottle);
             root.localScale = Vector3.one * fitScale;
@@ -1476,16 +1502,18 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottleBoundary.WallCenterlinePoints,
                 bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
-                0f,
                 WaterBottleCapacity,
-                Array.Empty<LiquidProfileEntry>(),
+                WaterBottleCapacity,
+                water,
                 water,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true);
             simulation.ConfigureForMinigame(false);
 
             var initialDrops = simulation.CaptureDropSnapshots();
+            var expectedUnits = simulation.Count;
             var initialSourceLocalPositions = new Dictionary<int, Vector2>();
+            var initialDropOwners = new Dictionary<int, byte>();
             var previousDrops = new Dictionary<int, LiquidDropSnapshot>();
             var tracedDropIds = new HashSet<int>();
             var dropsThatLeftBottle = new HashSet<int>();
@@ -1493,35 +1521,59 @@ public static class LiquidSimulationDiagnosticsRunner
             var removedAfterLeavingIds = new HashSet<int>();
             foreach (var drop in initialDrops)
             {
-                initialSourceLocalPositions[drop.Id] = GetSourceLocalPosition(root, movingBottle, drop.Position);
+                var ownerContainer = drop.ContainerAssignment == 1 ? sideBottle : movingBottle;
+                initialSourceLocalPositions[drop.Id] = GetSourceLocalPosition(
+                    root,
+                    ownerContainer,
+                    drop.Position);
+                initialDropOwners[drop.Id] = drop.ContainerAssignment;
                 previousDrops[drop.Id] = drop;
             }
 
-            var primaryTraceDropId = initialDrops.Length > 0 ? initialDrops[0].Id : -1;
+            var primaryTraceDropId = -1;
+            foreach (var drop in initialDrops)
+            {
+                if (drop.ContainerAssignment == 2)
+                {
+                    primaryTraceDropId = drop.Id;
+                    break;
+                }
+            }
+
             if (primaryTraceDropId >= 0)
             {
                 tracedDropIds.Add(primaryTraceDropId);
             }
 
-            var orbitCenter = Vector2.zero;
             var maximumFrameMovement = 0f;
             var maximumSourceRelativeDrift = 0f;
             var maximumTrackedSpeed = 0f;
+            var maximumEscapedDrops = 0;
+            var maximumEscapedUnits = 0;
+            var maximumEscapedAngle = 0f;
             var finalSourceDrops = 0;
-            var finalEscapedDrops = 0;
+            var finalOutsideSourceDrops = 0;
             var finalReceiverDrops = 0;
-            var frameCount = CircularBottleMotionDurationSeconds * GameUpdatesPerSecond;
+            var finalEscapedDrops = 0;
+            var finalEscapedUnits = 0;
+            var frameCount = BottleImpactDurationSeconds * GameUpdatesPerSecond;
+            var impactCycleFrames = BottleImpactCycleSeconds * GameUpdatesPerSecond;
+            var approachFrames = GameUpdatesPerSecond / 3;
+            var contactFrames = GameUpdatesPerSecond / 10;
+            var retreatFrames = GameUpdatesPerSecond / 3;
+            var previousBottleAngle = 0f;
             WriteLine(
-                $"Fixture: side bottle at ({sideBottle.anchoredPosition.x:F1},"
-                + $"{sideBottle.anchoredPosition.y:F1}) is empty; moving bottle starts at "
+                $"Fixture: stationary upright bottle at ({sideBottle.anchoredPosition.x:F1},"
+                + $"{sideBottle.anchoredPosition.y:F1}) and impacting bottle both start upright "
+                + $"with {WaterBottleCapacity:F1}ml water; full bottle starts at "
                 + $"({movingBottle.anchoredPosition.x:F1},{movingBottle.anchoredPosition.y:F1}) "
                 + $"with {simulation.GetContainerLiquidAmount(1):F1}ml water "
                 + $"({bottleSpriteSize.x:F0}x{bottleSpriteSize.y:F0}, scale={bottleScale:F3}).");
             WriteLine(
-                $"Motion: circular path center=({orbitCenter.x:F1},{orbitCenter.y:F1}), "
-                + $"radius={CircularBottleMotionRadius:F1}px, period={CircularBottleMotionPeriodSeconds:F1}s, "
-                + $"bottle stays upright; duration={CircularBottleMotionDurationSeconds}s "
-                + $"at {GameUpdatesPerSecond} updates/s.");
+                $"Motion: {BottleImpactAngles.Length} bottle-to-bottle impacts over "
+                + $"{BottleImpactDurationSeconds}s at {GameUpdatesPerSecond} updates/s; "
+                + $"source angles={string.Join(",", BottleImpactAngles)}deg; "
+                + $"approach={BottleImpactApproachDistance:F1}px, overlap={BottleImpactOverlap:F1}px.");
             WriteLine(
                 $"Seed: particles={initialDrops.Length}, liquidUnits={simulation.Count}, "
                 + $"primaryTraceDrop={primaryTraceDropId}.");
@@ -1530,18 +1582,45 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0)
                 {
-                    var elapsed = frame * UpdateDeltaTime;
-                    var phase = elapsed * 2f * Mathf.PI / CircularBottleMotionPeriodSeconds;
                     var previousPosition = movingBottle.anchoredPosition;
-                    var currentPosition = orbitCenter + new Vector2(
-                        Mathf.Cos(phase),
-                        Mathf.Sin(phase)) * CircularBottleMotionRadius;
-                    var translation = currentPosition - previousPosition;
+                    var angleIndex = Mathf.Min(frame / impactCycleFrames, BottleImpactAngles.Length - 1);
+                    var cycleFrame = frame % impactCycleFrames;
+                    var angle = BottleImpactAngles[angleIndex];
+                    Vector2 currentPosition;
+                    if (cycleFrame <= approachFrames)
+                    {
+                        currentPosition = Vector2.Lerp(
+                            impactPositions[angleIndex] + Vector2.right * BottleImpactApproachDistance,
+                            impactPositions[angleIndex],
+                            (float)cycleFrame / approachFrames);
+                    }
+                    else if (cycleFrame <= approachFrames + contactFrames)
+                    {
+                        currentPosition = impactPositions[angleIndex];
+                    }
+                    else if (cycleFrame <= approachFrames + contactFrames + retreatFrames)
+                    {
+                        currentPosition = Vector2.Lerp(
+                            impactPositions[angleIndex],
+                            impactPositions[angleIndex] + Vector2.right * BottleImpactApproachDistance,
+                            (float)(cycleFrame - approachFrames - contactFrames) / retreatFrames);
+                    }
+                    else
+                    {
+                        currentPosition = impactPositions[angleIndex]
+                            + Vector2.right * BottleImpactApproachDistance;
+                    }
+
                     movingBottle.anchoredPosition = currentPosition;
-                    simulation.TranslateContainerDrops(
+                    movingBottle.localRotation = Quaternion.Euler(0f, 0f, angle);
+                    simulation.ApplyContainerPoseChange(
                         movingBottle,
-                        translation,
+                        previousPosition,
+                        previousBottleAngle,
+                        currentPosition,
+                        angle,
                         Vector2.one);
+                    previousBottleAngle = angle;
                     simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
                 }
 
@@ -1553,29 +1632,67 @@ public static class LiquidSimulationDiagnosticsRunner
                 var outsideLiquidUnits = 0;
                 var sourceUnits = 0;
                 var receiverUnits = 0;
+                var sourceOwnedUnits = 0;
+                var receiverOwnedUnits = 0;
+                var unassignedUnits = 0;
+                var escapedDrops = 0;
+                var escapedUnits = 0;
                 foreach (var drop in drops)
                 {
                     currentDrops[drop.Id] = drop;
+                    if (drop.ContainerAssignment == 2)
+                    {
+                        sourceOwnedUnits += drop.Volume;
+                    }
+                    else if (drop.ContainerAssignment == 1)
+                    {
+                        receiverOwnedUnits += drop.Volume;
+                    }
+                    else
+                    {
+                        unassignedUnits += drop.Volume;
+                    }
+
                     var inMovingBottle = simulation.ContainsContainer(1, drop.Position);
                     var inSideBottle = simulation.ContainsContainer(0, drop.Position);
-                    var sourceLocal = GetSourceLocalPosition(root, movingBottle, drop.Position);
+                    var ownerContainer = drop.ContainerAssignment == 1 ? sideBottle : movingBottle;
+                    var sourceLocal = GetSourceLocalPosition(root, ownerContainer, drop.Position);
                     if (inMovingBottle)
                     {
                         insideMovingBottle++;
                         sourceUnits += drop.Volume;
                     }
-                    else
+                    else if (initialDropOwners.TryGetValue(drop.Id, out var initialOwner)
+                        && initialOwner == 2)
                     {
                         outsideMovingBottle++;
                         outsideLiquidUnits += drop.Volume;
                         dropsThatLeftBottle.Add(drop.Id);
                         tracedDropIds.Add(drop.Id);
                     }
+                    else
+                    {
+                        outsideMovingBottle++;
+                        outsideLiquidUnits += drop.Volume;
+                    }
 
                     if (inSideBottle)
                     {
                         insideSideBottle++;
                         receiverUnits += drop.Volume;
+                    }
+
+                    if (!inMovingBottle && !inSideBottle)
+                    {
+                        escapedDrops++;
+                        escapedUnits += drop.Volume;
+                        tracedDropIds.Add(drop.Id);
+                    }
+
+                    if (initialDropOwners.TryGetValue(drop.Id, out var originalOwner)
+                        && originalOwner != drop.ContainerAssignment)
+                    {
+                        tracedDropIds.Add(drop.Id);
                     }
 
                     if (!tracedDropIds.Contains(drop.Id))
@@ -1606,6 +1723,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
                         + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
                         + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + $"angle={movingBottle.localEulerAngles.z:F1}deg "
                         + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
                         + "removed=false.");
                 }
@@ -1619,14 +1737,15 @@ public static class LiquidSimulationDiagnosticsRunner
 
                     var previousDrop = previousEntry.Value;
                     var insideMovingAtRemoval = simulation.ContainsContainer(1, previousDrop.Position);
-                    if (!insideMovingAtRemoval)
+                    if (!insideMovingAtRemoval
+                        && initialDropOwners.TryGetValue(previousEntry.Key, out var initialOwner)
+                        && initialOwner == 2)
                     {
                         dropsThatLeftBottle.Add(previousEntry.Key);
                         tracedDropIds.Add(previousEntry.Key);
                     }
 
-                    if (!tracedDropIds.Contains(previousEntry.Key)
-                        || !removedTrackedDropIds.Add(previousEntry.Key))
+                    if (!removedTrackedDropIds.Add(previousEntry.Key))
                     {
                         continue;
                     }
@@ -1637,9 +1756,12 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
 
                     var insideSideAtRemoval = simulation.ContainsContainer(0, previousDrop.Position);
+                    var ownerContainerAtRemoval = previousDrop.ContainerAssignment == 1
+                        ? sideBottle
+                        : movingBottle;
                     var sourceLocalAtRemoval = GetSourceLocalPosition(
                         root,
-                        movingBottle,
+                        ownerContainerAtRemoval,
                         previousDrop.Position);
                     WriteLine(
                         $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
@@ -1649,18 +1771,34 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"position=({previousDrop.Position.x:F3},{previousDrop.Position.y:F3}) "
                         + $"velocity=({previousDrop.Velocity.x:F3},{previousDrop.Velocity.y:F3}) "
                         + $"sourceLocal=({sourceLocalAtRemoval.x:F3},{sourceLocalAtRemoval.y:F3}) "
+                        + $"angle={movingBottle.localEulerAngles.z:F1}deg "
                         + "frameMove=removed sourceDrift=removed removed=true.");
                 }
 
                 finalSourceDrops = insideMovingBottle;
-                finalEscapedDrops = outsideMovingBottle;
+                finalOutsideSourceDrops = outsideMovingBottle;
                 finalReceiverDrops = insideSideBottle;
+                finalEscapedDrops = escapedDrops;
+                finalEscapedUnits = escapedUnits;
+                if (escapedDrops > maximumEscapedDrops)
+                {
+                    maximumEscapedDrops = escapedDrops;
+                    maximumEscapedUnits = escapedUnits;
+                    maximumEscapedAngle = BottleImpactAngles[
+                        Mathf.Min(frame / impactCycleFrames, BottleImpactAngles.Length - 1)];
+                }
+
                 WriteLine(
                     $"frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
+                    + $"impactAngle={BottleImpactAngles[Mathf.Min(frame / impactCycleFrames, BottleImpactAngles.Length - 1)]:F1}deg "
                     + $"liveDrops={drops.Length} movingBottleDrops={insideMovingBottle} "
                     + $"outsideMovingBottle={outsideMovingBottle} sideBottleDrops={insideSideBottle} "
                     + $"movingBottleUnits={sourceUnits} outsideUnits={outsideLiquidUnits} "
-                    + $"sideBottleUnits={receiverUnits} simulationUnits={simulation.Count}.");
+                    + $"sideBottleUnits={receiverUnits} sourceOwnedUnits={sourceOwnedUnits} "
+                    + $"receiverOwnedUnits={receiverOwnedUnits} unassignedUnits={unassignedUnits} "
+                    + $"escapedDrops={escapedDrops} "
+                    + $"escapedUnits={escapedUnits} simulationUnits={simulation.Count} "
+                    + $"missingUnits={Mathf.Max(0, expectedUnits - simulation.Count)}.");
                 previousDrops = currentDrops;
             }
 
@@ -1668,10 +1806,15 @@ public static class LiquidSimulationDiagnosticsRunner
                 $"Observation summary: uniqueDropsThatLeft={dropsThatLeftBottle.Count}, "
                 + $"removedAfterLeaving={removedAfterLeavingIds.Count}, "
                 + $"removedTrackedDrops={removedTrackedDropIds.Count}, "
-                + $"initialUnits={WaterBottleCapacity:F0}, finalUnits={simulation.Count}, "
+                + $"initialUnits={expectedUnits}, finalUnits={simulation.Count}, "
+                + $"missingUnits={Mathf.Max(0, expectedUnits - simulation.Count)}, "
                 + $"finalLiveDrops={simulation.CaptureDropSnapshots().Length}, "
                 + $"finalMovingBottleDrops={finalSourceDrops}, "
-                + $"finalOutsideDrops={finalEscapedDrops}, finalSideBottleDrops={finalReceiverDrops}, "
+                + $"finalOutsideSourceDrops={finalOutsideSourceDrops}, "
+                + $"finalSideBottleDrops={finalReceiverDrops}, "
+                + $"finalEscapedDrops={finalEscapedDrops}, finalEscapedUnits={finalEscapedUnits}ml, "
+                + $"maximumEscapedDrops={maximumEscapedDrops}, "
+                + $"maximumEscapedUnits={maximumEscapedUnits}ml at angle={maximumEscapedAngle:F1}deg, "
                 + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
                 + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"maximumTrackedVelocity={maximumTrackedSpeed:F3}px/s.");
