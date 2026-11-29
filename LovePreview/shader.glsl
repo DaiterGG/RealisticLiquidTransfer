@@ -32,22 +32,19 @@ extern number heavyVelocityDriven;
 
 extern number mercuryMotionStart;
 extern number mercuryMotionRange;
-extern number mercuryFlowShift;
-extern number mercuryFlowWobble;
-extern number mercuryPatternScale;
-extern number mercuryPatternContrast;
-extern number mercuryPatternStart;
-extern number mercuryPatternRange;
-extern number mercuryPatternAmount;
-extern number mercurySpotStart;
-extern number mercurySpotRange;
-extern number mercurySpotIntensity;
 extern number mercuryReflection;
 extern number mercuryEdgeReflection;
 extern number mercuryBlackLevel;
 extern number mercuryWhiteLevel;
-
-extern number time;
+extern number mercuryBlackR;
+extern number mercuryBlackG;
+extern number mercuryBlackB;
+extern number mercuryWhiteR;
+extern number mercuryWhiteG;
+extern number mercuryWhiteB;
+extern number mercuryCycleCount;
+extern number mercuryCycleStrength;
+extern number mercuryCycleShape;
 
 extern number lightOpacity;
 extern number mediumOpacity;
@@ -364,84 +361,45 @@ vec3 sampleLiquidTexture(number group, vec2 textureUV)
 // CHROME / MERCURY
 // ------------------------------------------------------------
 
-// Smooth continuous procedural variation.
-// These waves avoid the appearance of individual particles.
-
-number mercuryWave(vec2 p)
-{
-    number a = sin(p.x * 2.1 + sin(p.y * 1.4) * 1.2);
-    number b = cos(p.y * 2.4 + sin(p.x * 1.6) * 1.1);
-    number c = sin((p.x + p.y) * 1.35);
-
-    return a * 0.38 + b * 0.38 + c * 0.24;
-}
-
-
-// Chrome reflection driven by surface normal and velocity.
-
 vec3 shadeMercury(
-    vec3 baseColor,
-    vec2 uv,
     vec3 normal,
-    vec2 velocity,
     number movement,
     number edge
 )
 {
-    vec2 flowDirection = length(velocity) > 0.0001
-        ? normalize(velocity)
-        : vec2(1.0, 0.0);
-    vec2 perpendicular = vec2(-flowDirection.y, flowDirection.x);
-    vec2 surfaceUV = (uv
-        + flowDirection * movement * mercuryFlowShift
-        + perpendicular * movement
-            * mercuryWave(uv * vec2(13.0, 11.0)) * mercuryFlowWobble)
-        * vec2(mercuryPatternScale, mercuryPatternScale * 0.8125);
-    number surfaceWave = mercuryWave(surfaceUV);
-    number reflectionBand = 0.5 + 0.5 * cos(
-        normal.x * 0.8
-            + normal.y * 1.1
-            + surfaceWave * 1.7
+    vec3 lightDirection = normalize(vec3(-0.45, 0.65, 0.8));
+    number reflection = pow(
+        max(dot(normal, lightDirection), 0.0),
+        14.0
     );
-    number reflection = smoothstep(0.18, 0.86, reflectionBand);
-    number flowPattern = smoothstep(
-        -mercuryPatternContrast,
-        mercuryPatternContrast,
-        surfaceWave
+    number fresnel = pow(1.0 - clamp(normal.z, 0.0, 1.0), 3.0);
+    number cyclePhase = fract(movement * mercuryCycleCount);
+    number rawCycleBrightness = 0.5
+        + 0.5 * cos(cyclePhase * 6.2831853);
+    number shapedCycleBrightness = pow(
+        clamp(rawCycleBrightness, 0.0, 1.0),
+        max(mercuryCycleShape, 0.01)
     );
-    number patternEnd = min(mercuryPatternStart + mercuryPatternRange, 1.0);
-    number patternStrength = smoothstep(
-        mercuryPatternStart,
-        patternEnd,
-        movement
-    ) * mercuryPatternAmount
-        * (1.0 - smoothstep(0.5, 1.0, movement));
-    number cycleBrightness = 0.5
-        + 0.5 * cos(movement * 6.2831853);
-    number blackWhite = cycleBrightness
-        * mix(1.0, flowPattern, patternStrength);
+    number cycleBrightness = mix(
+        1.0,
+        shapedCycleBrightness,
+        clamp(mercuryCycleStrength, 0.0, 1.0)
+    );
+    vec3 blackColor = vec3(mercuryBlackR, mercuryBlackG, mercuryBlackB)
+        * mercuryBlackLevel;
+    vec3 whiteColor = vec3(mercuryWhiteR, mercuryWhiteG, mercuryWhiteB)
+        * mercuryWhiteLevel;
     vec3 chrome = mix(
-        vec3(mercuryBlackLevel),
-        max(baseColor, vec3(mercuryWhiteLevel)),
-        blackWhite
+        blackColor,
+        whiteColor,
+        cycleBrightness
     );
-    number spotEnd = min(mercurySpotStart + mercurySpotRange, 1.0);
-    number movingRegion = smoothstep(
-        mercurySpotStart,
-        spotEnd,
-        movement
-    );
-    number darkSpots = movingRegion
-        * (1.0 - cycleBrightness)
-        * (1.0 - smoothstep(-0.48, 0.12, surfaceWave))
-        * mercurySpotIntensity;
-    chrome = mix(chrome, vec3(mercuryBlackLevel * 0.5), darkSpots);
-    number edgeReflection = clamp(edge * 0.68, 0.0, 1.0);
+    number edgeReflection = max(fresnel, clamp(edge * 0.68, 0.0, 1.0));
     number chromeHighlight = (
-        reflection * mercuryReflection
+        max(reflection, fresnel * 0.45) * mercuryReflection
             + edgeReflection * mercuryEdgeReflection
     ) * cycleBrightness;
-    return mix(chrome, vec3(1.0), chromeHighlight);
+    return mix(chrome, whiteColor, chromeHighlight);
 }
 
 
@@ -505,7 +463,7 @@ vec4 effect(
     vec2 materialUV = vec2(
         dot(textureBaseUV, textureDirection),
         dot(textureBaseUV, texturePerpendicular)
-    ) + textureDirection * velocityLength * time * 0.08;
+    );
 
     number group = getLiquidGroup(uv);
     number material = getLiquidMaterial(group);
@@ -526,7 +484,32 @@ vec4 effect(
         rightDensity - leftDensity,
         upDensity - downDensity
     );
-    vec3 normal = normalize(vec3(-gradient * 5.0, 0.8));
+    vec2 pixelLeftUV = uv - vec2(1.0 / tankSize.x, 0.0);
+    vec2 pixelRightUV = uv + vec2(1.0 / tankSize.x, 0.0);
+    vec2 pixelDownUV = uv - vec2(0.0, 1.0 / tankSize.y);
+    vec2 pixelUpUV = uv + vec2(0.0, 1.0 / tankSize.y);
+    number pixelLeftDensity = getDensity(pixelLeftUV);
+    number pixelRightDensity = getDensity(pixelRightUV);
+    number pixelDownDensity = getDensity(pixelDownUV);
+    number pixelUpDensity = getDensity(pixelUpUV);
+    number densityDerivative = max(
+        max(
+            abs(pixelRightDensity - pixelLeftDensity),
+            abs(pixelUpDensity - pixelDownDensity)
+        ) * 0.5,
+        0.0005
+    );
+    number insideDistance = max(
+        (density - 0.5) / densityDerivative,
+        0.0
+    );
+    vec2 edgeNormal = -normalize(gradient + vec2(0.000001));
+    number domeSlope = clamp(1.0 - insideDistance / 14.0, 0.0, 1.0);
+    vec2 normalXY = edgeNormal * domeSlope;
+    vec3 normal = normalize(vec3(
+        normalXY,
+        sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))
+    ));
     number rawMovement = max(
             getMovementActivity(uv),
             velocityLength
@@ -538,18 +521,10 @@ vec4 effect(
                 rawMovement
             )
         : 0.0;
-    number pixelLeft = getDensity(uv - vec2(1.0 / tankSize.x, 0.0));
-    number pixelRight = getDensity(uv + vec2(1.0 / tankSize.x, 0.0));
-    number pixelDown = getDensity(uv - vec2(0.0, 1.0 / tankSize.y));
-    number pixelUp = getDensity(uv + vec2(0.0, 1.0 / tankSize.y));
-    number densityDerivative = max(
-        max(abs(pixelRight - pixelLeft), abs(pixelUp - pixelDown)) * 0.5,
-        0.0005
-    );
     number edge = 1.0 - smoothstep(
         0.0,
         2.0,
-        (density - 0.5) / densityDerivative
+        insideDistance
     );
     number specular = pow(
         clamp(dot(normal, normalize(vec3(-0.45, 0.65, 0.8))), 0.0, 1.0),
@@ -572,10 +547,7 @@ vec4 effect(
     else if (material > 0.5)
     {
         result.rgb = shadeMercury(
-            result.rgb,
-            uv,
             normal,
-            velocity,
             movement,
             edge
         );
