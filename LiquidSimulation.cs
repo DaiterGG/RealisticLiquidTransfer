@@ -25,6 +25,7 @@ internal readonly struct LiquidDropSnapshot
     internal LiquidDropSnapshot(
         int id,
         Vector2 position,
+        Vector2 visualPosition,
         Vector2 velocity,
         byte containerAssignment,
         int volume,
@@ -32,6 +33,7 @@ internal readonly struct LiquidDropSnapshot
     {
         Id = id;
         Position = position;
+        VisualPosition = visualPosition;
         Velocity = velocity;
         ContainerAssignment = containerAssignment;
         Volume = volume;
@@ -40,6 +42,7 @@ internal readonly struct LiquidDropSnapshot
 
     internal int Id { get; }
     internal Vector2 Position { get; }
+    internal Vector2 VisualPosition { get; }
     internal Vector2 Velocity { get; }
     internal byte ContainerAssignment { get; }
     internal int Volume { get; }
@@ -70,11 +73,11 @@ internal sealed class LiquidSimulation
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
-    private const float DensitySwapDuration = 1f;
-    private const float DensitySwapMaximumSpeed = 8f;
+    private const float DensitySwapMinimumSpeed = 15f;
+    private const float DensitySwapMaximumSpeed = 60f;
+    private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
     private const int DensitySwapCandidateBudget = 96;
-    private const int MaximumDensitySwapPairsPerFrame = 2;
     private const float VelocityRampDuration = 2f;
     private const float OutsideDropExtraBoundsPadding = 1f;
     private const int HighSpeedCollisionWindowSteps = 30;
@@ -123,8 +126,7 @@ internal sealed class LiquidSimulation
     private bool[] containerPoseChanged;
     private Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
     private float[] densitySwapProgress = new float[MaximumDrops];
-    private readonly int[] pendingDensitySwapFirstDrops = new int[DensitySwapCandidateBudget];
-    private readonly int[] pendingDensitySwapSecondDrops = new int[DensitySwapCandidateBudget];
+    private float[] densitySwapSpeeds = new float[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private Vector2[] reorderedPositions = new Vector2[MaximumDrops];
@@ -139,6 +141,7 @@ internal sealed class LiquidSimulation
     private Vector4[] reorderedDropColors = new Vector4[MaximumDrops];
     private Vector4[] reorderedDensitySwapPaths = new Vector4[MaximumDrops];
     private float[] reorderedDensitySwapProgress = new float[MaximumDrops];
+    private float[] reorderedDensitySwapSpeeds = new float[MaximumDrops];
     private int[] reorderedDropUnitHeads = new int[MaximumDrops];
     private int[] reorderedDropUnitTails = new int[MaximumDrops];
     private int[] unitNext = new int[MaximumDrops];
@@ -235,7 +238,6 @@ internal sealed class LiquidSimulation
     private int mergedAggregatesThisInterval;
     private int splitAggregatesThisInterval;
     private int largestSplitBatchThisInterval;
-    private int densitySwapScanCursor;
     private int activeDensitySwapCount;
     private float densitySwapDiagnosticsTimer;
     private int densitySwapScansSinceDiagnostic;
@@ -243,7 +245,6 @@ internal sealed class LiquidSimulation
     private int densitySwapUnqualifiedSinceDiagnostic;
     private int densitySwapEligibleSinceDiagnostic;
     private int densitySwapOutsideContainerSinceDiagnostic;
-    private int densitySwapTooFastSinceDiagnostic;
     private int densitySwapNoHigherDensitySinceDiagnostic;
     private int densitySwapStartedSinceDiagnostic;
     private int densitySwapCompletedSinceDiagnostic;
@@ -377,6 +378,8 @@ internal sealed class LiquidSimulation
     }
 
     internal int Count => totalLiquidUnits;
+    internal event Action<int, int, float> DensitySwapStarted;
+    internal event Action<int> DensitySwapDropCompleted;
     internal int LiquidTypeCount => liquidTypeCount;
     internal int LiquidTypeBufferLength => liquidTypeCapacity;
     internal System.Action<float> HighSpeedDropCollisionDetected;
@@ -1212,6 +1215,7 @@ internal sealed class LiquidSimulation
             snapshots[drop] = new LiquidDropSnapshot(
                 dropIds[drop],
                 positions[drop],
+                GetDensitySwapVisualPosition(drop),
                 velocities[drop],
                 containerAssignments[drop],
                 dropVolumes[drop],
@@ -1344,7 +1348,9 @@ internal sealed class LiquidSimulation
         var closestDrop = -1;
         for (var drop = 0; drop < count; drop++)
         {
-            if (containerAssignments[drop] != sourceAssignment || dropVolumes[drop] == 0)
+            if (containerAssignments[drop] != sourceAssignment
+                || dropVolumes[drop] == 0
+                || densitySwapProgress[drop] >= 0f)
             {
                 continue;
             }
@@ -1451,6 +1457,7 @@ internal sealed class LiquidSimulation
                 destinationPosition.x,
                 destinationPosition.y);
             densitySwapProgress[transferredDrop] = -1f;
+            densitySwapSpeeds[transferredDrop] = 0f;
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
         }
@@ -1468,6 +1475,8 @@ internal sealed class LiquidSimulation
                 destinationPosition.y,
                 destinationPosition.x,
                 destinationPosition.y);
+            densitySwapProgress[closestDrop] = -1f;
+            densitySwapSpeeds[closestDrop] = 0f;
             mergeDelayRemaining[closestDrop] = 0f;
         }
 
@@ -2073,6 +2082,7 @@ internal sealed class LiquidSimulation
         }
         densitySwapPaths[count] = new Vector4(position.x, position.y, position.x, position.y);
         densitySwapProgress[count] = -1f;
+        densitySwapSpeeds[count] = 0f;
         mergeDelayRemaining[count] = volume == 1
             && assignment > 0
             && containers[assignment - 1].IsPastMergeSizeZone(position)
@@ -2102,20 +2112,32 @@ internal sealed class LiquidSimulation
             mergeDelayRemaining[i] = Mathf.Max(0f, mergeDelayRemaining[i] - deltaTime);
             if (activeDensitySwapCount > 0 && densitySwapProgress[i] >= 0f)
             {
+                var path = densitySwapPaths[i];
+                var distance = Vector2.Distance(
+                    new Vector2(path.x, path.y),
+                    positions[i]);
                 var progress = Mathf.Min(
                     1f,
-                    densitySwapProgress[i] + deltaTime / DensitySwapDuration);
+                    densitySwapProgress[i]
+                        + deltaTime * densitySwapSpeeds[i] / Mathf.Max(distance, 0.0001f));
                 densitySwapProgress[i] = progress;
                 if (progress >= 1f)
                 {
                     densitySwapProgress[i] = -1f;
+                    densitySwapSpeeds[i] = 0f;
                     activeDensitySwapCount--;
+                    DensitySwapDropCompleted?.Invoke(dropIds[i]);
                     if (DebugLog.IsFileEnabled)
                     {
                         densitySwapCompletedSinceDiagnostic++;
                         DebugLog.Write($"Density swap completed: drop id={dropIds[i]}.");
                     }
                 }
+            }
+
+            if (densitySwapProgress[i] >= 0f)
+            {
+                continue;
             }
 
             velocities[i].y -= Gravity * GravityMultiplier * deltaTime;
@@ -2133,7 +2155,9 @@ internal sealed class LiquidSimulation
         profilingStart = SimulationProfiler.Begin();
         for (var i = 0; i < count; i++)
         {
-            velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
+            velocities[i] = densitySwapProgress[i] >= 0f
+                ? Vector2.zero
+                : (positions[i] - previousPositions[i]) / deltaTime;
         }
         SimulationProfiler.End(SimulationProfileStage.VelocityReconstruction, profilingStart);
 
@@ -2366,6 +2390,12 @@ internal sealed class LiquidSimulation
             }
 
             totalLiquidUnits -= deletedVolume;
+            if (densitySwapProgress[i] >= 0f)
+            {
+                activeDensitySwapCount = Mathf.Max(0, activeDensitySwapCount - 1);
+                densitySwapSpeeds[i] = 0f;
+            }
+
             count--;
             ReleaseDropLiquidUnits(i);
             if (i != count)
@@ -2379,10 +2409,8 @@ internal sealed class LiquidSimulation
                 dropSizeZoneAssignments[i] = dropSizeZoneAssignments[count];
                 dropColors[i] = dropColors[count];
                 densitySwapProgress[i] = densitySwapProgress[count];
-                if (activeDensitySwapCount > 0)
-                {
-                    densitySwapPaths[i] = densitySwapPaths[count];
-                }
+                densitySwapSpeeds[i] = densitySwapSpeeds[count];
+                densitySwapPaths[i] = densitySwapPaths[count];
                 dropUnitHeads[i] = dropUnitHeads[count];
                 dropUnitTails[i] = dropUnitTails[count];
                 mergeDelayRemaining[i] = mergeDelayRemaining[count];
@@ -2974,6 +3002,7 @@ internal sealed class LiquidSimulation
         SwapBuffers(ref dropSizeZoneAssignments, ref reorderedDropSizeZoneAssignments);
         SwapBuffers(ref dropColors, ref reorderedDropColors);
         SwapBuffers(ref densitySwapProgress, ref reorderedDensitySwapProgress);
+        SwapBuffers(ref densitySwapSpeeds, ref reorderedDensitySwapSpeeds);
         if (activeDensitySwapCount > 0)
         {
             SwapBuffers(ref densitySwapPaths, ref reorderedDensitySwapPaths);
@@ -3032,6 +3061,7 @@ internal sealed class LiquidSimulation
         reorderedDropSizeZoneAssignments[destination] = dropSizeZoneAssignments[source];
         reorderedDropColors[destination] = dropColors[source];
         reorderedDensitySwapProgress[destination] = densitySwapProgress[source];
+        reorderedDensitySwapSpeeds[destination] = densitySwapSpeeds[source];
         if (activeDensitySwapCount > 0)
         {
             reorderedDensitySwapPaths[destination] = densitySwapPaths[source];
@@ -3175,6 +3205,7 @@ internal sealed class LiquidSimulation
             position.x,
             position.y);
         reorderedDensitySwapProgress[index] = -1f;
+        reorderedDensitySwapSpeeds[index] = 0f;
         reorderedDropUnitHeads[index] = -1;
         reorderedDropUnitTails[index] = -1;
         reorderedFastOutsideDrops[index] = false;
@@ -3211,6 +3242,7 @@ internal sealed class LiquidSimulation
             reorderedDropSizeZoneAssignments[sortedIndex] = dropSizeZoneAssignments[sourceIndex];
             reorderedDropColors[sortedIndex] = dropColors[sourceIndex];
             reorderedDensitySwapProgress[sortedIndex] = densitySwapProgress[sourceIndex];
+            reorderedDensitySwapSpeeds[sortedIndex] = densitySwapSpeeds[sourceIndex];
             if (activeDensitySwapCount > 0)
             {
                 reorderedDensitySwapPaths[sortedIndex] = densitySwapPaths[sourceIndex];
@@ -3230,6 +3262,7 @@ internal sealed class LiquidSimulation
         SwapBuffers(ref dropSizeZoneAssignments, ref reorderedDropSizeZoneAssignments);
         SwapBuffers(ref dropColors, ref reorderedDropColors);
         SwapBuffers(ref densitySwapProgress, ref reorderedDensitySwapProgress);
+        SwapBuffers(ref densitySwapSpeeds, ref reorderedDensitySwapSpeeds);
         if (activeDensitySwapCount > 0)
         {
             SwapBuffers(ref densitySwapPaths, ref reorderedDensitySwapPaths);
@@ -3266,11 +3299,8 @@ internal sealed class LiquidSimulation
             densitySwapScansSinceDiagnostic++;
         }
 
-        densitySwapScanCursor %= count;
+        var startDrop = Mathf.FloorToInt(NextRandom() * count);
         var candidatesToCheck = Mathf.Min(count, DensitySwapCandidateBudget);
-
-        var maximumSpeedSquared = DensitySwapMaximumSpeed * DensitySwapMaximumSpeed;
-        var pendingDensitySwapCount = 0;
         for (var candidateIndex = 0; candidateIndex < candidatesToCheck; candidateIndex++)
         {
             if (diagnosticsEnabled)
@@ -3278,11 +3308,7 @@ internal sealed class LiquidSimulation
                 densitySwapCandidatesSinceDiagnostic++;
             }
 
-            var drop = densitySwapScanCursor++;
-            if (densitySwapScanCursor >= count)
-            {
-                densitySwapScanCursor = 0;
-            }
+            var drop = (startDrop + candidateIndex) % count;
 
             if (densitySwapProgress[drop] >= 0f
                 || containerAssignments[drop] == 0
@@ -3296,19 +3322,10 @@ internal sealed class LiquidSimulation
                 continue;
             }
 
-            if (velocities[drop].sqrMagnitude > maximumSpeedSquared)
-            {
-                if (diagnosticsEnabled)
-                {
-                    densitySwapTooFastSinceDiagnostic++;
-                }
-
-                continue;
-            }
-
             var containerIndex = containerAssignments[drop] - 1;
             var position = positions[drop];
-            if (!containers[containerIndex].Contains(position))
+            if (containerPoseChanged[containerIndex]
+                || !CanFitDropInContainer(drop, containerIndex, position))
             {
                 if (diagnosticsEnabled)
                 {
@@ -3339,7 +3356,11 @@ internal sealed class LiquidSimulation
             }
 
             var higherPosition = positions[higherDensityDrop];
-            var dropSpeed = velocities[drop].magnitude;
+            var densityDifference = GetDensityForDrop(higherDensityDrop) - dropDensity;
+            var swapSpeed = Mathf.Max(
+                DensitySwapMinimumSpeed,
+                DensitySwapMaximumSpeed * Mathf.Clamp01(
+                    densityDifference / DensitySwapFullSpeedDifference));
             densitySwapPaths[drop] = new Vector4(
                 position.x,
                 position.y,
@@ -3352,23 +3373,8 @@ internal sealed class LiquidSimulation
                 position.y);
             densitySwapProgress[drop] = 0f;
             densitySwapProgress[higherDensityDrop] = 0f;
-            pendingDensitySwapFirstDrops[pendingDensitySwapCount] = drop;
-            pendingDensitySwapSecondDrops[pendingDensitySwapCount] = higherDensityDrop;
-            pendingDensitySwapCount++;
-            if (pendingDensitySwapCount >= MaximumDensitySwapPairsPerFrame)
-            {
-                break;
-            }
-        }
-
-        for (var pair = 0; pair < pendingDensitySwapCount; pair++)
-        {
-            var drop = pendingDensitySwapFirstDrops[pair];
-            var higherDensityDrop = pendingDensitySwapSecondDrops[pair];
-            var position = positions[drop];
-            var higherPosition = positions[higherDensityDrop];
-            var dropSpeed = velocities[drop].magnitude;
-            var dropDensity = GetDensityForDrop(drop);
+            densitySwapSpeeds[drop] = swapSpeed;
+            densitySwapSpeeds[higherDensityDrop] = swapSpeed;
             positions[drop] = higherPosition;
             positions[higherDensityDrop] = position;
             previousPositions[drop] = higherPosition;
@@ -3376,6 +3382,10 @@ internal sealed class LiquidSimulation
             velocities[drop] = Vector2.zero;
             velocities[higherDensityDrop] = Vector2.zero;
             activeDensitySwapCount += 2;
+            DensitySwapStarted?.Invoke(
+                dropIds[drop],
+                dropIds[higherDensityDrop],
+                swapSpeed);
             if (diagnosticsEnabled)
             {
                 densitySwapStartedSinceDiagnostic++;
@@ -3385,8 +3395,10 @@ internal sealed class LiquidSimulation
                     + $"high id={dropIds[higherDensityDrop]}, "
                     + $"density={GetDensityForDrop(higherDensityDrop):F3}, "
                     + $"position=({higherPosition.x:F1},{higherPosition.y:F1}), "
-                    + $"speed={dropSpeed:F2}.");
+                    + $"swapSpeed={swapSpeed:F2}.");
             }
+
+            return;
         }
     }
 
@@ -3410,7 +3422,7 @@ internal sealed class LiquidSimulation
             + $"scans={densitySwapScansSinceDiagnostic}, candidates={densitySwapCandidatesSinceDiagnostic}, "
             + $"unqualified={densitySwapUnqualifiedSinceDiagnostic}, "
             + $"outsideContainer={densitySwapOutsideContainerSinceDiagnostic}, "
-            + $"eligible={densitySwapEligibleSinceDiagnostic}, tooFast={densitySwapTooFastSinceDiagnostic}, "
+            + $"eligible={densitySwapEligibleSinceDiagnostic}, "
             + $"noHigherDensity={densitySwapNoHigherDensitySinceDiagnostic}, "
             + $"started={densitySwapStartedSinceDiagnostic}, "
             + $"completed={densitySwapCompletedSinceDiagnostic}.");
@@ -3419,7 +3431,6 @@ internal sealed class LiquidSimulation
         densitySwapUnqualifiedSinceDiagnostic = 0;
         densitySwapEligibleSinceDiagnostic = 0;
         densitySwapOutsideContainerSinceDiagnostic = 0;
-        densitySwapTooFastSinceDiagnostic = 0;
         densitySwapNoHigherDensitySinceDiagnostic = 0;
         densitySwapStartedSinceDiagnostic = 0;
         densitySwapCompletedSinceDiagnostic = 0;
@@ -3433,17 +3444,17 @@ internal sealed class LiquidSimulation
     {
         higherDensityDrop = -1;
         var radius = GetDropRadius(drop);
-        var searchRadius = radius * 3.4f;
-        var cellRadius = Mathf.CeilToInt(searchRadius / cellSize) + 1;
+        var assignment = (byte)(containerIndex + 1);
+        var maximumNeighborRadius = dropRadius
+            * Mathf.Sqrt(MaximumDropVolume)
+            * containerDropRadiusMultipliers[containerIndex];
+        var cellRadius = Mathf.CeilToInt(
+            (radius + maximumNeighborRadius
+                + Mathf.Min(radius, maximumNeighborRadius) * 0.85f) / cellSize) + 1;
         var centerCell = GetCell(positions[drop]);
         var centerCellX = centerCell % gridColumns;
         var centerCellY = centerCell / gridColumns;
-        var assignment = (byte)(containerIndex + 1);
         var higherDensity = dropDensity + DensitySwapComparisonTolerance;
-        var maximumOffsetSquared = radius * radius * 0.85f * 0.85f;
-        var above = new Vector2(0f, radius * 2f);
-        var aboveLeft = new Vector2(-radius, radius * 1.7320508f);
-        var aboveRight = new Vector2(radius, radius * 1.7320508f);
 
         for (var cellY = Mathf.Max(0, centerCellY - cellRadius);
              cellY <= Mathf.Min(gridRows - 1, centerCellY + cellRadius);
@@ -3459,17 +3470,28 @@ internal sealed class LiquidSimulation
                 {
                     if (neighbor == drop
                         || containerAssignments[neighbor] != assignment
-                        || dropVolumes[neighbor] != dropVolumes[drop]
-                        || densitySwapProgress[neighbor] >= 0f
-                        || velocities[neighbor].sqrMagnitude > DensitySwapMaximumSpeed * DensitySwapMaximumSpeed)
+                        || densitySwapProgress[neighbor] >= 0f)
                     {
                         continue;
                     }
 
+                    var neighborRadius = GetDropRadius(neighbor);
+                    var totalRadius = radius + neighborRadius;
+                    var offsetTolerance = Mathf.Min(radius, neighborRadius) * 0.85f;
+                    var offsetToleranceSquared = offsetTolerance * offsetTolerance;
+                    var above = new Vector2(0f, totalRadius);
+                    var aboveLeft = new Vector2(-totalRadius * 0.5f, totalRadius * 0.8660254f);
+                    var aboveRight = new Vector2(totalRadius * 0.5f, totalRadius * 0.8660254f);
                     var difference = positions[neighbor] - positions[drop];
-                    if ((difference - above).sqrMagnitude > maximumOffsetSquared
-                        && (difference - aboveLeft).sqrMagnitude > maximumOffsetSquared
-                        && (difference - aboveRight).sqrMagnitude > maximumOffsetSquared)
+                    if ((difference - above).sqrMagnitude > offsetToleranceSquared
+                        && (difference - aboveLeft).sqrMagnitude > offsetToleranceSquared
+                        && (difference - aboveRight).sqrMagnitude > offsetToleranceSquared)
+                    {
+                        continue;
+                    }
+
+                    if (!CanFitDropInContainer(drop, containerIndex, positions[neighbor])
+                        || !CanFitDropInContainer(neighbor, containerIndex, positions[drop]))
                     {
                         continue;
                     }
@@ -3487,6 +3509,14 @@ internal sealed class LiquidSimulation
         }
 
         return higherDensityDrop >= 0;
+    }
+
+    private bool CanFitDropInContainer(int drop, int containerIndex, Vector2 position)
+    {
+        var classification = containers[containerIndex].Classify(position);
+        var radius = GetDropRadius(drop);
+        return classification.IsInside
+            && classification.DistanceSquared >= radius * radius;
     }
 
     private float GetDensityForDrop(int drop)
@@ -3617,6 +3647,7 @@ internal sealed class LiquidSimulation
         for (var first = 0; first < count; first++)
         {
             if (fastOutsideDrops[first]
+                || densitySwapProgress[first] >= 0f
                 || dropVolumes[first] <= 1)
             {
                 continue;
@@ -3649,6 +3680,7 @@ internal sealed class LiquidSimulation
                         var second = secondOffset;
                         if (fastOutsideDrops[second]
                             || second == first
+                            || densitySwapProgress[second] >= 0f
                             || (dropVolumes[second] > 1 && second < first))
                         {
                             continue;
@@ -3722,6 +3754,8 @@ internal sealed class LiquidSimulation
     {
         if (fastOutsideDrops[first]
             || fastOutsideDrops[second]
+            || densitySwapProgress[first] >= 0f
+            || densitySwapProgress[second] >= 0f
             || dropVolumes[first] > 1
             || dropVolumes[second] > 1)
         {
@@ -4384,8 +4418,7 @@ internal sealed class LiquidSimulation
         }
 
         var path = densitySwapPaths[drop];
-        var easedProgress = progress * progress * (3f - 2f * progress);
-        return Vector2.Lerp(new Vector2(path.x, path.y), position, easedProgress);
+        return Vector2.Lerp(new Vector2(path.x, path.y), position, progress);
     }
 
     private void IncludeDensityPixel(
@@ -5929,8 +5962,7 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
         }
 
         var path = swapPaths[drop];
-        var easedProgress = progress * progress * (3f - 2f * progress);
-        return Vector2.Lerp(new Vector2(path.x, path.y), position, easedProgress);
+        return Vector2.Lerp(new Vector2(path.x, path.y), position, progress);
     }
 
     private void AddVertex(VertexHelper vertexHelper, Vector2 position, Vector4 dropColor)

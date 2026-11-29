@@ -57,7 +57,6 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     if (transitioning)
     {
         float progress = saturate(dropColor.a);
-        progress = progress * progress * (3.0 - 2.0 * progress);
         float4 swapPath = _DropSwapPaths[dropIndex];
         transitionStart = swapPath.xy;
         position = lerp(swapPath.xy, swapPath.zw, progress);
