@@ -76,7 +76,9 @@ internal sealed class LiquidSimulation
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
     private const int DensitySwapCandidateBudget = 96;
-    private const int MaximumDensitySwapPairsPerStep = 1;
+    internal const int MinimumDensitySwapPairsPerStep = 1;
+    internal const int MaximumDensitySwapPairsPerStep = DensitySwapCandidateBudget;
+    internal const int DefaultDensitySwapPairsPerStep = 1;
     private const float VelocityRampDuration = 2f;
     private const float OutsideDropExtraBoundsPadding = 1f;
     private const int HighSpeedCollisionWindowSteps = 30;
@@ -240,6 +242,7 @@ internal sealed class LiquidSimulation
     private int splitAggregatesThisInterval;
     private int largestSplitBatchThisInterval;
     private int activeDensitySwapCount;
+    private int maximumDensitySwapPairsPerStep = DefaultDensitySwapPairsPerStep;
     private float densitySwapMinimumSpeed;
     private float densitySwapMaximumSpeed;
     private float densitySwapDiagnosticsTimer;
@@ -274,11 +277,13 @@ internal sealed class LiquidSimulation
         float firstContainerDropRadiusMultiplier = 1f,
         float secondContainerDropRadiusMultiplier = 1f,
         float densitySwapMinimumSpeed = MinimumDensitySwapSpeed,
-        float densitySwapMaximumSpeed = MaximumDensitySwapSpeed)
+        float densitySwapMaximumSpeed = MaximumDensitySwapSpeed,
+        int maximumDensitySwapPairsPerStep = DefaultDensitySwapPairsPerStep)
     {
         this.root = root;
         this.headless = headless;
         SetDensitySwapSpeeds(densitySwapMinimumSpeed, densitySwapMaximumSpeed);
+        SetMaximumDensitySwapPairsPerStep(maximumDensitySwapPairsPerStep);
         ValidateDropRadiusMultiplier(
             firstContainerDropRadiusMultiplier,
             nameof(firstContainerDropRadiusMultiplier));
@@ -400,6 +405,14 @@ internal sealed class LiquidSimulation
             maximumSpeed,
             densitySwapMinimumSpeed,
             MaximumDensitySwapSpeed);
+    }
+
+    internal void SetMaximumDensitySwapPairsPerStep(int maximumPairs)
+    {
+        maximumDensitySwapPairsPerStep = Mathf.Clamp(
+            maximumPairs,
+            MinimumDensitySwapPairsPerStep,
+            MaximumDensitySwapPairsPerStep);
     }
 
     internal int HighSpeedDropCollisionsLastSecond
@@ -3392,7 +3405,7 @@ internal sealed class LiquidSimulation
             pendingDensitySwapFirstDrops[pendingDensitySwapCount] = candidateDrop;
             pendingDensitySwapSecondDrops[pendingDensitySwapCount] = higherDensityDrop;
             pendingDensitySwapCount++;
-            if (pendingDensitySwapCount >= MaximumDensitySwapPairsPerStep)
+            if (pendingDensitySwapCount >= maximumDensitySwapPairsPerStep)
             {
                 break;
             }

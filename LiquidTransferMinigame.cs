@@ -63,6 +63,8 @@ internal sealed class LiquidTransferMinigame : Minigame
         "realliquidtransfer.densityswapminimumspeed";
     private const string DensitySwapMaximumSpeedPref =
         "realliquidtransfer.densityswapmaximumspeed";
+    private const string DensitySwapPairsPerStepPref =
+        "realliquidtransfer.densityswappairsperstep";
     private const string SurfaceShaderEnabledPref =
         "realliquidtransfer.surfaceshaderenabled";
     private const float DefaultDensitySwapMinimumSpeed = 60f;
@@ -180,6 +182,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private float fastDropCollisionSpeedThreshold = DefaultFastDropCollisionSpeed;
     private float densitySwapMinimumSpeed = DefaultDensitySwapMinimumSpeed;
     private float densitySwapMaximumSpeed = DefaultDensitySwapMaximumSpeed;
+    private int maximumDensitySwapPairsPerStep = LiquidSimulation.DefaultDensitySwapPairsPerStep;
     private int maximumConcurrentSplashSounds = DefaultConcurrentSplashSounds;
     private bool containerImpactContact;
     private bool funnelImpactContact;
@@ -480,6 +483,12 @@ internal sealed class LiquidTransferMinigame : Minigame
                 DefaultDensitySwapMaximumSpeed),
             densitySwapMinimumSpeed,
             LiquidSimulation.MaximumDensitySwapSpeed);
+        maximumDensitySwapPairsPerStep = Mathf.Clamp(
+            PlayerPrefs.GetInt(
+                DensitySwapPairsPerStepPref,
+                LiquidSimulation.DefaultDensitySwapPairsPerStep),
+            LiquidSimulation.MinimumDensitySwapPairsPerStep,
+            LiquidSimulation.MaximumDensitySwapPairsPerStep);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
@@ -602,7 +611,8 @@ internal sealed class LiquidTransferMinigame : Minigame
             LiquidSimulation.DefaultPackingTenths / 100f,
             funnelWallPoints: funnelWallPoints,
             densitySwapMinimumSpeed: densitySwapMinimumSpeed,
-            densitySwapMaximumSpeed: densitySwapMaximumSpeed);
+            densitySwapMaximumSpeed: densitySwapMaximumSpeed,
+            maximumDensitySwapPairsPerStep: maximumDensitySwapPairsPerStep);
         liquidSimulation.SetHighSpeedCollisionThreshold(fastDropCollisionSpeedThreshold);
         liquidSimulation.HighSpeedDropCollisionDetected += OnHighSpeedDropCollision;
         if (leftFunnelSide)
@@ -1225,7 +1235,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(24f, -24f);
-        panelRect.sizeDelta = new Vector2(360f, 320f);
+        panelRect.sizeDelta = new Vector2(360f, 380f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = true;
 
@@ -1337,6 +1347,27 @@ internal sealed class LiquidTransferMinigame : Minigame
                 PlayerPrefs.SetFloat(DensitySwapMaximumSpeedPref, densitySwapMaximumSpeed);
                 ApplyDensitySwapSpeeds();
             });
+        CreateDropCollisionDebugSlider(
+            panelRect,
+            "DensitySwapPairsPerStep",
+            5,
+            LiquidSimulation.MinimumDensitySwapPairsPerStep,
+            LiquidSimulation.MaximumDensitySwapPairsPerStep,
+            maximumDensitySwapPairsPerStep,
+            value => $"Maximum swap pairs per tick: {value:F0}",
+            value =>
+            {
+                maximumDensitySwapPairsPerStep = Mathf.RoundToInt(value);
+                PlayerPrefs.SetInt(
+                    DensitySwapPairsPerStepPref,
+                    maximumDensitySwapPairsPerStep);
+                if (liquidSimulation != null)
+                {
+                    liquidSimulation.SetMaximumDensitySwapPairsPerStep(
+                        maximumDensitySwapPairsPerStep);
+                }
+            },
+            wholeNumbers: true);
 
         var toggleObject = new GameObject(
             "SurfaceShaderToggle",
@@ -1348,7 +1379,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         toggleRect.anchorMin = new Vector2(0f, 1f);
         toggleRect.anchorMax = new Vector2(0f, 1f);
         toggleRect.pivot = new Vector2(0f, 1f);
-        toggleRect.anchoredPosition = new Vector2(18f, -232f);
+        toggleRect.anchoredPosition = new Vector2(18f, -272f);
         toggleRect.sizeDelta = new Vector2(20f, 20f);
 
         var toggleBackground = new GameObject(
@@ -1400,7 +1431,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         toggleLabelRect.anchorMin = new Vector2(0f, 1f);
         toggleLabelRect.anchorMax = new Vector2(0f, 1f);
         toggleLabelRect.pivot = new Vector2(0f, 1f);
-        toggleLabelRect.anchoredPosition = new Vector2(46f, -232f);
+        toggleLabelRect.anchoredPosition = new Vector2(46f, -272f);
         toggleLabelRect.sizeDelta = new Vector2(210f, 20f);
         toggleLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
         toggleLabel.fontSize = 12;
@@ -1421,7 +1452,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         statusRect.anchorMin = new Vector2(0f, 1f);
         statusRect.anchorMax = new Vector2(1f, 1f);
         statusRect.pivot = new Vector2(0.5f, 1f);
-        statusRect.anchoredPosition = new Vector2(0f, -294f);
+        statusRect.anchoredPosition = new Vector2(0f, -344f);
         statusRect.sizeDelta = new Vector2(-20f, 18f);
         status.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
         status.fontSize = 12;
