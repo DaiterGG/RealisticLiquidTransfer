@@ -60,6 +60,8 @@ public static class LiquidSimulationDiagnosticsRunner
         "water-bottle-receiver-full-into-empty-minibarrel";
     private const string EmptyWaterBottleIntoFilledMiniBarrelScenario =
         "empty-water-bottle-into-filled-minibarrel";
+    private const string RealContainerCrossZoneMergeScenario =
+        "real-container-cross-zone-merge";
     private static StreamWriter log;
 
     public static void Run()
@@ -99,6 +101,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == SyringeCenterBottleScenario)
             {
                 RunSyringeCenterBottleIntakeScenario();
+                return;
+            }
+
+            if (scenario == RealContainerCrossZoneMergeScenario)
+            {
+                RunRealContainerCrossZoneMergeScenario();
                 return;
             }
 
@@ -2457,6 +2465,262 @@ public static class LiquidSimulationDiagnosticsRunner
         }
 
         EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunRealContainerCrossZoneMergeScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            var repositoryRoot = GetArgument("-repositoryRoot");
+            if (string.IsNullOrWhiteSpace(logPath) || string.IsNullOrWhiteSpace(repositoryRoot))
+            {
+                throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
+            }
+
+            if (!GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
+                || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
+                || !bottleBoundary.HasOpening
+                || !barrelBoundary.HasOpening)
+            {
+                throw new InvalidOperationException(
+                    "Generated water-bottle or minibarrel boundaries are missing.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine($"Scenario '{RealContainerCrossZoneMergeScenario}' started at {DateTime.Now:O}.");
+
+            var screenPixelSize = new Vector2(Screen.width, Screen.height);
+            var uiScale = screenPixelSize.y / 1080f;
+            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
+            {
+                throw new InvalidOperationException($"Invalid Unity screen dimensions: {screenPixelSize}.");
+            }
+
+            var viewportSize = screenPixelSize / uiScale;
+            screenObject = new GameObject("RealContainerMergeDiagnosticsCanvas", typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            canvasRoot.localScale = Vector3.one * uiScale;
+            var screenGameObject = new GameObject(
+                "RealContainerMergeDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenGameObject.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject("RealContainerMergeDiagnosticsRoot", typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var bottleSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "waterbottle.png"));
+            var barrelSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "minibarreltop.png"));
+            var receiver = CreateContainer(root, "EmptyRealWaterBottle", bottleSpriteSize);
+            var source = CreateContainer(root, "TwoUnitRealMiniBarrel", barrelSpriteSize);
+            receiver.anchoredPosition = new Vector2(-170f, 0f);
+            receiver.localScale = Vector3.one;
+            source.anchoredPosition = new Vector2(170f, 0f);
+            source.localScale = Vector3.one;
+
+            var waterColor = new Color(0.16f, 0.5f, 0.95f);
+            var receiverLiquids = Array.Empty<LiquidProfileEntry>();
+            var sourceLiquids = new[]
+            {
+                new LiquidProfileEntry("water", 2f, waterColor)
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                receiver,
+                bottleBoundary.WallCenterlinePoints,
+                bottleBoundary.InteriorWalls,
+                WaterBottleCapacity,
+                source,
+                barrelBoundary.WallCenterlinePoints,
+                barrelBoundary.InteriorWalls,
+                MiniBarrelCapacity,
+                0f,
+                2f,
+                receiverLiquids,
+                sourceLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].Volume != 2
+                || initialDrops[0].ContainerAssignment != 2)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture seeded {initialDrops.Length} source drops; expected one volume-2 drop "
+                    + "owned by the minibarrel.");
+            }
+
+            var sourceDropId = initialDrops[0].Id;
+            var sourcePoint = initialDrops[0].Position;
+            var destinationLocal = new Vector2(0f, -70f);
+            var destinationPoint = (Vector2)root.InverseTransformPoint(
+                receiver.TransformPoint(destinationLocal));
+
+            var firstTransfer = simulation.TryTransferNearestDrop(
+                1,
+                0,
+                sourcePoint,
+                LiquidSimulation.DefaultDropRadius * 3f,
+                destinationPoint,
+                1,
+                Vector2.zero);
+            var secondSource = simulation.CaptureDropSnapshots();
+            var remainingSource = default(LiquidDropSnapshot);
+            foreach (var drop in secondSource)
+            {
+                if (drop.ContainerAssignment == 2)
+                {
+                    remainingSource = drop;
+                    break;
+                }
+            }
+            var secondTransfer = simulation.TryTransferNearestDrop(
+                1,
+                0,
+                remainingSource.Position,
+                LiquidSimulation.DefaultDropRadius * 3f,
+                destinationPoint,
+                1,
+                Vector2.zero);
+
+            if (firstTransfer != 1 || secondTransfer != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Transfers moved {firstTransfer} and {secondTransfer} units; expected 1 and 1.");
+            }
+
+            var trackedIds = new HashSet<int>();
+            foreach (var drop in simulation.CaptureDropSnapshots())
+            {
+                if (drop.ContainerAssignment == 1)
+                {
+                    trackedIds.Add(drop.Id);
+                }
+            }
+
+            const int simulationFrames = 16 * GameUpdatesPerSecond;
+            var maxTrackedDrops = trackedIds.Count;
+            var observedVolumeTwoAggregate = false;
+            var aggregateId = -1;
+            for (var frame = 0; frame <= simulationFrames; frame++)
+            {
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var liveIds = new HashSet<int>();
+                foreach (var drop in drops)
+                {
+                    liveIds.Add(drop.Id);
+                    if (trackedIds.Contains(drop.Id)
+                        || (drop.ContainerAssignment == 1 && drop.Volume == 2))
+                    {
+                        var insideBottle = simulation.ContainsContainer(0, drop.Position);
+                        var insideBarrel = simulation.ContainsContainer(1, drop.Position);
+                        var sourceLocal = (Vector2)source.InverseTransformPoint(
+                            root.TransformPoint(drop.Position));
+                        WriteLine(
+                            $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                            + $"id={drop.Id} volume={drop.Volume} "
+                            + $"insideBottle={insideBottle} insideBarrel={insideBarrel} "
+                            + $"owner={drop.ContainerAssignment} "
+                            + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                            + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                            + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                            + "removed=false.");
+
+                        if (drop.ContainerAssignment == 1 && drop.Volume == 2)
+                        {
+                            observedVolumeTwoAggregate = true;
+                            aggregateId = drop.Id;
+                        }
+                    }
+                }
+
+                foreach (var id in trackedIds)
+                {
+                    if (!liveIds.Contains(id))
+                    {
+                        WriteLine(
+                            $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                            + $"id={id} volume=0 owner=removed "
+                            + "position=(0,0) velocity=(0,0) sourceLocal=(0,0) removed=true.");
+                    }
+                }
+
+                maxTrackedDrops = Mathf.Max(
+                    maxTrackedDrops,
+                    trackedIds.Count);
+            }
+
+            var finalDrops = simulation.CaptureDropSnapshots();
+            var finalOwnerUnits = 0;
+            var finalBottleAggregates = 0;
+            foreach (var drop in finalDrops)
+            {
+                if (drop.ContainerAssignment == 1)
+                {
+                    finalOwnerUnits += drop.Volume;
+                    if (drop.Volume == 2)
+                    {
+                        finalBottleAggregates++;
+                    }
+                }
+            }
+
+            WriteLine(
+                $"Merge observations: sourceInitialDrop={sourceDropId}, "
+                + $"transfers={firstTransfer}/{secondTransfer}, observedAggregate={observedVolumeTwoAggregate}, "
+                + $"aggregateId={aggregateId}, finalBottleUnits={finalOwnerUnits}, "
+                + $"finalVolumeTwoAggregates={finalBottleAggregates}, finalParticles={finalDrops.Length}, "
+                + $"initialUnits=2, finalUnits={simulation.Count}, duration={16f:F1}s.");
+
+            if (!observedVolumeTwoAggregate
+                || aggregateId < 0
+                || finalOwnerUnits != 2
+                || finalBottleAggregates != 1
+                || simulation.Count != 2)
+            {
+                throw new InvalidOperationException(
+                    "The real-container fixture did not merge the two transferred single drops "
+                    + "into one volume-2 drop owned by the water bottle.");
+            }
+
+            WriteLine("PASS: real-container cross-zone fixture merged two transferred units.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+            log?.Dispose();
+            log = null;
+            EditorApplication.Exit(exitCode);
+        }
     }
 
     private static void RunWaterBottleIntoMiniBarrelScenario(string scenarioName)

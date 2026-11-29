@@ -13,7 +13,8 @@ param(
         'water-bottle-into-minibarrel',
         'water-bottle-source-into-empty-minibarrel',
         'water-bottle-receiver-full-into-empty-minibarrel',
-        'empty-water-bottle-into-filled-minibarrel')]
+        'empty-water-bottle-into-filled-minibarrel',
+        'real-container-cross-zone-merge')]
     [string]$Scenario,
     [string]$UnityEditorPath = $env:UNITY_EDITOR
 )
