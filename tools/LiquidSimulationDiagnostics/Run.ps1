@@ -15,7 +15,8 @@ param(
         'water-bottle-receiver-full-into-empty-minibarrel',
         'empty-water-bottle-into-filled-minibarrel',
         'real-container-cross-zone-merge',
-        'real-container-owner-zone-only')]
+        'real-container-owner-zone-only',
+        'real-container-opening-owner-outside')]
     [string]$Scenario,
     [string]$UnityEditorPath = $env:UNITY_EDITOR
 )
