@@ -1976,54 +1976,6 @@ internal sealed class LiquidSimulation
             row * rowSpacing);
     }
 
-    private Vector2 GetHexRingOffset(int member, int ring)
-    {
-        var axialX = ring;
-        var axialY = 0;
-        var ringIndex = member;
-        for (var side = 0; side < 6 && ringIndex >= 0; side++)
-        {
-            var stepCount = Mathf.Min(ringIndex, ring);
-            MoveAlongHexRingSide(side, stepCount, ref axialX, ref axialY);
-            ringIndex -= stepCount;
-        }
-
-        return new Vector2(
-            (axialX + axialY * 0.5f) * dropRadius * 2f,
-            axialY * dropRadius * 1.7320508f);
-    }
-
-    private static void MoveAlongHexRingSide(
-        int side,
-        int steps,
-        ref int axialX,
-        ref int axialY)
-    {
-        switch (side)
-        {
-            case 0:
-                axialX -= steps;
-                axialY += steps;
-                break;
-            case 1:
-                axialX -= steps;
-                break;
-            case 2:
-                axialY -= steps;
-                break;
-            case 3:
-                axialX += steps;
-                axialY -= steps;
-                break;
-            case 4:
-                axialX += steps;
-                break;
-            default:
-                axialY += steps;
-                break;
-        }
-    }
-
     private bool IsPositionEmpty(
         Vector2 position,
         float radius,
