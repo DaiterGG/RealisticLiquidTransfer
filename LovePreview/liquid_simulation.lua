@@ -5,17 +5,18 @@ Simulation.liquidCatalog = require("liquid_catalog")
 
 local DROP_COUNT = 198
 local GRAVITY = 430
-local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
-local DENSITY_SWAP_SPEED = 60
-local DENSITY_SWAP_MINIMUM_SPEED = 15
+local DENSITY_SWAP_MINIMUM_SPEED = 60
+local DENSITY_SWAP_MAXIMUM_SPEED = 300
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
 local DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD = 0.5
 
 Simulation.defaultDropRadius = 30
+Simulation.minimumDensitySwapSpeed = DENSITY_SWAP_MINIMUM_SPEED
+Simulation.maximumDensitySwapSpeed = DENSITY_SWAP_MAXIMUM_SPEED
 
 local liquidIndexById = {}
 for index, liquid in ipairs(Simulation.liquidCatalog) do
@@ -37,6 +38,8 @@ function Simulation.new(bounds, selectedLiquidIndices)
         drops = {},
         accumulator = 0,
         dropRadius = Simulation.defaultDropRadius,
+        densitySwapMinimumSpeed = DENSITY_SWAP_MINIMUM_SPEED,
+        densitySwapMaximumSpeed = DENSITY_SWAP_MAXIMUM_SPEED,
         types = {},
         selectedLiquidIndices = {},
     }, Simulation)
@@ -49,6 +52,19 @@ function Simulation.new(bounds, selectedLiquidIndices)
     end
     self:reset(bounds)
     return self
+end
+
+function Simulation:setDensitySwapSpeeds(minimumSpeed, maximumSpeed)
+    self.densitySwapMinimumSpeed = clamp(
+        minimumSpeed,
+        DENSITY_SWAP_MINIMUM_SPEED,
+        DENSITY_SWAP_MAXIMUM_SPEED
+    )
+    self.densitySwapMaximumSpeed = clamp(
+        maximumSpeed,
+        self.densitySwapMinimumSpeed,
+        DENSITY_SWAP_MAXIMUM_SPEED
+    )
 end
 
 function Simulation:setDropRadius(radius)
@@ -162,37 +178,6 @@ function Simulation:addDrop(kind, x, y)
     return true
 end
 
-local function applyDensitySorting(drops, dt)
-    for first = 1, #drops - 1 do
-        local a = drops[first]
-        for second = first + 1, #drops do
-            local b = drops[second]
-            local dx = b.x - a.x
-            local dy = b.y - a.y
-            local distanceSquared = dx * dx + dy * dy
-            local range = a.radius + b.radius + 6
-
-            if distanceSquared > 0 and distanceSquared < range * range then
-                local upper, lower
-                if a.y < b.y then
-                    upper, lower = a, b
-                else
-                    upper, lower = b, a
-                end
-
-                local densityDifference = upper.density - lower.density
-                if densityDifference > 0 then
-                    local distance = math.sqrt(distanceSquared)
-                    local proximity = 0.65 + 0.35 * (1 - distance / range)
-                    local acceleration = densityDifference * SORT_STRENGTH * proximity
-                    upper.vy = upper.vy + acceleration * dt
-                    lower.vy = lower.vy - acceleration * dt
-                end
-            end
-        end
-    end
-end
-
 local function resolveCollisions(drops)
     for first = 1, #drops - 1 do
         local a = drops[first]
@@ -296,7 +281,7 @@ local function getVisualPosition(drop)
             + (drop.densitySwapToY - drop.densitySwapFromY) * progress
 end
 
-local function updateDensitySwapProgress(drops, dt)
+local function updateDensitySwapProgress(drops, dt, fallbackSpeed)
     for _, drop in ipairs(drops) do
         if isDensitySwapActive(drop) then
             local distanceX = drop.densitySwapToX - drop.densitySwapFromX
@@ -304,7 +289,7 @@ local function updateDensitySwapProgress(drops, dt)
             local distance = math.sqrt(
                 distanceX * distanceX + distanceY * distanceY
             )
-            local speed = drop.densitySwapSpeed or DENSITY_SWAP_SPEED
+            local speed = drop.densitySwapSpeed or fallbackSpeed
             drop.densitySwapProgress = math.min(
                 1,
                 drop.densitySwapProgress
@@ -455,15 +440,15 @@ local function tryStartDensitySwaps(self)
             local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
             if higherDensityIndex then
                 local higherDensityDrop = drops[higherDensityIndex]
-                local swapSpeed = math.max(
-                    DENSITY_SWAP_MINIMUM_SPEED,
-                    DENSITY_SWAP_SPEED * clamp(
-                        (higherDensityDrop.density - drop.density)
-                            / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
-                        0,
-                        1
-                    )
+                local densitySpeedFactor = clamp(
+                    (higherDensityDrop.density - drop.density)
+                        / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
+                    0,
+                    1
                 )
+                local swapSpeed = self.densitySwapMinimumSpeed
+                    + (self.densitySwapMaximumSpeed - self.densitySwapMinimumSpeed)
+                        * densitySpeedFactor
                 drop.densitySwapProgress = 0
                 drop.densitySwapSpeed = swapSpeed
                 higherDensityDrop.densitySwapProgress = 0
@@ -506,7 +491,7 @@ function Simulation:update(dt)
             drop._previousVisualY = visualY
         end
 
-        updateDensitySwapProgress(self.drops, step)
+        updateDensitySwapProgress(self.drops, step, self.densitySwapMinimumSpeed)
 
         for _, drop in ipairs(self.drops) do
             drop.vy = drop.vy + GRAVITY * step
@@ -517,7 +502,6 @@ function Simulation:update(dt)
             containDrop(drop, self.bounds)
         end
 
-        applyDensitySorting(self.drops, step)
         resolveCollisions(self.drops)
         resolveCollisions(self.drops)
 

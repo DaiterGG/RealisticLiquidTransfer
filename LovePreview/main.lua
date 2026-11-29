@@ -33,6 +33,8 @@ local bubbleRiseSpeed = 0.283335
 local bubbleSizeFalloff = 0.683335
 local bubbleOpacityFalloff = 5
 local activeControlTab = "liquid"
+local densitySwapMinimumSpeed = Simulation.minimumDensitySwapSpeed
+local densitySwapMaximumSpeed = Simulation.maximumDensitySwapSpeed
 local bubbleMotionStates = setmetatable({}, { __mode = "k" })
 local spinDropsActive = false
 local spinStates = setmetatable({}, { __mode = "k" })
@@ -147,6 +149,10 @@ local function saveSliderSettings()
         bubbleRiseSpeed = bubbleRiseSpeed / 5,
         bubbleSizeFalloff = bubbleSizeFalloff / 5,
         bubbleOpacityFalloff = bubbleOpacityFalloff / 5,
+        swapMinimumSpeed = (densitySwapMinimumSpeed - Simulation.minimumDensitySwapSpeed)
+            / (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed),
+        swapMaximumSpeed = (densitySwapMaximumSpeed - Simulation.minimumDensitySwapSpeed)
+            / (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed),
         liquid_1 = (simulation.selectedLiquidIndices[1] - 1)
             / (#Simulation.liquidCatalog - 1),
         liquid_2 = (simulation.selectedLiquidIndices[2] - 1)
@@ -385,6 +391,7 @@ local function controlLayout()
         liquidTab = { x = 43, y = height - 161, width = 72 },
         bubbleTab = { x = 119, y = height - 161, width = 80 },
         mercuryTab = { x = 203, y = height - 161, width = 95 },
+        sortingTab = { x = 306, y = height - 161, width = 66 },
         size = { x = 130, y = height - 140, width = 100 },
         borderOpacity = { labelX = 285, x = 380, y = height - 140, width = 65 },
         alphaFalloff = { labelX = 495, x = 590, y = height - 140, width = 65 },
@@ -399,7 +406,9 @@ local function controlLayout()
         bubbleRiseSpeed = { labelX = 43, x = 150, y = height - 64, width = 300 },
         bubbleSizeFalloff = { labelX = 43, x = 150, y = height - 45, width = 300 },
         bubbleOpacityFalloff = { labelX = 43, x = 150, y = height - 26, width = 300 },
-        spinButton = { x = 310, y = height - 170, width = 126, height = 18 },
+        spinButton = { x = 382, y = height - 170, width = 126, height = 18 },
+        swapMinimumSpeed = { labelX = 43, x = 205, y = height - 94, width = 300 },
+        swapMaximumSpeed = { labelX = 43, x = 205, y = height - 61, width = 300 },
         groupStartY = height - 82,
         groupStep = 25,
     }
@@ -505,6 +514,16 @@ local function setControlValue(control, x)
         bubbleSizeFalloff = value * 5
     elseif control.kind == "bubbleOpacityFalloff" then
         bubbleOpacityFalloff = value * 5
+    elseif control.kind == "swapMinimumSpeed" then
+        densitySwapMinimumSpeed = Simulation.minimumDensitySwapSpeed
+            + value * (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed)
+        densitySwapMinimumSpeed = math.min(densitySwapMinimumSpeed, densitySwapMaximumSpeed)
+        simulation:setDensitySwapSpeeds(densitySwapMinimumSpeed, densitySwapMaximumSpeed)
+    elseif control.kind == "swapMaximumSpeed" then
+        densitySwapMaximumSpeed = Simulation.minimumDensitySwapSpeed
+            + value * (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed)
+        densitySwapMaximumSpeed = math.max(densitySwapMaximumSpeed, densitySwapMinimumSpeed)
+        simulation:setDensitySwapSpeeds(densitySwapMinimumSpeed, densitySwapMaximumSpeed)
     end
 end
 
@@ -554,6 +573,21 @@ local function controlAt(x, y)
     end
     if activeControlTab == "mercury" then
         for _, entry in ipairs(mercurySliderEntries(layout)) do
+            if math.abs(y - entry.slider.y) <= 8
+                and x >= entry.slider.x - 6
+                and x <= entry.slider.x + entry.slider.width + 6
+            then
+                return entry
+            end
+        end
+        return nil
+    end
+    if activeControlTab == "sorting" then
+        local sortingSliders = {
+            { kind = "swapMinimumSpeed", slider = layout.swapMinimumSpeed },
+            { kind = "swapMaximumSpeed", slider = layout.swapMaximumSpeed },
+        }
+        for _, entry in ipairs(sortingSliders) do
             if math.abs(y - entry.slider.y) <= 8
                 and x >= entry.slider.x - 6
                 and x <= entry.slider.x + entry.slider.width + 6
@@ -738,7 +772,15 @@ function love.load()
             and 1 + math.floor(normalizedIndex * (#Simulation.liquidCatalog - 1) + 0.5)
             or Simulation.defaultLiquidIndices[kind]
     end
+    densitySwapMinimumSpeed = Simulation.minimumDensitySwapSpeed
+        + (savedSettings.swapMinimumSpeed or 0)
+            * (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed)
+    densitySwapMaximumSpeed = Simulation.minimumDensitySwapSpeed
+        + (savedSettings.swapMaximumSpeed or 1)
+            * (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed)
+    densitySwapMaximumSpeed = math.max(densitySwapMaximumSpeed, densitySwapMinimumSpeed)
     simulation = Simulation.new(tankBounds(), selectedLiquidIndices)
+    simulation:setDensitySwapSpeeds(densitySwapMinimumSpeed, densitySwapMaximumSpeed)
     loadFieldShader()
     reloadShader()
     if not shader then
@@ -946,6 +988,7 @@ function love.draw()
     drawTab(layout.liquidTab, "Liquid", activeControlTab == "liquid")
     drawTab(layout.bubbleTab, "Bubble", activeControlTab == "bubble")
     drawTab(layout.mercuryTab, "Mercury", activeControlTab == "mercury")
+    drawTab(layout.sortingTab, "Sorting", activeControlTab == "sorting")
     love.graphics.setColor(
         spinDropsActive and 0.22 or 0.1,
         spinDropsActive and 0.38 or 0.13,
@@ -1180,6 +1223,50 @@ function love.draw()
             )
         end
     end
+    if activeControlTab == "sorting" then
+        love.graphics.setColor(0.035, 0.035, 0.035, 0.98)
+        love.graphics.rectangle(
+            "fill",
+            33,
+            layout.panelTop + 22,
+            love.graphics.getWidth() - 66,
+            137,
+            4,
+            4
+        )
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.print("Minimum swap speed", layout.swapMinimumSpeed.labelX, layout.swapMinimumSpeed.y - 7)
+        drawSlider(
+            layout.swapMinimumSpeed,
+            (densitySwapMinimumSpeed - Simulation.minimumDensitySwapSpeed)
+                / (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed),
+            { 0.62, 0.82, 0.72 }
+        )
+        love.graphics.print(
+            string.format("%.0f px/s", densitySwapMinimumSpeed),
+            layout.swapMinimumSpeed.x + layout.swapMinimumSpeed.width + 8,
+            layout.swapMinimumSpeed.y - 7
+        )
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.print("Maximum swap speed", layout.swapMaximumSpeed.labelX, layout.swapMaximumSpeed.y - 7)
+        drawSlider(
+            layout.swapMaximumSpeed,
+            (densitySwapMaximumSpeed - Simulation.minimumDensitySwapSpeed)
+                / (Simulation.maximumDensitySwapSpeed - Simulation.minimumDensitySwapSpeed),
+            { 0.62, 0.82, 0.72 }
+        )
+        love.graphics.print(
+            string.format("%.0f px/s", densitySwapMaximumSpeed),
+            layout.swapMaximumSpeed.x + layout.swapMaximumSpeed.width + 8,
+            layout.swapMaximumSpeed.y - 7
+        )
+        love.graphics.setColor(0.72, 0.78, 0.82, 1)
+        love.graphics.print(
+            "Speed scales with density difference; full speed at 0.5 density difference.",
+            43,
+            layout.panelTop + 107
+        )
+    end
     love.graphics.setColor(1, 1, 1, 1)
     local pauseText = paused and "PAUSED" or "RUNNING"
     love.graphics.printf(
@@ -1256,6 +1343,12 @@ function love.mousepressed(x, y, button)
             and x <= layout.mercuryTab.x + layout.mercuryTab.width
         then
             activeControlTab = "mercury"
+            return
+        elseif math.abs(y - layout.sortingTab.y) <= 10
+            and x >= layout.sortingTab.x
+            and x <= layout.sortingTab.x + layout.sortingTab.width
+        then
+            activeControlTab = "sorting"
             return
         end
 
