@@ -339,7 +339,6 @@ local function countDensitySwapSupport(grid, drop, partner)
                     for _, neighbor in ipairs(cell) do
                         if neighbor ~= drop
                             and neighbor ~= partner
-                            and not grid.activeAtBuild[neighbor]
                         then
                             local neighborX, neighborY = getDensitySwapVisualPosition(neighbor)
                             local dx = neighborX - x
