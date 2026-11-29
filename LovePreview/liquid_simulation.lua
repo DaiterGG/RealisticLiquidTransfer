@@ -13,6 +13,7 @@ local DENSITY_SWAP_MINIMUM_SPEED = 15
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
+local DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD = 0.5
 
 Simulation.defaultDropRadius = 30
 
@@ -265,6 +266,36 @@ local function isDensitySwapActive(drop)
     return drop.densitySwapProgress and drop.densitySwapProgress >= 0
 end
 
+local function clearDensitySwap(drop)
+    drop.densitySwapProgress = -1
+    drop.densitySwapSpeed = nil
+    drop.densitySwapFromX = nil
+    drop.densitySwapFromY = nil
+    drop.densitySwapToX = nil
+    drop.densitySwapToY = nil
+    drop.densitySwapPartner = nil
+end
+
+local function abortDensitySwap(drop)
+    local partner = drop.densitySwapPartner
+    clearDensitySwap(drop)
+    if partner then
+        clearDensitySwap(partner)
+    end
+end
+
+local function getVisualPosition(drop)
+    local progress = drop.densitySwapProgress
+    if not progress or progress < 0 then
+        return drop.x, drop.y
+    end
+
+    return drop.densitySwapFromX
+            + (drop.densitySwapToX - drop.densitySwapFromX) * progress,
+        drop.densitySwapFromY
+            + (drop.densitySwapToY - drop.densitySwapFromY) * progress
+end
+
 local function updateDensitySwapProgress(drops, dt)
     for _, drop in ipairs(drops) do
         if isDensitySwapActive(drop) then
@@ -282,12 +313,82 @@ local function updateDensitySwapProgress(drops, dt)
             if drop.densitySwapProgress >= 1 then
                 drop.x = drop.densitySwapToX
                 drop.y = drop.densitySwapToY
-                drop.densitySwapProgress = -1
-                drop.densitySwapSpeed = nil
-                drop.densitySwapFromX = nil
-                drop.densitySwapFromY = nil
-                drop.densitySwapToX = nil
-                drop.densitySwapToY = nil
+                clearDensitySwap(drop)
+            end
+        end
+    end
+end
+
+local function isNear(x, y, otherX, otherY, rangeSquared)
+    local dx = otherX - x
+    local dy = otherY - y
+    return dx * dx + dy * dy <= rangeSquared
+end
+
+local function isNearSwapPath(participant, neighbor)
+    local range = participant.radius + neighbor.radius + 6
+    local rangeSquared = range * range
+    local participantX, participantY = getVisualPosition(participant)
+    local neighborX, neighborY = neighbor.x, neighbor.y
+
+    return isNear(
+            participant._previousVisualX,
+            participant._previousVisualY,
+            neighbor._previousX,
+            neighbor._previousY,
+            rangeSquared
+        )
+        or isNear(
+            participant._previousVisualX,
+            participant._previousVisualY,
+            neighborX,
+            neighborY,
+            rangeSquared
+        )
+        or isNear(
+            participantX,
+            participantY,
+            neighbor._previousX,
+            neighbor._previousY,
+            rangeSquared
+        )
+        or isNear(
+            participantX,
+            participantY,
+            neighborX,
+            neighborY,
+            rangeSquared
+        )
+end
+
+local function abortSwapsNearMovingDrops(drops)
+    local movementThresholdSquared =
+        DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD
+        * DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD
+
+    for _, drop in ipairs(drops) do
+        if isDensitySwapActive(drop) then
+            local partner = drop.densitySwapPartner
+            local shouldAbort = false
+
+            for _, neighbor in ipairs(drops) do
+                if neighbor ~= drop and neighbor ~= partner then
+                    local dx = neighbor.x - neighbor._previousX
+                    local dy = neighbor.y - neighbor._previousY
+                    if dx * dx + dy * dy > movementThresholdSquared
+                        and (
+                            isNearSwapPath(drop, neighbor)
+                            or (partner and isNearSwapPath(partner, neighbor))
+                        )
+                    then
+                        shouldAbort = true
+                        break
+                    end
+                end
+            end
+
+            if shouldAbort then
+                abortDensitySwap(drop)
             end
         end
     end
@@ -367,6 +468,8 @@ local function tryStartDensitySwaps(self)
                 drop.densitySwapSpeed = swapSpeed
                 higherDensityDrop.densitySwapProgress = 0
                 higherDensityDrop.densitySwapSpeed = swapSpeed
+                drop.densitySwapPartner = higherDensityDrop
+                higherDensityDrop.densitySwapPartner = drop
                 drop.densitySwapFromX = drop.x
                 drop.densitySwapFromY = drop.y
                 drop.densitySwapToX = higherDensityDrop.x
@@ -395,6 +498,14 @@ function Simulation:update(dt)
     while self.accumulator >= FIXED_STEP do
         local step = FIXED_STEP
         self.accumulator = self.accumulator - step
+        for _, drop in ipairs(self.drops) do
+            local visualX, visualY = getVisualPosition(drop)
+            drop._previousX = drop.x
+            drop._previousY = drop.y
+            drop._previousVisualX = visualX
+            drop._previousVisualY = visualY
+        end
+
         updateDensitySwapProgress(self.drops, step)
 
         for _, drop in ipairs(self.drops) do
@@ -414,6 +525,8 @@ function Simulation:update(dt)
             containDrop(drop, self.bounds)
         end
 
+        abortSwapsNearMovingDrops(self.drops)
+
         if not startedSwapThisUpdate then
             startedSwapThisUpdate = tryStartDensitySwaps(self)
         end
@@ -421,15 +534,7 @@ function Simulation:update(dt)
 end
 
 function Simulation:getVisualPosition(drop)
-    local progress = drop.densitySwapProgress
-    if not progress or progress < 0 then
-        return drop.x, drop.y
-    end
-
-    return drop.densitySwapFromX
-            + (drop.densitySwapToX - drop.densitySwapFromX) * progress,
-        drop.densitySwapFromY
-            + (drop.densitySwapToY - drop.densitySwapFromY) * progress
+    return getVisualPosition(drop)
 end
 
 function Simulation:countByType()
