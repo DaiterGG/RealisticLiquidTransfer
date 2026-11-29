@@ -12,7 +12,12 @@ local DENSITY_SWAP_MAXIMUM_SPEED = 300
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
 local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
 local DENSITY_SWAP_CANDIDATE_BUDGET = 96
-local DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD = 0.5
+local DENSITY_SWAP_MINIMUM_SUPPORT_COUNT = 2
+local DENSITY_SWAP_TARGET_OFFSETS = {
+    { 0, -2 },
+    { -1, -math.sqrt(3) },
+    { 1, -math.sqrt(3) },
+}
 
 Simulation.defaultDropRadius = 30
 Simulation.minimumDensitySwapSpeed = DENSITY_SWAP_MINIMUM_SPEED
@@ -251,25 +256,7 @@ local function isDensitySwapActive(drop)
     return drop.densitySwapProgress and drop.densitySwapProgress >= 0
 end
 
-local function clearDensitySwap(drop)
-    drop.densitySwapProgress = -1
-    drop.densitySwapSpeed = nil
-    drop.densitySwapFromX = nil
-    drop.densitySwapFromY = nil
-    drop.densitySwapToX = nil
-    drop.densitySwapToY = nil
-    drop.densitySwapPartner = nil
-end
-
-local function abortDensitySwap(drop)
-    local partner = drop.densitySwapPartner
-    clearDensitySwap(drop)
-    if partner then
-        clearDensitySwap(partner)
-    end
-end
-
-local function getVisualPosition(drop)
+local function getDensitySwapVisualPosition(drop)
     local progress = drop.densitySwapProgress
     if not progress or progress < 0 then
         return drop.x, drop.y
@@ -279,6 +266,119 @@ local function getVisualPosition(drop)
             + (drop.densitySwapToX - drop.densitySwapFromX) * progress,
         drop.densitySwapFromY
             + (drop.densitySwapToY - drop.densitySwapFromY) * progress
+end
+
+local function clearDensitySwap(drop)
+    drop.densitySwapProgress = -1
+    drop.densitySwapSpeed = nil
+    drop.densitySwapFromX = nil
+    drop.densitySwapFromY = nil
+    drop.densitySwapToX = nil
+    drop.densitySwapToY = nil
+    drop.densitySwapPartner = nil
+    drop.densitySwapPartnerIndex = nil
+end
+
+local function cancelDensitySwap(drop)
+    local partner = drop.densitySwapPartner
+    drop.x = drop.densitySwapFromX
+    drop.y = drop.densitySwapFromY
+    drop.vx, drop.vy = 0, 0
+    if partner then
+        partner.x = partner.densitySwapFromX
+        partner.y = partner.densitySwapFromY
+        partner.vx, partner.vy = 0, 0
+        clearDensitySwap(partner)
+    end
+    clearDensitySwap(drop)
+end
+
+local function buildDensitySwapGrid(drops, cellSize)
+    local grid = {
+        cellSize = cellSize,
+        cells = {},
+        activeAtBuild = {},
+        indexByDrop = {},
+    }
+
+    for index, drop in ipairs(drops) do
+        local x, y = getDensitySwapVisualPosition(drop)
+        local cellX = math.floor(x / cellSize)
+        local cellY = math.floor(y / cellSize)
+        local column = grid.cells[cellX]
+        if not column then
+            column = {}
+            grid.cells[cellX] = column
+        end
+        local cell = column[cellY]
+        if not cell then
+            cell = {}
+            column[cellY] = cell
+        end
+        cell[#cell + 1] = drop
+        grid.activeAtBuild[drop] = isDensitySwapActive(drop) and true or false
+        grid.indexByDrop[drop] = index
+    end
+
+    return grid
+end
+
+local function countDensitySwapSupport(grid, drop, partner)
+    local x, y = getDensitySwapVisualPosition(drop)
+    local cellX = math.floor(x / grid.cellSize)
+    local cellY = math.floor(y / grid.cellSize)
+    local searchCells = math.ceil((drop.radius + drop.radius + 6) / grid.cellSize)
+    local supportCount = 0
+
+    for offsetX = -searchCells, searchCells do
+        local column = grid.cells[cellX + offsetX]
+        if column then
+            for offsetY = -searchCells, searchCells do
+                local cell = column[cellY + offsetY]
+                if cell then
+                    for _, neighbor in ipairs(cell) do
+                        if neighbor ~= drop
+                            and neighbor ~= partner
+                            and not grid.activeAtBuild[neighbor]
+                        then
+                            local neighborX, neighborY = getDensitySwapVisualPosition(neighbor)
+                            local dx = neighborX - x
+                            local dy = neighborY - y
+                            local minimumDistance = drop.radius + neighbor.radius + 6
+                            if dx * dx + dy * dy < minimumDistance * minimumDistance then
+                                supportCount = supportCount + 1
+                                if supportCount >= DENSITY_SWAP_MINIMUM_SUPPORT_COUNT then
+                                    return supportCount
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return supportCount
+end
+
+local function hasDensitySwapSupport(grid, drop, partner)
+    return countDensitySwapSupport(grid, drop, partner) >= DENSITY_SWAP_MINIMUM_SUPPORT_COUNT
+        and countDensitySwapSupport(grid, partner, drop) >= DENSITY_SWAP_MINIMUM_SUPPORT_COUNT
+end
+
+local function cancelUnsupportedDensitySwaps(drops, grid)
+    for index, drop in ipairs(drops) do
+        local partner = drop.densitySwapPartner
+        local partnerIndex = drop.densitySwapPartnerIndex
+        if isDensitySwapActive(drop)
+            and partner
+            and partnerIndex
+            and index < partnerIndex
+            and not hasDensitySwapSupport(grid, drop, partner)
+        then
+            cancelDensitySwap(drop)
+        end
+    end
 end
 
 local function updateDensitySwapProgress(drops, dt, fallbackSpeed)
@@ -298,82 +398,13 @@ local function updateDensitySwapProgress(drops, dt, fallbackSpeed)
             if drop.densitySwapProgress >= 1 then
                 drop.x = drop.densitySwapToX
                 drop.y = drop.densitySwapToY
-                clearDensitySwap(drop)
-            end
-        end
-    end
-end
-
-local function isNear(x, y, otherX, otherY, rangeSquared)
-    local dx = otherX - x
-    local dy = otherY - y
-    return dx * dx + dy * dy <= rangeSquared
-end
-
-local function isNearSwapPath(participant, neighbor)
-    local range = participant.radius + neighbor.radius + 6
-    local rangeSquared = range * range
-    local participantX, participantY = getVisualPosition(participant)
-    local neighborX, neighborY = neighbor.x, neighbor.y
-
-    return isNear(
-            participant._previousVisualX,
-            participant._previousVisualY,
-            neighbor._previousX,
-            neighbor._previousY,
-            rangeSquared
-        )
-        or isNear(
-            participant._previousVisualX,
-            participant._previousVisualY,
-            neighborX,
-            neighborY,
-            rangeSquared
-        )
-        or isNear(
-            participantX,
-            participantY,
-            neighbor._previousX,
-            neighbor._previousY,
-            rangeSquared
-        )
-        or isNear(
-            participantX,
-            participantY,
-            neighborX,
-            neighborY,
-            rangeSquared
-        )
-end
-
-local function abortSwapsNearMovingDrops(drops)
-    local movementThresholdSquared =
-        DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD
-        * DENSITY_SWAP_NEIGHBOR_MOVEMENT_THRESHOLD
-
-    for _, drop in ipairs(drops) do
-        if isDensitySwapActive(drop) then
-            local partner = drop.densitySwapPartner
-            local shouldAbort = false
-
-            for _, neighbor in ipairs(drops) do
-                if neighbor ~= drop and neighbor ~= partner then
-                    local dx = neighbor.x - neighbor._previousX
-                    local dy = neighbor.y - neighbor._previousY
-                    if dx * dx + dy * dy > movementThresholdSquared
-                        and (
-                            isNearSwapPath(drop, neighbor)
-                            or (partner and isNearSwapPath(partner, neighbor))
-                        )
-                    then
-                        shouldAbort = true
-                        break
-                    end
+                local partner = drop.densitySwapPartner
+                if partner then
+                    partner.x = partner.densitySwapToX
+                    partner.y = partner.densitySwapToY
+                    clearDensitySwap(partner)
                 end
-            end
-
-            if shouldAbort then
-                abortDensitySwap(drop)
+                clearDensitySwap(drop)
             end
         end
     end
@@ -386,32 +417,40 @@ local function isContained(drop, bounds)
         and drop.y <= bounds.bottom - drop.radius
 end
 
-local function findHigherDensityDrop(drops, dropIndex)
+local function findHigherDensityDrop(drops, grid, dropIndex)
     local drop = drops[dropIndex]
     local radius = drop.radius
     local maximumOffsetSquared = radius * radius * 0.85 * 0.85
-    local targetOffsets = {
-        { x = 0, y = -radius * 2 },
-        { x = -radius, y = -radius * math.sqrt(3) },
-        { x = radius, y = -radius * math.sqrt(3) },
-    }
     local highestDensity = drop.density + DENSITY_SWAP_COMPARISON_TOLERANCE
     local higherDensityIndex
+    local cellX = math.floor(drop.x / grid.cellSize)
+    local cellY = math.floor(drop.y / grid.cellSize)
+    local searchCells = math.ceil(radius * 2.85 / grid.cellSize)
 
-    for neighborIndex, neighbor in ipairs(drops) do
-        if neighborIndex ~= dropIndex
-            and not isDensitySwapActive(neighbor)
-            and neighbor.density > highestDensity
-        then
-            local dx = neighbor.x - drop.x
-            local dy = neighbor.y - drop.y
-            for _, offset in ipairs(targetOffsets) do
-                local offsetX = dx - offset.x
-                local offsetY = dy - offset.y
-                if offsetX * offsetX + offsetY * offsetY <= maximumOffsetSquared then
-                    highestDensity = neighbor.density
-                    higherDensityIndex = neighborIndex
-                    break
+    for offsetX = -searchCells, searchCells do
+        local column = grid.cells[cellX + offsetX]
+        if column then
+            for offsetY = -searchCells, searchCells do
+                local cell = column[cellY + offsetY]
+                if cell then
+                    for _, neighbor in ipairs(cell) do
+                        if neighbor ~= drop
+                            and not grid.activeAtBuild[neighbor]
+                            and neighbor.density > highestDensity
+                        then
+                            local dx = neighbor.x - drop.x
+                            local dy = neighbor.y - drop.y
+                            for _, offset in ipairs(DENSITY_SWAP_TARGET_OFFSETS) do
+                                local offsetX = dx - offset[1] * radius
+                                local offsetY = dy - offset[2] * radius
+                                if offsetX * offsetX + offsetY * offsetY <= maximumOffsetSquared then
+                                    highestDensity = neighbor.density
+                                    higherDensityIndex = grid.indexByDrop[neighbor]
+                                    break
+                                end
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -420,7 +459,7 @@ local function findHigherDensityDrop(drops, dropIndex)
     return higherDensityIndex
 end
 
-local function tryStartDensitySwaps(self)
+local function tryStartDensitySwaps(self, grid)
     local drops = self.drops
     local count = #drops
     if count == 0 then
@@ -437,38 +476,42 @@ local function tryStartDensitySwaps(self)
         if not isDensitySwapActive(drop)
             and isContained(drop, self.bounds)
         then
-            local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
+            local higherDensityIndex = findHigherDensityDrop(drops, grid, dropIndex)
             if higherDensityIndex then
                 local higherDensityDrop = drops[higherDensityIndex]
-                local densitySpeedFactor = clamp(
-                    (higherDensityDrop.density - drop.density)
-                        / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
-                    0,
-                    1
-                )
-                local swapSpeed = self.densitySwapMinimumSpeed
-                    + (self.densitySwapMaximumSpeed - self.densitySwapMinimumSpeed)
-                        * densitySpeedFactor
-                drop.densitySwapProgress = 0
-                drop.densitySwapSpeed = swapSpeed
-                higherDensityDrop.densitySwapProgress = 0
-                higherDensityDrop.densitySwapSpeed = swapSpeed
-                drop.densitySwapPartner = higherDensityDrop
-                higherDensityDrop.densitySwapPartner = drop
-                drop.densitySwapFromX = drop.x
-                drop.densitySwapFromY = drop.y
-                drop.densitySwapToX = higherDensityDrop.x
-                drop.densitySwapToY = higherDensityDrop.y
-                higherDensityDrop.densitySwapFromX = higherDensityDrop.x
-                higherDensityDrop.densitySwapFromY = higherDensityDrop.y
-                higherDensityDrop.densitySwapToX = drop.x
-                higherDensityDrop.densitySwapToY = drop.y
+                if hasDensitySwapSupport(grid, drop, higherDensityDrop) then
+                    local densitySpeedFactor = clamp(
+                        (higherDensityDrop.density - drop.density)
+                            / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
+                        0,
+                        1
+                    )
+                    local swapSpeed = self.densitySwapMinimumSpeed
+                        + (self.densitySwapMaximumSpeed - self.densitySwapMinimumSpeed)
+                            * densitySpeedFactor
+                    drop.densitySwapProgress = 0
+                    drop.densitySwapSpeed = swapSpeed
+                    higherDensityDrop.densitySwapProgress = 0
+                    higherDensityDrop.densitySwapSpeed = swapSpeed
+                    drop.densitySwapFromX = drop.x
+                    drop.densitySwapFromY = drop.y
+                    drop.densitySwapToX = higherDensityDrop.x
+                    drop.densitySwapToY = higherDensityDrop.y
+                    higherDensityDrop.densitySwapFromX = higherDensityDrop.x
+                    higherDensityDrop.densitySwapFromY = higherDensityDrop.y
+                    higherDensityDrop.densitySwapToX = drop.x
+                    higherDensityDrop.densitySwapToY = drop.y
+                    drop.densitySwapPartner = higherDensityDrop
+                    drop.densitySwapPartnerIndex = higherDensityIndex
+                    higherDensityDrop.densitySwapPartner = drop
+                    higherDensityDrop.densitySwapPartnerIndex = dropIndex
 
-                drop.x, higherDensityDrop.x = higherDensityDrop.x, drop.x
-                drop.y, higherDensityDrop.y = higherDensityDrop.y, drop.y
-                drop.vx, drop.vy = 0, 0
-                higherDensityDrop.vx, higherDensityDrop.vy = 0, 0
-                return true
+                    drop.x, higherDensityDrop.x = higherDensityDrop.x, drop.x
+                    drop.y, higherDensityDrop.y = higherDensityDrop.y, drop.y
+                    drop.vx, drop.vy = 0, 0
+                    higherDensityDrop.vx, higherDensityDrop.vy = 0, 0
+                    return true
+                end
             end
         end
     end
@@ -483,14 +526,6 @@ function Simulation:update(dt)
     while self.accumulator >= FIXED_STEP do
         local step = FIXED_STEP
         self.accumulator = self.accumulator - step
-        for _, drop in ipairs(self.drops) do
-            local visualX, visualY = getVisualPosition(drop)
-            drop._previousX = drop.x
-            drop._previousY = drop.y
-            drop._previousVisualX = visualX
-            drop._previousVisualY = visualY
-        end
-
         updateDensitySwapProgress(self.drops, step, self.densitySwapMinimumSpeed)
 
         for _, drop in ipairs(self.drops) do
@@ -509,16 +544,20 @@ function Simulation:update(dt)
             containDrop(drop, self.bounds)
         end
 
-        abortSwapsNearMovingDrops(self.drops)
+        local swapGrid = buildDensitySwapGrid(
+            self.drops,
+            self.dropRadius * 2 + 6
+        )
+        cancelUnsupportedDensitySwaps(self.drops, swapGrid)
 
         if not startedSwapThisUpdate then
-            startedSwapThisUpdate = tryStartDensitySwaps(self)
+            startedSwapThisUpdate = tryStartDensitySwaps(self, swapGrid)
         end
     end
 end
 
 function Simulation:getVisualPosition(drop)
-    return getVisualPosition(drop)
+    return getDensitySwapVisualPosition(drop)
 end
 
 function Simulation:countByType()
