@@ -76,7 +76,7 @@ internal sealed class LiquidSimulation
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
     private const int DensitySwapCandidateBudget = 96;
-    private const int MaximumDensitySwapPairsPerFrame = 2;
+    private const int MaximumDensitySwapPairsPerStep = 1;
     private const float VelocityRampDuration = 2f;
     private const float OutsideDropExtraBoundsPadding = 1f;
     private const int HighSpeedCollisionWindowSteps = 30;
@@ -126,8 +126,8 @@ internal sealed class LiquidSimulation
     private Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
     private float[] densitySwapProgress = new float[MaximumDrops];
     private float[] densitySwapSpeeds = new float[MaximumDrops];
-    private readonly int[] pendingDensitySwapFirstDrops = new int[DensitySwapCandidateBudget];
-    private readonly int[] pendingDensitySwapSecondDrops = new int[DensitySwapCandidateBudget];
+    private readonly int[] pendingDensitySwapFirstDrops = new int[MaximumDensitySwapPairsPerStep];
+    private readonly int[] pendingDensitySwapSecondDrops = new int[MaximumDensitySwapPairsPerStep];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private Vector2[] reorderedPositions = new Vector2[MaximumDrops];
@@ -3392,7 +3392,7 @@ internal sealed class LiquidSimulation
             pendingDensitySwapFirstDrops[pendingDensitySwapCount] = drop;
             pendingDensitySwapSecondDrops[pendingDensitySwapCount] = higherDensityDrop;
             pendingDensitySwapCount++;
-            if (pendingDensitySwapCount >= MaximumDensitySwapPairsPerFrame)
+            if (pendingDensitySwapCount >= MaximumDensitySwapPairsPerStep)
             {
                 break;
             }

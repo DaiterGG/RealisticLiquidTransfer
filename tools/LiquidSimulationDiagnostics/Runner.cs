@@ -1854,8 +1854,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 initialById[drop.Id] = drop;
             }
             var swapSpeeds = new Dictionary<byte, float>();
+            var swapsStartedThisTick = 0;
+            var maximumSwapsStartedPerTick = 0;
             simulation.DensitySwapStarted += (firstId, secondId, speed) =>
             {
+                swapsStartedThisTick++;
                 var owner = initialById[firstId].ContainerAssignment;
                 swapSpeeds[owner] = speed;
                 WriteLine(
@@ -1890,7 +1893,17 @@ public static class LiquidSimulationDiagnosticsRunner
             const int durationSeconds = 20;
             for (var frame = 0; frame < durationSeconds * GameUpdatesPerSecond; frame++)
             {
+                swapsStartedThisTick = 0;
                 simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                maximumSwapsStartedPerTick = Mathf.Max(
+                    maximumSwapsStartedPerTick,
+                    swapsStartedThisTick);
+                if (swapsStartedThisTick > 1)
+                {
+                    throw new InvalidOperationException(
+                        $"Simulation tick {frame} started {swapsStartedThisTick} density swaps; expected at most one.");
+                }
+
                 var drops = simulation.CaptureDropSnapshots();
                 var liveIds = new HashSet<int>();
                 var ownerUnits = 0;
@@ -1982,6 +1995,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumVelocity={maximumVelocity:F3}px/s; "
                 + $"swapSpeeds(small={smallSpeed:F3},large={largeSpeed:F3}), "
                 + $"speedErrors(small={smallSpeedError:F3},large={largeSpeedError:F3}), "
+                + $"maximumSwapsStartedPerTick={maximumSwapsStartedPerTick}, "
                 + $"limits(frameMovement={DensitySwapMaximumFrameMovement:F1}px, "
                 + $"sourceDrift={DensitySwapMaximumSourceRelativeDrift:F1}px, "
                 + $"velocity={DensitySwapMaximumTrackedSpeed:F1}px/s), "
@@ -1992,6 +2006,7 @@ public static class LiquidSimulationDiagnosticsRunner
             if (swapSpeeds.Count != 2
                 || smallSpeedError > 0.1f
                 || largeSpeedError > 0.1f
+                || maximumSwapsStartedPerTick > 1
                 || maximumFrameMovement > DensitySwapMaximumFrameMovement
                 || maximumSourceRelativeDrift > DensitySwapMaximumSourceRelativeDrift
                 || maximumVelocity > DensitySwapMaximumTrackedSpeed
