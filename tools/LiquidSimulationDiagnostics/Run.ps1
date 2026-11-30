@@ -15,7 +15,8 @@ param(
         'upright-barrel-up-barrel-source',
         'water-bottle-self-drain',
         'minibarrel-source-upright-bottle',
-        'minibarrel-source-upright-bottle-swapped-indices')]
+        'minibarrel-source-upright-bottle-swapped-indices',
+        'slow-bottle-20-percent-into-barrel-liquid')]
     [string]$Scenario,
     [string]$UnityEditorPath = $env:UNITY_EDITOR
 )

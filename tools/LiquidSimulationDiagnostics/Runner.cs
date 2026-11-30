@@ -71,6 +71,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const int MiniBarrelSourceUprightBottleSwappedIndicesTestNumber = 2;
     private const string MiniBarrelSourceUprightBottleSwappedIndicesScenario =
         "minibarrel-source-upright-bottle-swapped-indices";
+    private const int SlowBottlePartialSubmersionTestNumber = 3;
+    private const string SlowBottlePartialSubmersionScenario =
+        "slow-bottle-20-percent-into-barrel-liquid";
     private static StreamWriter log;
 
     public static void Run()
@@ -114,7 +117,8 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             if (scenario == MiniBarrelSourceUprightBottleScenario
-                || scenario == MiniBarrelSourceUprightBottleSwappedIndicesScenario)
+                || scenario == MiniBarrelSourceUprightBottleSwappedIndicesScenario
+                || scenario == SlowBottlePartialSubmersionScenario)
             {
                 RunUprightRealContainerSubmersionScenario(scenario);
                 return;
@@ -1402,10 +1406,13 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
             }
 
+            var partialSubmersion = scenarioName == SlowBottlePartialSubmersionScenario;
             var swappedIndices = scenarioName == MiniBarrelSourceUprightBottleSwappedIndicesScenario;
-            var testNumber = swappedIndices
-                ? MiniBarrelSourceUprightBottleSwappedIndicesTestNumber
-                : MiniBarrelSourceUprightBottleTestNumber;
+            var testNumber = partialSubmersion
+                ? SlowBottlePartialSubmersionTestNumber
+                : swappedIndices
+                    ? MiniBarrelSourceUprightBottleSwappedIndicesTestNumber
+                    : MiniBarrelSourceUprightBottleTestNumber;
             if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
@@ -1495,6 +1502,22 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottle.TransformPoint(bottleOpening));
             var fitScale = LiquidContainerLayout.GetFitScale(screen, root, bottle, barrel);
             root.localScale = Vector3.one * fitScale;
+            barrelOpening = (Vector2)root.InverseTransformPoint(
+                barrel.TransformPoint(barrelBoundary.OpeningPosition));
+            if (partialSubmersion)
+            {
+                var bottleMinimumY = float.PositiveInfinity;
+                foreach (var point in bottleBoundary.WallCenterlinePoints)
+                {
+                    bottleMinimumY = Mathf.Min(bottleMinimumY, point.y);
+                }
+
+                var bottleBottom = (Vector2)root.InverseTransformPoint(
+                    bottle.TransformPoint(new Vector2(0f, bottleMinimumY)));
+                var startBottomY = barrelOpening.y
+                    + LiquidSimulation.DefaultDropRadius * 4f;
+                bottle.anchoredPosition += Vector2.up * (startBottomY - bottleBottom.y);
+            }
 
             var receiverCapacity = WaterBottleCapacity;
             var sourceContainer = barrel;
@@ -1537,6 +1560,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
             const int durationSeconds = 16;
             const int movementDurationSeconds = 8;
+            const int partialSubmersionMovementDurationSeconds = 12;
             var bottleIndex = swappedIndices ? 1 : 0;
             var barrelIndex = swappedIndices ? 0 : 1;
             var destinationContainerIndex = bottleIndex;
@@ -1561,11 +1585,62 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottle.TransformPoint(bottleOpening)) - bottle.anchoredPosition;
             var endPosition = startPosition
                 + Vector2.up * (targetOpeningY - (startPosition.y + openingOffset.y));
+            if (partialSubmersion)
+            {
+                var bottleMinimumY = float.PositiveInfinity;
+                var bottleMaximumY = float.NegativeInfinity;
+                foreach (var point in bottleBoundary.WallCenterlinePoints)
+                {
+                    bottleMinimumY = Mathf.Min(bottleMinimumY, point.y);
+                    bottleMaximumY = Mathf.Max(bottleMaximumY, point.y);
+                }
+
+                var bottleBottom = (Vector2)root.InverseTransformPoint(
+                    bottle.TransformPoint(new Vector2(0f, bottleMinimumY)));
+                var bottleTop = (Vector2)root.InverseTransformPoint(
+                    bottle.TransformPoint(new Vector2(0f, bottleMaximumY)));
+                var bottleHeight = bottleTop.y - bottleBottom.y;
+                var liquidSurfaceY = float.NegativeInfinity;
+                foreach (var drop in initialDrops)
+                {
+                    liquidSurfaceY = Mathf.Max(
+                        liquidSurfaceY,
+                        drop.Position.y + LiquidSimulation.DefaultDropRadius);
+                }
+
+                if (bottleHeight <= 0f || float.IsNegativeInfinity(liquidSurfaceY))
+                {
+                    throw new InvalidOperationException(
+                        "Could not determine the bottle height or barrel liquid surface.");
+                }
+
+                var startBottomY = bottleBottom.y;
+                if (startBottomY <= liquidSurfaceY)
+                {
+                    throw new InvalidOperationException(
+                        $"Partial-submersion start is not above the liquid surface: "
+                        + $"startBottomY={startBottomY:F3}, liquidSurfaceY={liquidSurfaceY:F3}.");
+                }
+
+                var targetBottomY = liquidSurfaceY - bottleHeight * 0.2f;
+                endPosition = startPosition + Vector2.up * (targetBottomY - bottleBottom.y);
+                WriteLine(
+                    $"Partial submersion target: bottleHeight={bottleHeight:F3}px, "
+                    + $"liquidSurfaceY={liquidSurfaceY:F3}px, "
+                    + $"startBottomY={startBottomY:F3}px, "
+                    + $"targetBottomY={targetBottomY:F3}px, "
+                    + $"immersedHeight={bottleHeight * 0.2f:F3}px "
+                    + "(20% of bottle height).");
+            }
+
             var previousDrops = new Dictionary<int, LiquidDropSnapshot>();
             var initialSourceOffsets = new Dictionary<int, Vector2>();
             var maximumFrameMovement = 0f;
             var maximumSourceDrift = 0f;
             var maximumVelocity = 0f;
+            var activeMovementDurationSeconds = partialSubmersion
+                ? partialSubmersionMovementDurationSeconds
+                : movementDurationSeconds;
             foreach (var drop in initialDrops)
             {
                 previousDrops[drop.Id] = drop;
@@ -1581,17 +1656,21 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"barrelRotation={barrel.localEulerAngles.z:F0}deg, "
                 + $"bottleStart=({startPosition.x:F2},{startPosition.y:F2}), "
                 + $"bottleEnd=({endPosition.x:F2},{endPosition.y:F2}), "
+                + $"movementDuration={activeMovementDurationSeconds}s, "
                 + $"duration={durationSeconds}s.");
 
             var maximumUnaccounted = 0;
             var destinationAmountAtEnd = 0f;
             var finalLiveUnits = 0;
+            var anyDropAssignedToBottle = false;
+            var anyDropPositionallyInsideBottle = false;
             for (var frame = 0; frame <= durationSeconds * GameUpdatesPerSecond; frame++)
             {
-                if (frame > 0 && frame <= movementDurationSeconds * GameUpdatesPerSecond)
+                if (frame > 0 && frame <= activeMovementDurationSeconds * GameUpdatesPerSecond)
                 {
                     var previousPosition = bottle.anchoredPosition;
-                    var progress = (float)frame / (movementDurationSeconds * GameUpdatesPerSecond);
+                    var progress = (float)frame
+                        / (activeMovementDurationSeconds * GameUpdatesPerSecond);
                     bottle.anchoredPosition = Vector2.Lerp(startPosition, endPosition, progress);
                     simulation.ApplyContainerPoseChange(
                         bottle,
@@ -1612,6 +1691,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 var bottleOwned = 0;
                 var barrelOwned = 0;
                 var unassigned = 0;
+                var insideBottleUnits = 0;
                 foreach (var drop in drops)
                 {
                     liveIds.Add(drop.Id);
@@ -1630,6 +1710,15 @@ public static class LiquidSimulationDiagnosticsRunner
 
                     var insideBottle = simulation.ContainsContainer(bottleIndex, drop.Position);
                     var insideBarrel = simulation.ContainsContainer(barrelIndex, drop.Position);
+                    if (drop.ContainerAssignment == bottleIndex + 1)
+                    {
+                        anyDropAssignedToBottle = true;
+                    }
+                    if (insideBottle)
+                    {
+                        insideBottleUnits += drop.Volume;
+                        anyDropPositionallyInsideBottle = true;
+                    }
                     var sourceLocal =
                         GetSourceLocalPosition(root, sourceContainer, drop.Position);
                     var hadPrevious = previousDrops.TryGetValue(drop.Id, out var previousDrop);
@@ -1685,6 +1774,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 WriteLine(
                     $"membership frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
                     + $"bottleOwned={bottleOwned}ml barrelOwned={barrelOwned}ml "
+                    + $"insideBottle={insideBottleUnits}ml "
                     + $"unassigned={unassigned}ml live={liveUnits}/{initialUnits}ml "
                     + $"unaccounted={unaccounted}ml particles={drops.Length}.");
 
@@ -1712,12 +1802,18 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumVelocity={maximumVelocity:F3}px/s.");
             var noLiquidDeleted = maximumUnaccounted == 0 && finalLiveUnits == initialUnits;
             var receiverHasMinimumAmount = destinationAmountAtEnd >= ReferenceCapacity;
+            var noBottleAssignments = !anyDropAssignedToBottle;
+            var noDropsInsideBottle = !anyDropPositionallyInsideBottle;
             WriteLine(
                 $"Test {testNumber} assertions: noLiquidDeleted={noLiquidDeleted} "
                 + $"(live={finalLiveUnits}/{initialUnits}ml, "
                 + $"maximumUnaccounted={maximumUnaccounted}ml); "
-                + $"receiverAtLeast250ml={receiverHasMinimumAmount} "
-                + $"(receiver={destinationAmountAtEnd:F1}ml).");
+                + (partialSubmersion
+                    ? $"noBottleAssignments={noBottleAssignments} "
+                        + $"noDropsInsideBottle={noDropsInsideBottle} "
+                        + $"(receiver={destinationAmountAtEnd:F1}ml)."
+                    : $"receiverAtLeast250ml={receiverHasMinimumAmount} "
+                        + $"(receiver={destinationAmountAtEnd:F1}ml)."));
             if (!noLiquidDeleted)
             {
                 throw new InvalidOperationException(
@@ -1725,7 +1821,14 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"live={finalLiveUnits}/{initialUnits}ml, "
                     + $"maximumUnaccounted={maximumUnaccounted}ml.");
             }
-            if (!receiverHasMinimumAmount)
+            if (partialSubmersion && (!noBottleAssignments || !noDropsInsideBottle))
+            {
+                throw new InvalidOperationException(
+                    $"Liquid entered the partially submerged bottle: "
+                    + $"bottleAssignments={anyDropAssignedToBottle}, "
+                    + $"dropsPositionallyInsideBottle={anyDropPositionallyInsideBottle}.");
+            }
+            if (!partialSubmersion && !receiverHasMinimumAmount)
             {
                 throw new InvalidOperationException(
                     $"The receiver got {destinationAmountAtEnd:F1}ml; "
@@ -1734,8 +1837,10 @@ public static class LiquidSimulationDiagnosticsRunner
 
             WriteLine(
                 $"PASS: Test {testNumber} ({scenarioName}); asserted no liquid was deleted "
-                + "and receiver held "
-                + $"at least {ReferenceCapacity:F0}ml.");
+                + (partialSubmersion
+                    ? "and no drops were assigned to or positioned inside the bottle."
+                    : "and receiver held "
+                        + $"at least {ReferenceCapacity:F0}ml."));
         }
         catch (Exception exception)
         {
