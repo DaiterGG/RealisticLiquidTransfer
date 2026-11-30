@@ -2495,6 +2495,7 @@ public static class LiquidSimulationDiagnosticsRunner
     {
         GameObject screenObject = null;
         var exitCode = 0;
+        const float selfDrainSeedAmount = WaterBottleCapacity / 2f;
         try
         {
             var logPath = GetArgument("-diagnosticLog");
@@ -2564,7 +2565,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     "containers",
                     "waterbottle.png"));
             var receiver = CreateContainer(root, "SelfDrainReceiver", receiverSpriteSize);
-            var bottle = CreateContainer(root, "FullInvertedSelfDrainBottle", bottleSpriteSize);
+            var bottle = CreateContainer(root, "HalfFullInvertedSelfDrainBottle", bottleSpriteSize);
             var referenceArea = EstimateArea(
                 receiverBoundary.WallCenterlinePoints,
                 receiverBoundary.InteriorWalls);
@@ -2614,7 +2615,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 new LiquidProfileEntry(
                     "water",
-                    WaterBottleCapacity,
+                    selfDrainSeedAmount,
                     new Color(0.16f, 0.5f, 0.95f))
             };
             var simulation = new LiquidSimulation(
@@ -2628,7 +2629,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 0f,
-                WaterBottleCapacity,
+                selfDrainSeedAmount,
                 Array.Empty<LiquidProfileEntry>(),
                 sourceLiquids,
                 LiquidSimulation.DefaultPackingTenths / 100f,
@@ -2637,12 +2638,12 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var initialDrops = simulation.CaptureDropSnapshots();
             if (simulation.GetInitialContainerDropCount(0) != 0
-                || simulation.GetInitialContainerDropCount(1) != WaterBottleCapacity
+                || simulation.GetInitialContainerDropCount(1) != selfDrainSeedAmount
                 || initialDrops.Length == 0)
             {
                 throw new InvalidOperationException(
                     $"Fixture seeded {simulation.GetInitialContainerDropCount(1)}ml "
-                    + $"in the bottle; expected {WaterBottleCapacity:F0}ml.");
+                    + $"in the bottle; expected {selfDrainSeedAmount:F0}ml.");
             }
 
             var maximumFrameMovement = 0f;
@@ -2747,7 +2748,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 }
                 maximumUnaccountedUnits = Mathf.Max(
                     maximumUnaccountedUnits,
-                    Mathf.Abs(WaterBottleCapacity - liveUnits));
+                    Mathf.Abs(selfDrainSeedAmount - liveUnits));
 
                 if (frame % 300 == 0 || frame == SimulationFrames)
                 {
@@ -2756,7 +2757,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"receiverOwned={simulation.GetContainerLiquidAmount(0):F3}ml "
                         + $"bottleOwned={simulation.GetContainerLiquidAmount(1):F3}ml "
                         + $"sourceDropUnits={sourceOwnedUnits}ml "
-                        + $"unassigned={unassignedUnits}ml live={liveUnits}/{WaterBottleCapacity:F0}ml "
+                        + $"unassigned={unassignedUnits}ml live={liveUnits}/{selfDrainSeedAmount:F0}ml "
                         + $"particles={drops.Length}.");
                 }
             }
@@ -2772,7 +2773,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                $"Self-drain observations: initialBottle={WaterBottleCapacity:F0}ml, "
+                $"Self-drain observations: initialBottle={selfDrainSeedAmount:F0}ml, "
                 + $"finalBottle={finalBottleAmount:F3}ml, "
                 + $"finalSourceDropUnits={finalSourceDrops}ml, "
                 + $"framesWithSourceOwnedDrops={framesWithSourceOwnedDrops}, "
