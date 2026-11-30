@@ -53,7 +53,6 @@ internal sealed partial class LiquidSimulation
     private int densitySwapStartedSinceDiagnostic;
     private int densitySwapCompletedSinceDiagnostic;
 
-    internal event Action<int, int, float> DensitySwapStarted;
 
     private int CountParticleUnits(
         out int singleParticles,
