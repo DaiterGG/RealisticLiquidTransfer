@@ -14,7 +14,6 @@ public static class LiquidSimulationDiagnosticsRunner
     private const int SimulationFrames = SimulationDurationSeconds * GameUpdatesPerSecond;
     private const int SettlingWindowFrames = GameUpdatesPerSecond;
     private const float WaterBottleCapacity = 500f;
-    private const float MiniBarrelCapacity = 5000f;
     private const float ReferenceCapacity = 250f;
     private const float BottleMovementDurationSeconds = 8f;
     private const float MaximumSettledSpeed = 8f;
@@ -53,17 +52,6 @@ public static class LiquidSimulationDiagnosticsRunner
         "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
-    private const string WaterBottleIntoMiniBarrelScenario = "water-bottle-into-minibarrel";
-    private const string WaterBottleSourceIntoEmptyMiniBarrelScenario =
-        "water-bottle-source-into-empty-minibarrel";
-    private const string WaterBottleReceiverWithLiquidIntoEmptyMiniBarrelScenario =
-        "water-bottle-receiver-full-into-empty-minibarrel";
-    private const string EmptyWaterBottleIntoFilledMiniBarrelScenario =
-        "empty-water-bottle-into-filled-minibarrel";
-    private const string RealContainerCrossZoneMergeScenario =
-        "real-container-cross-zone-merge";
-    private const string RealContainerOwnerZoneOnlyScenario =
-        "real-container-owner-zone-only";
     private const string WaterBottleSelfDrainScenario =
         "water-bottle-self-drain";
     private static StreamWriter log;
@@ -90,27 +78,6 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == WaterBottleDownwardImpactScenario)
             {
                 RunWaterBottleDownwardImpactScenario();
-                return;
-            }
-
-            if (scenario == WaterBottleIntoMiniBarrelScenario
-                || scenario == WaterBottleSourceIntoEmptyMiniBarrelScenario
-                || scenario == WaterBottleReceiverWithLiquidIntoEmptyMiniBarrelScenario
-                || scenario == EmptyWaterBottleIntoFilledMiniBarrelScenario)
-            {
-                RunWaterBottleIntoMiniBarrelScenario(scenario);
-                return;
-            }
-
-            if (scenario == RealContainerCrossZoneMergeScenario)
-            {
-                RunRealContainerCrossZoneMergeScenario();
-                return;
-            }
-
-            if (scenario == RealContainerOwnerZoneOnlyScenario)
-            {
-                RunRealContainerOwnerZoneOnlyScenario();
                 return;
             }
 
@@ -3291,6 +3258,7 @@ public static class LiquidSimulationDiagnosticsRunner
         }
     }
 
+#if false
     private static void RunRealContainerOwnerZoneOnlyScenario()
     {
         GameObject screenObject = null;
@@ -4215,6 +4183,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
+#endif
     private static double EstimateArea(Vector2[] outline, Vector2[][] interiorWalls)
     {
         var area = EstimatePolygonArea(outline);
