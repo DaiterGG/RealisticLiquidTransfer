@@ -9,6 +9,10 @@ param(
         'container-movement-no-inflow',
         'funnel-wall-single-drop',
         # 'syringe-center-bottle-intake',
+        'upright-bottle-down-bottle-source',
+        'upright-bottle-down-barrel-source',
+        'upright-barrel-up-bottle-source',
+        'upright-barrel-up-barrel-source',
         'water-bottle-self-drain')]
     [string]$Scenario,
     [string]$UnityEditorPath = $env:UNITY_EDITOR
