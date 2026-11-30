@@ -35,6 +35,7 @@
     <Compile Include="DebugLog.cs" />
     <Compile Include="SimulationProfiler.cs" />
     <Compile Include="LiquidSimulation.cs" />
+    <Compile Include="LiquidSimulation.Rendering.cs" />
     <Compile Include="LiquidSimulation.Diagnostics.cs" />
     <Compile Include="LiquidDensityCatalog.cs" />
     <Compile Include="ContainerMaterialCatalog.cs" />

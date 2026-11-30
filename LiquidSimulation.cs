@@ -35,15 +35,9 @@ internal sealed partial class LiquidSimulation
     internal const int MinimumDensitySwapPairsPerStep = 1;
     internal const int MaximumDensitySwapPairsPerStep = 96;
     internal const int DefaultDensitySwapPairsPerStep = 1;
-    internal const int MinimumDropCollisionPasses = 2;
-    internal const int MaximumDropCollisionPasses = 6;
-    internal const int DefaultDropCollisionPasses = 6;
-    internal const int MinimumCollisionCorrectionPercent = 25;
-    internal const int MaximumCollisionCorrectionPercent = 100;
-    internal const int DefaultCollisionCorrectionPercent = 100;
-    internal const int MinimumVelocityContactMarginTenths = 0;
-    internal const int MaximumVelocityContactMarginTenths = 20;
-    internal const int DefaultVelocityContactMarginTenths = 5;
+    private const float MaximumReportedCollisionSpeed = 1000f;
+    private const float ContainerSurfaceTangentialRetention = 0.9f;
+    private const float DropCollisionTangentialRetention = 0.75f;
 
     private sealed class Drop
     {
@@ -64,7 +58,10 @@ internal sealed partial class LiquidSimulation
         private readonly RectTransform root;
         private readonly RectTransform transform;
         private readonly Vector2[] outline;
+        private readonly bool hasOpening;
+        private readonly Vector2[][] interiorWalls;
         private Vector2[] rootOutline;
+        private Vector2[][] rootInteriorWalls;
 
         internal ContainerShape(RectTransform root, RectTransform transform,
             Vector2[] outline, Vector2[][] interiorWalls)
@@ -72,15 +69,65 @@ internal sealed partial class LiquidSimulation
             this.root = root;
             this.transform = transform;
             this.outline = outline ?? Array.Empty<Vector2>();
+            hasOpening = this.outline.Length >= 3
+                && Mathf.Abs(this.outline[0].y - this.outline[this.outline.Length - 1].y) < 0.01f
+                && Mathf.Abs(this.outline[0].x - this.outline[this.outline.Length - 1].x) > 0.01f;
+            this.interiorWalls = interiorWalls ?? Array.Empty<Vector2[]>();
             rootOutline = Array.Empty<Vector2>();
             RefreshBoundaries();
         }
 
         internal RectTransform Transform => transform;
+        internal Vector2 Minimum => minimum;
+        internal Vector2 Maximum => maximum;
+        internal float Area { get; private set; }
+        internal bool HasOpening => hasOpening;
+        internal bool OpeningFacesDown
+        {
+            get
+            {
+                if (!hasOpening)
+                {
+                    return false;
+                }
+
+                var outward = OpeningCenter - (minimum + maximum) * 0.5f;
+                return outward.sqrMagnitude > 0.0001f
+                    && Vector2.Dot(outward.normalized, Vector2.down) > 0.05f;
+            }
+        }
+        internal Vector2 OpeningCenter =>
+            hasOpening ? (rootOutline[0] + rootOutline[rootOutline.Length - 1]) * 0.5f : Vector2.zero;
+
+        internal bool IsSafeInterior(Vector2 point, float radius)
+        {
+            return Contains(point) && NearestBoundary(point).DistanceSquared >= radius * radius;
+        }
+
+        internal bool TryConstrainOutside(
+            Vector2 previous,
+            Vector2 point,
+            float radius,
+            out Vector2 constrained)
+        {
+            constrained = point;
+            if (!Contains(point)
+                || (hasOpening
+                    && (IsNearOpening(point, radius * 2f)
+                        || IsNearOpening(previous, radius * 2f))))
+            {
+                return false;
+            }
+
+            var nearest = NearestBoundary(point);
+            constrained = nearest.Point - nearest.Normal * radius;
+            return true;
+        }
 
         internal void RefreshBoundaries()
         {
             rootOutline = new Vector2[outline.Length];
+            rootInteriorWalls = new Vector2[interiorWalls.Length][];
             minimum = Vector2.positiveInfinity;
             maximum = Vector2.negativeInfinity;
             for (var i = 0; i < outline.Length; i++)
@@ -89,6 +136,30 @@ internal sealed partial class LiquidSimulation
                     transform.TransformPoint(outline[i]));
                 minimum = Vector2.Min(minimum, rootOutline[i]);
                 maximum = Vector2.Max(maximum, rootOutline[i]);
+            }
+            Area = 0f;
+            for (var i = 0; i < rootOutline.Length; i++)
+            {
+                var next = (i + 1) % rootOutline.Length;
+                Area += rootOutline[i].x * rootOutline[next].y
+                    - rootOutline[next].x * rootOutline[i].y;
+            }
+            Area = Mathf.Abs(Area) * 0.5f;
+            for (var wallIndex = 0; wallIndex < interiorWalls.Length; wallIndex++)
+            {
+                var wall = interiorWalls[wallIndex];
+                if (wall == null || wall.Length < 2)
+                {
+                    rootInteriorWalls[wallIndex] = Array.Empty<Vector2>();
+                    continue;
+                }
+                var points = new Vector2[wall.Length];
+                for (var pointIndex = 0; pointIndex < wall.Length; pointIndex++)
+                {
+                    points[pointIndex] = root.InverseTransformPoint(
+                        transform.TransformPoint(wall[pointIndex]));
+                }
+                rootInteriorWalls[wallIndex] = points;
             }
         }
 
@@ -114,12 +185,34 @@ internal sealed partial class LiquidSimulation
             return inside;
         }
 
-        internal bool TryConstrain(Vector2 point, float radius, out Vector2 constrained)
+        internal bool TryConstrain(
+            Vector2 previous,
+            Vector2 point,
+            float radius,
+            out Vector2 constrained)
         {
             constrained = point;
             if (rootOutline.Length < 3)
             {
                 return false;
+            }
+
+            var wasInside = Contains(previous);
+            var isInside = Contains(point);
+            if (wasInside && !isInside)
+            {
+                if (OpeningFacesDown && IsNearOpening(point, radius * 2f))
+                {
+                    return false;
+                }
+                constrained = previous;
+                return true;
+            }
+            if (!wasInside && isInside && hasOpening
+                && !IsNearOpening(previous, radius * 2f))
+            {
+                constrained = previous;
+                return true;
             }
 
             if (Contains(point))
@@ -133,7 +226,15 @@ internal sealed partial class LiquidSimulation
                 constrained = point + nearest.Normal * (radius - Mathf.Sqrt(nearest.DistanceSquared));
                 return true;
             }
-            if (rootOutline.Length == 4)
+            if (TryConstrainInteriorWall(point, radius, out constrained))
+            {
+                return true;
+            }
+            if (rootOutline.Length == 4
+                && point.x >= minimum.x - radius
+                && point.x <= maximum.x + radius
+                && point.y >= minimum.y - radius
+                && point.y <= maximum.y + radius)
             {
                 var clamped = new Vector2(
                     Mathf.Clamp(point.x, minimum.x + radius, maximum.x - radius),
@@ -144,22 +245,45 @@ internal sealed partial class LiquidSimulation
                     return true;
                 }
             }
-            if (point.y < minimum.y + radius * 2f
-                && point.x >= minimum.x - radius
-                && point.x <= maximum.x + radius)
+            return false;
+        }
+
+        internal bool IsNearOpening(Vector2 point, float margin)
+        {
+            if (!hasOpening)
             {
-                constrained = new Vector2(point.x, minimum.y + radius);
-                return true;
+                return false;
             }
-            if (point.x < minimum.x + radius)
+            var start = rootOutline[0];
+            var end = rootOutline[rootOutline.Length - 1];
+            return PointSegmentDistanceSquared(point, start, end) <= margin * margin;
+        }
+
+        private bool TryConstrainInteriorWall(Vector2 point, float radius, out Vector2 constrained)
+        {
+            constrained = point;
+            var radiusSquared = radius * radius;
+            foreach (var wall in rootInteriorWalls)
             {
-                constrained = new Vector2(minimum.x + radius, point.y);
-                return true;
-            }
-            if (point.x > maximum.x - radius)
-            {
-                constrained = new Vector2(maximum.x - radius, point.y);
-                return true;
+                if (wall == null)
+                {
+                    continue;
+                }
+                for (var i = 0; i + 1 < wall.Length; i++)
+                {
+                    var nearest = ClosestPointOnSegment(point, wall[i], wall[i + 1]);
+                    var difference = point - nearest;
+                    var distanceSquared = difference.sqrMagnitude;
+                    if (distanceSquared >= radiusSquared)
+                    {
+                        continue;
+                    }
+                    var normal = difference.sqrMagnitude > 0.0001f
+                        ? difference.normalized
+                        : Vector2.up;
+                    constrained = nearest + normal * radius;
+                    return true;
+                }
             }
             return false;
         }
@@ -211,16 +335,13 @@ internal sealed partial class LiquidSimulation
         {
             var best = float.PositiveInfinity;
             var bestNormal = Vector2.zero;
-            for (var i = 0; i < rootOutline.Length; i++)
+            var bestPoint = point;
+            var segmentCount = hasOpening ? rootOutline.Length - 1 : rootOutline.Length;
+            for (var i = 0; i < segmentCount; i++)
             {
                 var a = rootOutline[i];
                 var b = rootOutline[(i + 1) % rootOutline.Length];
-                var segment = b - a;
-                var lengthSquared = segment.sqrMagnitude;
-                var t = lengthSquared > 0f
-                    ? Mathf.Clamp01(Vector2.Dot(point - a, segment) / lengthSquared)
-                    : 0f;
-                var closest = a + segment * t;
+                var closest = ClosestPointOnSegment(point, a, b);
                 var distanceSquared = (point - closest).sqrMagnitude;
                 if (distanceSquared >= best)
                 {
@@ -228,6 +349,7 @@ internal sealed partial class LiquidSimulation
                 }
 
                 best = distanceSquared;
+                bestPoint = closest;
                 bestNormal = point - closest;
                 if (bestNormal.sqrMagnitude > 0.0001f)
                 {
@@ -239,7 +361,22 @@ internal sealed partial class LiquidSimulation
                     bestNormal.Normalize();
                 }
             }
-            return new BoundaryDistance(best, bestNormal);
+            return new BoundaryDistance(best, bestNormal, bestPoint);
+        }
+
+        private static Vector2 ClosestPointOnSegment(Vector2 point, Vector2 start, Vector2 end)
+        {
+            var segment = end - start;
+            var lengthSquared = segment.sqrMagnitude;
+            var t = lengthSquared > 0f
+                ? Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared)
+                : 0f;
+            return start + segment * t;
+        }
+
+        private static float PointSegmentDistanceSquared(Vector2 point, Vector2 start, Vector2 end)
+        {
+            return (point - ClosestPointOnSegment(point, start, end)).sqrMagnitude;
         }
 
         private Vector2 minimum;
@@ -248,14 +385,16 @@ internal sealed partial class LiquidSimulation
 
     private readonly struct BoundaryDistance
     {
-        internal BoundaryDistance(float distanceSquared, Vector2 normal)
+        internal BoundaryDistance(float distanceSquared, Vector2 normal, Vector2 point)
         {
             DistanceSquared = distanceSquared;
             Normal = normal;
+            Point = point;
         }
 
         internal float DistanceSquared { get; }
         internal Vector2 Normal { get; }
+        internal Vector2 Point { get; }
     }
 
     private readonly struct Unit
@@ -280,12 +419,14 @@ internal sealed partial class LiquidSimulation
     private readonly List<Drop> drops = new List<Drop>(MaximumDrops);
     private readonly List<Unit> units = new List<Unit>(MaximumDrops);
     private readonly List<int> unitLinks = new List<int>(MaximumDrops);
-    private readonly List<DropComposition> compositions = new List<DropComposition>(MaximumDrops);
+    private readonly float[] containerCapacities;
     private readonly string[] liquidIds;
     private readonly Color[] liquidColors;
     private readonly float[] liquidDensities;
     private readonly int liquidTypeCapacity;
     private readonly int[] initialContainerDropCounts;
+    private readonly int[] containerDropSizes;
+    private readonly float[] containerDropRadiusMultipliers;
     private readonly Vector2 minimumScreen;
     private readonly Vector2 maximumScreen;
 
@@ -296,6 +437,7 @@ internal sealed partial class LiquidSimulation
     private int activeDensitySwapCount;
     private int nextDropId = 1;
     private float dropRadius = DefaultDropRadiusTenths / 10f;
+    private float initialPacking = DefaultPackingTenths / 100f;
     private float simulationTime;
     private float spawnAccumulator;
     private bool simulationFrozen;
@@ -355,6 +497,13 @@ internal sealed partial class LiquidSimulation
         this.headless = headless;
         SetDensitySwapSpeeds(densitySwapMinimumSpeed, densitySwapMaximumSpeed);
         SetMaximumDensitySwapPairsPerStep(maximumDensitySwapPairsPerStep);
+        ValidateDropRadiusMultiplier(firstContainerDropRadiusMultiplier, nameof(firstContainerDropRadiusMultiplier));
+        ValidateDropRadiusMultiplier(secondContainerDropRadiusMultiplier, nameof(secondContainerDropRadiusMultiplier));
+        containerDropRadiusMultipliers = new[]
+        {
+            firstContainerDropRadiusMultiplier,
+            secondContainerDropRadiusMultiplier
+        };
 
         liquidProfiles = new[]
         {
@@ -372,24 +521,27 @@ internal sealed partial class LiquidSimulation
             new ContainerShape(root, firstContainer, firstOutline, firstInteriorWalls),
             new ContainerShape(root, secondContainer, secondOutline, secondInteriorWalls)
         };
+        containerCapacities = new[] { firstCapacity, secondCapacity };
+        containerDropSizes = new[]
+        {
+            GetDropSizeForCapacity(firstCapacity),
+            GetDropSizeForCapacity(secondCapacity)
+        };
         containerPoseChanged = new bool[2];
         initialSimulatedLiquidAmounts = new float[2 * liquidTypeCapacity];
         minimumScreen = root.rect.min;
         maximumScreen = root.rect.max;
 
+        SetInitialPacking(initialPacking);
         SeedContainer(0, firstAmount);
         SeedContainer(1, secondAmount);
+        InitializeInitialAmounts();
         initialContainerDropCounts = new[]
         {
             GetContainerDropCount(0),
             GetContainerDropCount(1)
         };
-        SetInitialPacking(initialPacking);
-    }
-
-    private sealed class DropComposition
-    {
-        internal readonly Dictionary<int, float> Amounts = new Dictionary<int, float>();
+        InitializeDropGraphics();
     }
 
     internal int Count => totalLiquidUnits;
@@ -482,6 +634,32 @@ internal sealed partial class LiquidSimulation
         return 1f;
     }
 
+    private void InitializeInitialAmounts()
+    {
+        Array.Clear(initialSimulatedLiquidAmounts, 0, initialSimulatedLiquidAmounts.Length);
+        for (var container = 0; container < containers.Length; container++)
+        {
+            foreach (var entry in liquidProfiles[container])
+            {
+                var type = FindLiquidType(entry.LiquidId);
+                if (type >= 0)
+                {
+                    initialSimulatedLiquidAmounts[container * liquidTypeCapacity + type] += entry.Amount;
+                }
+            }
+        }
+    }
+
+    private float GetDropLiquidAmount(int index)
+    {
+        var amount = 0f;
+        for (var unit = dropUnitHeads[index]; unit >= 0 && unit < units.Count; unit = unitLinks[unit])
+        {
+            amount += units[unit].Amount;
+        }
+        return amount > 0f ? amount : dropVolumes[index];
+    }
+
     private void SeedContainer(int containerIndex, float amount)
     {
         if (amount <= 0f)
@@ -494,24 +672,66 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        var dropSize = roundedAmount <= 10
-            ? 1
-            : roundedAmount <= 40
-                ? roundedAmount
-                : Mathf.Clamp(Mathf.FloorToInt(roundedAmount / MillilitersPerDropTier) + 1, 1, 40);
-        var dropCount = Mathf.CeilToInt((float)roundedAmount / dropSize);
-        dropCount = Mathf.Min(dropCount, MaximumDrops - count);
-
-        for (var i = 0; i < dropCount; i++)
+        var targetVolume = containerDropSizes[containerIndex];
+        var profile = liquidProfiles[containerIndex];
+        var seedTypes = new List<int>(roundedAmount);
+        foreach (var entry in profile)
         {
-            var remaining = Mathf.Clamp(roundedAmount - i * dropSize, 0, dropSize);
-            if (remaining <= 0)
+            var type = FindLiquidType(entry.LiquidId);
+            var typeAmount = Mathf.Clamp(
+                Mathf.RoundToInt(entry.Amount),
+                0,
+                roundedAmount - seedTypes.Count);
+            for (var unit = 0; unit < typeAmount; unit++)
             {
-                break;
+                seedTypes.Add(type);
             }
-            var composition = liquidProfiles[containerIndex];
-            var typeIndex = FindSeedType(containerIndex, composition);
-            AddDrop(containerIndex, remaining, typeIndex, i, dropCount);
+        }
+
+        while (seedTypes.Count < roundedAmount)
+        {
+            seedTypes.Add(-1);
+        }
+
+        var radius = dropRadius * Mathf.Sqrt(targetVolume)
+            * containerDropRadiusMultipliers[containerIndex];
+        var positions = new List<Vector2>();
+        var bounds = containers[containerIndex];
+        var spacing = radius * initialPacking;
+        var rowSpacing = spacing * 0.8660254f;
+        var row = 0;
+        for (var y = bounds.Minimum.y + radius;
+            y <= bounds.Maximum.y - radius && positions.Count < MaximumDrops;
+            y += rowSpacing, row++)
+        {
+            var xOffset = (row & 1) == 0 ? 0f : spacing * 0.5f;
+            for (var x = bounds.Minimum.x + radius + xOffset;
+                x <= bounds.Maximum.x - radius && positions.Count < MaximumDrops;
+                x += spacing)
+            {
+                var candidate = new Vector2(x, y);
+                if (bounds.IsSafeInterior(candidate, radius))
+                {
+                    positions.Add(candidate);
+                }
+            }
+        }
+
+        var consumed = 0;
+        var dropIndex = 0;
+        while (consumed < roundedAmount && count < MaximumDrops)
+        {
+            var volume = Mathf.Min(targetVolume, roundedAmount - consumed);
+            var particleRadius = dropRadius * Mathf.Sqrt(volume)
+                * containerDropRadiusMultipliers[containerIndex];
+            var position = dropIndex < positions.Count
+                ? positions[dropIndex]
+                : bounds.FindInteriorPosition(
+                    root.InverseTransformPoint(bounds.Transform.TransformPoint(Vector2.zero)),
+                    particleRadius);
+            AddDrop(containerIndex, volume, position, seedTypes, consumed);
+            consumed += volume;
+            dropIndex++;
         }
     }
 
@@ -532,19 +752,19 @@ internal sealed partial class LiquidSimulation
         return -1;
     }
 
-    private void AddDrop(int containerIndex, int volume, int typeIndex, int index, int dropCount)
+    private void AddDrop(
+        int containerIndex,
+        int volume,
+        Vector2 position,
+        IList<int> seedTypes,
+        int firstUnit)
     {
         if (volume <= 0 || count >= MaximumDrops)
         {
             return;
         }
 
-        var desiredPosition = root.InverseTransformPoint(
-            containers[containerIndex].Transform.TransformPoint(Vector2.zero));
-        var position = containers[containerIndex].FindInteriorPosition(
-            desiredPosition,
-            dropRadius);
-        position.y -= (index % 20) * dropRadius * 1.8f;
+        var typeIndex = firstUnit < seedTypes.Count ? seedTypes[firstUnit] : -1;
 
         var drop = new Drop
         {
@@ -563,7 +783,10 @@ internal sealed partial class LiquidSimulation
         for (var unitIndex = 0; unitIndex < volume; unitIndex++)
         {
             var unit = units.Count;
-            units.Add(typeIndex >= 0 ? new Unit(typeIndex, 1f) : new Unit(-1, 0f));
+            var seedType = firstUnit + unitIndex < seedTypes.Count
+                ? seedTypes[firstUnit + unitIndex]
+                : -1;
+            units.Add(seedType >= 0 ? new Unit(seedType, 1f) : new Unit(-1, 0f));
             unitLinks.Add(-1);
             unitNext[unit] = -1;
             if (head < 0)
@@ -592,11 +815,28 @@ internal sealed partial class LiquidSimulation
         dropColors[arrayIndex] = drop.Color;
         dropUnitHeads[arrayIndex] = head;
         dropUnitTails[arrayIndex] = tail;
-        for (var unit = head; unit >= 0; unit = unitLinks[unit])
-        {
-            unitComponentHeads[arrayIndex] = unit;
-        }
         SetArrayComposition(arrayIndex);
+        graphicsDirty = true;
+    }
+
+    private static void ValidateDropRadiusMultiplier(float multiplier, string parameterName)
+    {
+        if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(parameterName);
+        }
+    }
+
+    private static int GetDropSizeForCapacity(float capacity)
+    {
+        if (float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(capacity));
+        }
+        return Mathf.Clamp(
+            Mathf.FloorToInt(capacity / MillilitersPerDropTier) + 1,
+            1,
+            40);
     }
 
     private void SetArrayComposition(int index)
@@ -702,13 +942,13 @@ internal sealed partial class LiquidSimulation
         graphicsDirty = true;
     }
 
-    internal void SetInitialPacking(float packing) { }
-
-    internal void SetDropCollisionPasses(int passes) { }
-
-    internal void SetCollisionCorrectionPercent(int percent) { }
-
-    internal void SetVelocityContactMarginTenths(int tenths) { }
+    internal void SetInitialPacking(float packing)
+    {
+        initialPacking = Mathf.Clamp(
+            packing,
+            MinimumPackingTenths / 100f,
+            MaximumPackingTenths / 100f);
+    }
 
     internal void ConfigureForMinigame(bool frozen)
     {
@@ -915,6 +1155,7 @@ internal sealed partial class LiquidSimulation
                 }
             }
             containers[containerIndex].RefreshBoundaries();
+            ConstrainDropsToContainers();
             containerPoseChanged[containerIndex] = true;
             graphicsDirty = true;
             return;
@@ -937,6 +1178,9 @@ internal sealed partial class LiquidSimulation
             }
             var owner = (byte)(containerIndex + 1);
             var influence = new Vector2(Mathf.Clamp01(movementInfluence.x), Mathf.Clamp01(movementInfluence.y));
+            var angleDelta = (currentAngle - previousAngle) * Mathf.Deg2Rad;
+            var cosine = Mathf.Cos(angleDelta);
+            var sine = Mathf.Sin(angleDelta);
             for (var i = 0; i < count; i++)
             {
                 if (containerAssignments[i] != owner)
@@ -944,13 +1188,16 @@ internal sealed partial class LiquidSimulation
                     continue;
                 }
                 var offset = positions[i] - previousPosition;
-                var target = currentPosition + offset;
+                var target = currentPosition + new Vector2(
+                    offset.x * cosine - offset.y * sine,
+                    offset.x * sine + offset.y * cosine);
                 var applied = Vector2.Scale(target - positions[i], influence);
                 positions[i] += applied;
                 previousPositions[i] += applied;
                 velocities[i] = Vector2.zero;
             }
             containers[containerIndex].RefreshBoundaries();
+            ConstrainDropsToContainers();
             containerPoseChanged[containerIndex] = true;
             graphicsDirty = true;
             return;
@@ -969,15 +1216,10 @@ internal sealed partial class LiquidSimulation
             spawnAccumulator += deltaTime * 1000f;
             var spawnCount = Mathf.Min(Mathf.FloorToInt(spawnAccumulator), MaximumDrops - count);
             spawnAccumulator -= spawnCount;
+            var spawnTypes = new[] { FindSeedType(1, liquidProfiles[1]) };
             for (var i = 0; i < spawnCount; i++)
             {
-                AddDrop(1, 1, FindSeedType(1, liquidProfiles[1]), i, spawnCount);
-                if (drops.Count > 0)
-                {
-                    var drop = count - 1;
-                    positions[drop] = spawnPosition;
-                    previousPositions[drop] = spawnPosition;
-                }
+                AddDrop(1, 1, spawnPosition, spawnTypes, 0);
             }
         }
         else
@@ -991,10 +1233,17 @@ internal sealed partial class LiquidSimulation
             simulationTime -= FixedStep;
             Step(FixedStep);
         }
+        if (graphicsDirty)
+        {
+            RefreshDropGraphics();
+            graphicsDirty = false;
+        }
     }
 
     private void Step(float deltaTime)
     {
+        highSpeedCollisionIndex = (highSpeedCollisionIndex + 1) % highSpeedCollisionCounts.Length;
+        highSpeedCollisionCounts[highSpeedCollisionIndex] = 0;
         var removed = false;
         for (var i = 0; i < count; i++)
         {
@@ -1002,14 +1251,25 @@ internal sealed partial class LiquidSimulation
             velocities[i] += Vector2.down * 420f * deltaTime;
             positions[i] += velocities[i] * deltaTime;
 
-            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            var owner = containerAssignments[i];
+            if (owner > 0 && owner <= containers.Length)
             {
-                var container = containers[containerIndex];
+                var container = containers[owner - 1];
                 Vector2 constrained;
-                if (container.TryConstrain(positions[i], dropRadius, out constrained))
+                if (container.TryConstrain(
+                        previousPositions[i],
+                        positions[i],
+                        GetDropRadius(i),
+                        out constrained))
                 {
+                    var correction = constrained - positions[i];
                     positions[i] = constrained;
-                    velocities[i] = Vector2.zero;
+                    var correctionNormal = correction.normalized;
+                    var inwardSpeed = Vector2.Dot(velocities[i], correctionNormal);
+                    if (inwardSpeed < 0f)
+                    {
+                        velocities[i] -= correctionNormal * inwardSpeed;
+                    }
                 }
             }
 
@@ -1026,96 +1286,236 @@ internal sealed partial class LiquidSimulation
         }
 
         ResolveDropCollisions();
+        ConstrainDropsToContainers();
         ResolveDensitySwaps();
         RebuildDiagnosticArrays();
+        graphicsDirty = true;
         if (removed)
         {
             graphicsDirty = true;
         }
     }
 
+    private void ConstrainDropsToContainers()
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var owner = containerAssignments[i];
+            if (owner > 0 && owner <= containers.Length)
+            {
+                var container = containers[owner - 1];
+                if (container.TryConstrain(
+                        previousPositions[i],
+                        positions[i],
+                        GetDropRadius(i),
+                        out var constrained))
+                {
+                    ConstrainDrop(i, constrained);
+                }
+
+                var otherContainerIndex = 1 - (owner - 1);
+                if (IsSmallerContainer(otherContainerIndex, owner - 1)
+                    && !IsNestedOpeningSubmerged(otherContainerIndex, owner - 1)
+                    && containers[otherContainerIndex].TryConstrainOutside(
+                        previousPositions[i],
+                        positions[i],
+                        GetDropRadius(i),
+                        out constrained))
+                {
+                    ConstrainDrop(i, constrained);
+                }
+            }
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            UpdateDropOwner(i);
+        }
+    }
+
+    private void ConstrainDrop(int index, Vector2 constrained)
+    {
+        var correction = constrained - positions[index];
+        positions[index] = constrained;
+        var correctionNormal = correction.normalized;
+        var velocity = velocities[index];
+        var inwardSpeed = Vector2.Dot(velocity, correctionNormal);
+        if (inwardSpeed < 0f)
+        {
+            velocity -= correctionNormal * inwardSpeed;
+        }
+        var normalSpeed = Vector2.Dot(velocity, correctionNormal);
+        var normalVelocity = correctionNormal * normalSpeed;
+        velocities[index] = normalVelocity
+            + (velocity - normalVelocity) * ContainerSurfaceTangentialRetention;
+    }
+
+    private bool IsNestedOpeningSubmerged(int destinationIndex, int sourceIndex)
+    {
+        var source = containers[sourceIndex];
+        var destination = containers[destinationIndex];
+        var opening = destination.OpeningCenter;
+        return source.HasOpening
+            && destination.HasOpening
+            && source.Contains(opening);
+    }
+
+    private bool IsSmallerContainer(int firstIndex, int secondIndex)
+    {
+        return containerCapacities[firstIndex] < containerCapacities[secondIndex]
+            && containers[firstIndex].Area < containers[secondIndex].Area;
+    }
+
+    private void UpdateDropOwner(int index)
+    {
+        var oldOwner = containerAssignments[index];
+        var inFirst = containers[0].Contains(positions[index]);
+        var inSecond = containers[1].Contains(positions[index]);
+        var newOwner = oldOwner;
+
+        if (inFirst && inSecond)
+        {
+            if (oldOwner == 1
+                && IsSmallerContainer(1, 0)
+                && IsNestedOpeningSubmerged(1, 0))
+            {
+                newOwner = 2;
+            }
+            else if (oldOwner == 2
+                && IsSmallerContainer(0, 1)
+                && IsNestedOpeningSubmerged(0, 1))
+            {
+                newOwner = 1;
+            }
+            else if (oldOwner == 0)
+            {
+                newOwner = IsSmallerContainer(0, 1) ? (byte)1 : (byte)2;
+            }
+        }
+        else if (oldOwner == 1 && inSecond)
+        {
+            newOwner = 2;
+        }
+        else if (oldOwner == 2 && inFirst)
+        {
+            newOwner = 1;
+        }
+        else if (oldOwner == 1
+            && containers[0].OpeningFacesDown
+            && (containers[0].IsNearOpening(previousPositions[index], GetDropRadius(index) * 2f)
+                || containers[0].IsNearOpening(positions[index], GetDropRadius(index) * 2f)))
+        {
+            newOwner = 0;
+        }
+        else if (oldOwner == 2
+            && containers[1].OpeningFacesDown
+            && (containers[1].IsNearOpening(previousPositions[index], GetDropRadius(index) * 2f)
+                || containers[1].IsNearOpening(positions[index], GetDropRadius(index) * 2f)))
+        {
+            newOwner = 0;
+        }
+        else if (oldOwner == 0)
+        {
+            if (inFirst)
+            {
+                newOwner = 1;
+            }
+            else if (inSecond)
+            {
+                newOwner = 2;
+            }
+        }
+
+        if (newOwner == oldOwner)
+        {
+            return;
+        }
+
+        containerAssignments[index] = newOwner;
+        drops[index].Owner = newOwner;
+        if (newOwner > 0)
+        {
+            containerInflowTotals[newOwner - 1] += GetDropLiquidAmount(index);
+        }
+    }
+
+    private float GetDropRadius(int index)
+    {
+        var assignment = containerAssignments[index];
+        var multiplier = assignment > 0 && assignment <= containerDropRadiusMultipliers.Length
+            ? containerDropRadiusMultipliers[assignment - 1]
+            : 1f;
+        return dropRadius * Mathf.Sqrt(Mathf.Max(1, dropVolumes[index])) * multiplier;
+    }
+
     private void ResolveDropCollisions()
     {
-        var minimumDistance = dropRadius * 2f;
-        var minimumDistanceSquared = minimumDistance * minimumDistance;
         for (var i = 0; i < count; i++)
         {
             for (var j = i + 1; j < count; j++)
             {
-                var delta = positions[j] - positions[i];
-                var distanceSquared = delta.sqrMagnitude;
-                var relative = velocities[j] - velocities[i];
-                if (containerAssignments[i] == containerAssignments[j]
-                    && relative.sqrMagnitude >= highSpeedCollisionSpeedThresholdSquared)
-                {
-                    highSpeedCollisionCounts[highSpeedCollisionIndex]++;
-                    velocities[i] = Vector2.zero;
-                    velocities[j] = Vector2.zero;
-                    if (HighSpeedDropCollisionDetected != null)
-                    {
-                        HighSpeedDropCollisionDetected(Mathf.Sqrt(relative.sqrMagnitude));
-                    }
-                }
-                if (distanceSquared >= minimumDistanceSquared)
-                {
-                    var segmentDistance = PointSegmentDistanceSquared(
-                        positions[j],
-                        previousPositions[i],
-                        positions[i]);
-                    if (segmentDistance <= minimumDistanceSquared * 4f
-                        && relative.sqrMagnitude >= highSpeedCollisionSpeedThresholdSquared)
-                    {
-                        highSpeedCollisionCounts[highSpeedCollisionIndex]++;
-                            positions[i] = previousPositions[i];
-                            velocities[i] = Vector2.zero;
-                        if (HighSpeedDropCollisionDetected != null)
-                        {
-                            HighSpeedDropCollisionDetected(Mathf.Sqrt(relative.sqrMagnitude));
-                        }
-                    }
-
-                }
-                if (distanceSquared <= 0f || distanceSquared >= minimumDistanceSquared)
+                var minimumDistance = GetDropRadius(i) + GetDropRadius(j);
+                var minimumDistanceSquared = minimumDistance * minimumDistance;
+                var relativeStart = previousPositions[j] - previousPositions[i];
+                var relativeEnd = positions[j] - positions[i];
+                var relativeTravel = relativeEnd - relativeStart;
+                var travelSquared = relativeTravel.sqrMagnitude;
+                var impactTime = travelSquared > 0f
+                    ? Mathf.Clamp01(-Vector2.Dot(relativeStart, relativeTravel) / travelSquared)
+                    : 1f;
+                var closestRelativePosition = relativeStart + relativeTravel * impactTime;
+                if (closestRelativePosition.sqrMagnitude > minimumDistanceSquared)
                 {
                     continue;
                 }
-                var distance = Mathf.Sqrt(distanceSquared);
-                var normal = delta / distance;
-                var correction = (minimumDistance - distance) * 0.5f;
-                positions[i] -= normal * correction;
-                positions[j] += normal * correction;
-                var impulse = Vector2.Dot(relative, normal);
-                if (impulse < 0f)
-                {
-                    velocities[i] -= normal * impulse * 0.5f;
-                    velocities[j] += normal * impulse * 0.5f;
-                }
+
+                var relative = velocities[j] - velocities[i];
+                var normal = closestRelativePosition.sqrMagnitude > 0.0001f
+                    ? closestRelativePosition.normalized
+                    : (relative.sqrMagnitude > 0.0001f ? -relative.normalized : Vector2.right);
+
                 if (relative.sqrMagnitude >= highSpeedCollisionSpeedThresholdSquared)
                 {
                     highSpeedCollisionCounts[highSpeedCollisionIndex]++;
                     if (HighSpeedDropCollisionDetected != null)
                     {
-                        HighSpeedDropCollisionDetected(Mathf.Sqrt(relative.sqrMagnitude));
+                        HighSpeedDropCollisionDetected(
+                            Mathf.Min(Mathf.Sqrt(relative.sqrMagnitude), MaximumReportedCollisionSpeed));
                     }
                 }
+
+                var endDistanceSquared = relativeEnd.sqrMagnitude;
+                if (endDistanceSquared < minimumDistanceSquared)
+                {
+                    var endNormal = endDistanceSquared > 0.0001f
+                        ? relativeEnd.normalized
+                        : normal;
+                    var overlap = minimumDistance - Mathf.Sqrt(endDistanceSquared);
+                    positions[i] -= endNormal * (overlap * 0.5f);
+                    positions[j] += endNormal * (overlap * 0.5f);
+                }
+                else if (impactTime < 1f)
+                {
+                    positions[i] = Vector2.Lerp(previousPositions[i], positions[i], impactTime);
+                    positions[j] = Vector2.Lerp(previousPositions[j], positions[j], impactTime);
+                    positions[i] -= normal * (minimumDistance * 0.5f);
+                    positions[j] += normal * (minimumDistance * 0.5f);
+                }
+
+                var normalSpeed = Vector2.Dot(relative, normal);
+                if (normalSpeed < 0f)
+                {
+                    velocities[i] -= normal * Vector2.Dot(velocities[i], normal);
+                    velocities[j] -= normal * Vector2.Dot(velocities[j], normal);
+                }
+
+                var tangentialVelocity = relative - normal * normalSpeed;
+                var tangentialChange = tangentialVelocity
+                    * ((1f - DropCollisionTangentialRetention) * 0.5f);
+                velocities[i] += tangentialChange;
+                velocities[j] -= tangentialChange;
             }
         }
-    }
-
-    private static float PointSegmentDistanceSquared(
-        Vector2 point,
-        Vector2 segmentStart,
-        Vector2 segmentEnd)
-    {
-        var segment = segmentEnd - segmentStart;
-        var lengthSquared = segment.sqrMagnitude;
-        if (lengthSquared <= 0f)
-        {
-            return (point - segmentStart).sqrMagnitude;
-        }
-        var t = Mathf.Clamp01(Vector2.Dot(point - segmentStart, segment) / lengthSquared);
-        var closest = segmentStart + segment * t;
-        return (point - closest).sqrMagnitude;
     }
 
     private void ResolveDensitySwaps()
@@ -1162,7 +1562,9 @@ internal sealed partial class LiquidSimulation
                 }
                 if (DensitySwapStarted != null)
                 {
-                    DensitySwapStarted(dropIds[i], dropIds[j], densitySwapMinimumSpeed);
+                    var effectiveSpeed = densitySwapMaximumSpeed
+                        * GetDropRadius(i) / (DefaultDropRadiusTenths / 10f);
+                    DensitySwapStarted(dropIds[i], dropIds[j], effectiveSpeed);
                 }
                 swaps++;
             }
