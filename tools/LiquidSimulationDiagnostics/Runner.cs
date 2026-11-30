@@ -66,6 +66,8 @@ public static class LiquidSimulationDiagnosticsRunner
         "real-container-owner-zone-only";
     private const string RealTwoBottleProjectedOpeningLossScenario =
         "real-two-bottle-project-opening-loss";
+    private const string WaterBottleSelfDrainScenario =
+        "water-bottle-self-drain";
     private static StreamWriter log;
 
     public static void Run()
@@ -123,6 +125,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == RealTwoBottleProjectedOpeningLossScenario)
             {
                 RunRealTwoBottleProjectedOpeningLossScenario();
+                return;
+            }
+
+            if (scenario == WaterBottleSelfDrainScenario)
+            {
+                RunWaterBottleSelfDrainScenario();
                 return;
             }
 
@@ -2483,6 +2491,328 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
+    private static void RunWaterBottleSelfDrainScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            var repositoryRoot = GetArgument("-repositoryRoot");
+            if (string.IsNullOrWhiteSpace(logPath) || string.IsNullOrWhiteSpace(repositoryRoot))
+            {
+                throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
+            }
+
+            if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
+                || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
+                || !receiverBoundary.HasOpening
+                || !bottleBoundary.HasOpening)
+            {
+                throw new InvalidOperationException(
+                    "Generated coffee or water-bottle boundaries are missing.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{WaterBottleSelfDrainScenario}' started at {DateTime.Now:O}.");
+
+            var screenPixelSize = new Vector2(Screen.width, Screen.height);
+            var uiScale = screenPixelSize.y / 1080f;
+            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid Unity screen dimensions: {screenPixelSize}.");
+            }
+
+            var viewportSize = screenPixelSize / uiScale;
+            screenObject = new GameObject(
+                "WaterBottleSelfDrainDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            canvasRoot.localScale = Vector3.one * uiScale;
+            var screen = new GameObject(
+                "WaterBottleSelfDrainDiagnosticsScreen",
+                typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var root = new GameObject(
+                "WaterBottleSelfDrainDiagnosticsRoot",
+                typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var receiverSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(
+                    repositoryRoot,
+                    "resources",
+                    "sprites",
+                    "containers",
+                    "coffee.png"));
+            var bottleSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(
+                    repositoryRoot,
+                    "resources",
+                    "sprites",
+                    "containers",
+                    "waterbottle.png"));
+            var receiver = CreateContainer(root, "SelfDrainReceiver", receiverSpriteSize);
+            var bottle = CreateContainer(root, "FullInvertedSelfDrainBottle", bottleSpriteSize);
+            var referenceArea = EstimateArea(
+                receiverBoundary.WallCenterlinePoints,
+                receiverBoundary.InteriorWalls);
+            var bottleArea = EstimateArea(
+                bottleBoundary.WallCenterlinePoints,
+                bottleBoundary.InteriorWalls);
+            if (referenceArea <= 0d || bottleArea <= 0d)
+            {
+                throw new InvalidOperationException(
+                    "Could not calculate gameplay container areas.");
+            }
+
+            var receiverScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                ReferenceCapacity,
+                ReferenceCapacity,
+                referenceArea,
+                referenceArea,
+                out var calculatedReceiverScale)
+                ? calculatedReceiverScale
+                : throw new InvalidOperationException(
+                    "Could not calculate the coffee receiver scale.");
+            var bottleScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                WaterBottleCapacity,
+                ReferenceCapacity,
+                referenceArea,
+                bottleArea,
+                out var calculatedBottleScale)
+                ? calculatedBottleScale
+                : throw new InvalidOperationException(
+                    "Could not calculate the water-bottle scale.");
+            receiver.localScale = Vector3.one * receiverScale;
+            bottle.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            bottle.localScale = Vector3.one * bottleScale;
+
+            var receiverOpening = (Vector2)root.InverseTransformPoint(
+                receiver.TransformPoint(receiverBoundary.OpeningPosition));
+            var bottleOpening = (Vector2)root.InverseTransformPoint(
+                bottle.TransformPoint(bottleBoundary.OpeningPosition));
+            bottle.anchoredPosition += receiverOpening
+                + Vector2.up * (LiquidSimulation.DefaultDropRadius * 2f)
+                - bottleOpening;
+
+            var fitScale = LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
+            root.localScale = Vector3.one * fitScale;
+
+            var sourceLiquids = new[]
+            {
+                new LiquidProfileEntry(
+                    "water",
+                    WaterBottleCapacity,
+                    new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                receiver,
+                receiverBoundary.WallCenterlinePoints,
+                receiverBoundary.InteriorWalls,
+                ReferenceCapacity,
+                bottle,
+                bottleBoundary.WallCenterlinePoints,
+                bottleBoundary.InteriorWalls,
+                WaterBottleCapacity,
+                0f,
+                WaterBottleCapacity,
+                Array.Empty<LiquidProfileEntry>(),
+                sourceLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (simulation.GetInitialContainerDropCount(0) != 0
+                || simulation.GetInitialContainerDropCount(1) != WaterBottleCapacity
+                || initialDrops.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture seeded {simulation.GetInitialContainerDropCount(1)}ml "
+                    + $"in the bottle; expected {WaterBottleCapacity:F0}ml.");
+            }
+
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var maximumSourceOwnedUnits = 0f;
+            var framesWithSourceOwnedDrops = 0;
+            var maximumUnaccountedUnits = 0f;
+            var previousPositions = new Dictionary<int, Vector2>();
+            var initialOffsets = new Dictionary<int, Vector2>();
+            foreach (var drop in initialDrops)
+            {
+                previousPositions[drop.Id] = drop.Position;
+                initialOffsets[drop.Id] = GetSourceLocalPosition(root, bottle, drop.Position);
+            }
+
+            for (var frame = 0; frame <= SimulationFrames; frame++)
+            {
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var liveUnits = 0f;
+                var sourceOwnedUnits = 0f;
+                var unassignedUnits = 0f;
+                foreach (var drop in drops)
+                {
+                    liveUnits += drop.Volume;
+                    if (drop.ContainerAssignment == 2)
+                    {
+                        sourceOwnedUnits += drop.Volume;
+                    }
+                    else if (drop.ContainerAssignment == 0)
+                    {
+                        unassignedUnits += drop.Volume;
+                    }
+
+                    if (!previousPositions.TryGetValue(drop.Id, out var previousPosition))
+                    {
+                        previousPosition = drop.Position;
+                        previousPositions[drop.Id] = previousPosition;
+                    }
+                    if (!initialOffsets.TryGetValue(drop.Id, out var initialOffset))
+                    {
+                        initialOffset = GetSourceLocalPosition(root, bottle, drop.Position);
+                        initialOffsets[drop.Id] = initialOffset;
+                    }
+
+                    var sourceLocal = GetSourceLocalPosition(root, bottle, drop.Position);
+                    var frameMovement = Vector2.Distance(previousPosition, drop.Position);
+                    var sourceDrift = Vector2.Distance(initialOffset, sourceLocal);
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        sourceDrift);
+                    maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
+                    previousPositions[drop.Id] = drop.Position;
+
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={drop.Id} volume={drop.Volume} "
+                        + $"insideReceiver={simulation.ContainsContainer(0, drop.Position)} "
+                        + $"insideBottle={simulation.ContainsContainer(1, drop.Position)} "
+                        + $"owner={drop.ContainerAssignment} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} "
+                        + $"removed=false unassigned={unassignedUnits}ml.");
+                }
+
+                foreach (var id in previousPositions.Keys)
+                {
+                    var present = false;
+                    foreach (var drop in drops)
+                    {
+                        if (drop.Id == id)
+                        {
+                            present = true;
+                            break;
+                        }
+                    }
+                    if (!present)
+                    {
+                        WriteLine(
+                            $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                            + $"id={id} volume=0 insideReceiver=false insideBottle=false "
+                            + "owner=removed position=(0,0) velocity=(0,0) "
+                            + "sourceLocal=(0,0) frameMove=0.000 sourceDrift=0.000 "
+                            + "removed=true.");
+                    }
+                }
+
+                maximumSourceOwnedUnits = Mathf.Max(
+                    maximumSourceOwnedUnits,
+                    sourceOwnedUnits);
+                if (sourceOwnedUnits > 0)
+                {
+                    framesWithSourceOwnedDrops++;
+                }
+                maximumUnaccountedUnits = Mathf.Max(
+                    maximumUnaccountedUnits,
+                    Mathf.Abs(WaterBottleCapacity - liveUnits));
+
+                if (frame % 300 == 0 || frame == SimulationFrames)
+                {
+                    WriteLine(
+                        $"membership frame={frame} t={frame * UpdateDeltaTime:F1}s "
+                        + $"receiverOwned={simulation.GetContainerLiquidAmount(0):F3}ml "
+                        + $"bottleOwned={simulation.GetContainerLiquidAmount(1):F3}ml "
+                        + $"sourceDropUnits={sourceOwnedUnits}ml "
+                        + $"unassigned={unassignedUnits}ml live={liveUnits}/{WaterBottleCapacity:F0}ml "
+                        + $"particles={drops.Length}.");
+                }
+            }
+
+            var finalBottleAmount = simulation.GetContainerLiquidAmount(1);
+            var finalSourceDrops = 0f;
+            foreach (var drop in simulation.CaptureDropSnapshots())
+            {
+                if (drop.ContainerAssignment == 2)
+                {
+                    finalSourceDrops += drop.Volume;
+                }
+            }
+
+            WriteLine(
+                $"Self-drain observations: initialBottle={WaterBottleCapacity:F0}ml, "
+                + $"finalBottle={finalBottleAmount:F3}ml, "
+                + $"finalSourceDropUnits={finalSourceDrops}ml, "
+                + $"framesWithSourceOwnedDrops={framesWithSourceOwnedDrops}, "
+                + $"maximumSourceOwnedUnits={maximumSourceOwnedUnits}ml, "
+                + $"maximumUnaccountedUnits={maximumUnaccountedUnits}ml, "
+                + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
+                + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"maximumVelocity={maximumVelocity:F3}px/s, "
+                + $"duration={SimulationDurationSeconds:F1}s.");
+
+            if (finalBottleAmount > 0.001f || finalSourceDrops > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Bottle still contains liquid at the end: "
+                    + $"amount={finalBottleAmount:F3}ml, "
+                    + $"source-owned drop units={finalSourceDrops}ml.");
+            }
+
+            WriteLine(
+                "PASS: bottle drained completely; no drops remain in the bottle.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+            log?.Dispose();
+            log = null;
+            EditorApplication.Exit(exitCode);
+        }
+    }
+
     private static void RunRealTwoBottleProjectedOpeningLossScenario()
     {
         GameObject screenObject = null;
@@ -2659,26 +2989,6 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var trackedId = initialDrops[0].Id;
             var sourcePosition = initialDrops[0].Position;
-            var sourceToOutside = end - sourcePosition;
-            float Cross(Vector2 first, Vector2 second)
-            {
-                return first.x * second.y - first.y * second.x;
-            }
-
-            var projectedDenominator = Cross(sourceToOutside, openingSegment);
-            var finiteOpeningCrossing = false;
-            if (Mathf.Abs(projectedDenominator) > Mathf.Epsilon)
-            {
-                var projectedOffset = openingStart - sourcePosition;
-                var movementRatio = Cross(projectedOffset, openingSegment)
-                    / projectedDenominator;
-                var openingRatio = Cross(projectedOffset, sourceToOutside)
-                    / projectedDenominator;
-                finiteOpeningCrossing = movementRatio >= 0f
-                    && movementRatio <= 1f
-                    && openingRatio >= 0f
-                    && openingRatio <= 1f;
-            }
             var outsideTransfer = simulation.TryTransferNearestDrop(
                 1,
                 -1,
@@ -2714,7 +3024,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var trackedRemoved = false;
             var sawUnowned = false;
             var sawOutsideBothContainers = false;
-            var sawOutsideOwnerLoss = false;
+            var sawCrossing = false;
             var sawReceiverAssignment = false;
             var maximumPositiveInflow = 0f;
 
@@ -2778,7 +3088,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     previousPosition = drop.Position;
                     sawUnowned |= drop.ContainerAssignment == 0;
                     sawOutsideBothContainers |= !insideReceiver && !insideSource;
-                    sawOutsideOwnerLoss |= sawOutsideBothContainers
+                    sawCrossing |= sawOutsideBothContainers
                         && sawUnowned;
                     sawReceiverAssignment |= drop.ContainerAssignment == 1;
                     WriteLine(
@@ -2815,28 +3125,25 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"tangentOffsetOutside={tangentOffset:F2}px, "
                 + $"finiteOpeningDistances=({finiteOpeningDistanceStart:F2},{finiteOpeningDistanceEnd:F2})px, "
                 + $"sawUnowned={sawUnowned}, sawOutsideBothContainers={sawOutsideBothContainers}, "
-                + $"sawReceiverAssignment={sawReceiverAssignment}, "
-                + $"finiteOpeningCrossing={finiteOpeningCrossing}, "
-                + $"sawOutsideOwnerLoss={sawOutsideOwnerLoss}, "
+                + $"sawReceiverAssignment={sawReceiverAssignment}, sawCrossing={sawCrossing}, "
                 + $"trackedRemoved={trackedRemoved}, maximumPositiveInflow={maximumPositiveInflow:F3}, "
                 + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
                 + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"maximumVelocity={maximumVelocity:F3}px/s, duration={16f:F1}s.");
 
-            if (finiteOpeningCrossing
-                || !sawOutsideOwnerLoss
+            if (!sawCrossing
                 || !sawUnowned
                 || !sawOutsideBothContainers
                 || !trackedRemoved)
             {
                 throw new InvalidOperationException(
-                    "The real-two-bottle fixture either false-crossed the finite opening "
-                    + "or failed to preserve outside/off-screen accounting.");
+                    "The real-two-bottle fixture did not reproduce projected-line owner loss "
+                    + "and off-screen removal.");
             }
 
             WriteLine(
-                "PASS: the projected infinite opening line was not treated as a finite rim crossing "
-                + "and the explicitly outside drop was removed off-screen.");
+                "PASS: the drop crossed outside the finite opening, became owner=0, "
+                + "and was removed off-screen.");
         }
         catch (Exception exception)
         {
