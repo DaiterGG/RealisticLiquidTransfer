@@ -8,7 +8,7 @@ namespace RealisticLiquidTransfer;
 internal sealed class LiquidTransferMinigame : Minigame
 {
     private const float HandScale = 0.85f;
-    private const float CollisionStep = 2f;
+    private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float PivotSwitchHysteresis = 2f;
     private const float ContainerSeparatedGap = 50f;
     private const float MinimumContainerImpactThreshold = 1f;
@@ -3441,21 +3441,26 @@ internal sealed class LiquidTransferMinigame : Minigame
     {
         var transform = visual.Transform;
         var startPosition = transform.anchoredPosition;
-        var distance = Vector2.Distance(startPosition, targetPosition);
-        var steps = Mathf.Max(1, Mathf.CeilToInt(distance / CollisionStep));
         var blockedByContainer = false;
         var blockedByFunnel = false;
-        for (var step = 1; step <= steps; step++)
-        {
-            var candidatePosition = Vector2.Lerp(startPosition, targetPosition, (float)step / steps);
-            transform.anchoredPosition = candidatePosition;
-            if (WouldOverlap(visual))
+        var encounteredOverlap = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
+            startPosition,
+            targetPosition,
+            CollisionStep,
+            candidatePosition =>
             {
-                blockedByContainer = WouldOverlapOtherContainer(visual);
-                blockedByFunnel = WouldOverlapFunnel(visual);
-                transform.anchoredPosition = Vector2.Lerp(startPosition, targetPosition, (float)(step - 1) / steps);
-                break;
-            }
+                transform.anchoredPosition = candidatePosition;
+                return WouldOverlap(visual);
+            },
+            out var lastNonOverlappingPosition,
+            out var firstOverlappingPosition);
+        transform.anchoredPosition = lastNonOverlappingPosition;
+        if (encounteredOverlap)
+        {
+            transform.anchoredPosition = firstOverlappingPosition;
+            blockedByContainer = WouldOverlapOtherContainer(visual);
+            blockedByFunnel = WouldOverlapFunnel(visual);
+            transform.anchoredPosition = lastNonOverlappingPosition;
         }
 
         liquidSimulation.TranslateContainerDrops(

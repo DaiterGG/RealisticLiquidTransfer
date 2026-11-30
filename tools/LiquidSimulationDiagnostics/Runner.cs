@@ -1882,10 +1882,8 @@ public static class LiquidSimulationDiagnosticsRunner
         var exitCode = 0;
         const float initialLiquidAmount = 20f;
         const float bottleApproachDistance = 220f;
-        const float bottleImpactOverlap = 12f;
-        const float bottleReboundDistance = 16f;
+        const float cursorTravelPastCollision = 100f;
         const int bottleApproachFrames = GameUpdatesPerSecond;
-        const int bottleReboundFrames = GameUpdatesPerSecond / 8;
         try
         {
             var logPath = GetArgument("-diagnosticLog");
@@ -1982,9 +1980,10 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var receiverTopY = receiver.anchoredPosition.y + bottleMaximumY * bottleScale;
             var sourceBottomOffsetY = bottleMinimumY * bottleScale;
-            var impactY = receiverTopY - bottleImpactOverlap - sourceBottomOffsetY;
-            var impactPosition = new Vector2(0f, impactY);
-            var sourceStartPosition = impactPosition + Vector2.up * bottleApproachDistance;
+            var sourceStartY = receiverTopY - sourceBottomOffsetY + bottleApproachDistance;
+            var sourceStartPosition = new Vector2(0f, sourceStartY);
+            var cursorTargetPosition = sourceStartPosition
+                + Vector2.down * (bottleApproachDistance + cursorTravelPastCollision);
             source.anchoredPosition = sourceStartPosition;
 
             var fitScale = LiquidContainerLayout.GetFitScale(screen, root, receiver, source);
@@ -2045,6 +2044,10 @@ public static class LiquidSimulationDiagnosticsRunner
             var firstReceiverOwnedFrame = -1;
             var lastTrackedPosition = Vector2.zero;
             var lastTrackedVelocity = Vector2.zero;
+            var firstImpactFrame = -1;
+            var firstRejectedPosition = Vector2.zero;
+            var firstStoppedPosition = Vector2.zero;
+            var blockedFrames = 0;
             var frameCount = SimulationDurationSeconds * GameUpdatesPerSecond;
 
             WriteLine(
@@ -2054,69 +2057,99 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"initial source liquid={initialLiquidAmount:F1}ml, "
                 + $"bottle scale={bottleScale:F3}, initial drops={initialDrops.Length}.");
             WriteLine(
-                $"Motion: approach distance={bottleApproachDistance:F1}px over "
-                + $"{bottleApproachFrames * UpdateDeltaTime:F2}s, contact overlap="
-                + $"{bottleImpactOverlap:F1}px, rebound={bottleReboundDistance:F1}px over "
-                + $"{bottleReboundFrames * UpdateDeltaTime:F2}s, "
+                $"Motion: cursor moves down {bottleApproachDistance + cursorTravelPastCollision:F1}px over "
+                + $"{bottleApproachFrames * UpdateDeltaTime:F2}s, using "
+                + $"{ContainerShapeCollision.MovementStep:F1}px collision steps; "
                 + $"duration={SimulationDurationSeconds}s.");
             WriteLine(
-                $"Impact geometry: receiverTopY={receiverTopY:F2}, "
+                $"Starting clearance: receiverTopY={receiverTopY:F2}, "
                 + $"sourceBottomOffsetY={sourceBottomOffsetY:F2}, "
-                + $"impactSourceY={impactY:F2}.");
+                + $"sourceBottomY={sourceStartY + sourceBottomOffsetY:F2}.");
 
             for (var frame = 0; frame <= frameCount; frame++)
             {
-                if (frame > 0)
+                var requestedPosition = frame <= bottleApproachFrames
+                    ? Vector2.Lerp(
+                        sourceStartPosition,
+                        cursorTargetPosition,
+                        (float)frame / bottleApproachFrames)
+                    : cursorTargetPosition;
+                var overlapEncountered = false;
+                var rejectedPosition = Vector2.zero;
+                if (frame > 0 && frame <= bottleApproachFrames)
                 {
                     var previousPosition = source.anchoredPosition;
-                    var currentPosition = previousPosition;
-                    if (frame <= bottleApproachFrames)
+                    overlapEncountered = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
+                        previousPosition,
+                        requestedPosition,
+                        ContainerShapeCollision.MovementStep,
+                        candidatePosition => ContainerShapeCollision.Overlaps(
+                            bottleBoundary.CollisionPoints,
+                            candidatePosition,
+                            source.localScale.x,
+                            source.localEulerAngles.z,
+                            bottleBoundary.CollisionPoints,
+                            receiver.anchoredPosition,
+                            receiver.localScale.x,
+                            receiver.localEulerAngles.z),
+                        out var lastNonOverlappingPosition,
+                        out var firstOverlappingPosition);
+                    if (overlapEncountered)
                     {
-                        currentPosition = Vector2.Lerp(
-                            sourceStartPosition,
-                            impactPosition,
-                            (float)frame / bottleApproachFrames);
-                    }
-                    else if (frame <= bottleApproachFrames + bottleReboundFrames)
-                    {
-                        var reboundProgress = (float)(frame - bottleApproachFrames)
-                            / bottleReboundFrames;
-                        currentPosition = impactPosition
-                            + Vector2.up * (bottleReboundDistance * reboundProgress);
+                        blockedFrames++;
+                        if (firstImpactFrame < 0)
+                        {
+                            firstImpactFrame = frame;
+                            firstRejectedPosition = firstOverlappingPosition;
+                            firstStoppedPosition = lastNonOverlappingPosition;
+                        }
+                        rejectedPosition = firstOverlappingPosition;
                     }
 
-                    if (currentPosition != previousPosition)
-                    {
-                        source.anchoredPosition = currentPosition;
-                        simulation.ApplyContainerPoseChange(
-                            source,
-                            previousPosition,
-                            0f,
-                            currentPosition,
-                            0f,
-                            Vector2.one);
-                    }
+                    source.anchoredPosition = lastNonOverlappingPosition;
+                    simulation.TranslateContainerDrops(
+                        source,
+                        lastNonOverlappingPosition - previousPosition,
+                        Vector2.one);
+                }
 
+                if (frame > 0)
+                {
                     simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
                 }
 
                 var motionPhase = frame == 0
                     ? "initial"
-                    : frame < bottleApproachFrames
+                    : firstImpactFrame < 0
                         ? "approach"
-                        : frame == bottleApproachFrames
-                            ? "impact"
-                            : frame <= bottleApproachFrames + bottleReboundFrames
-                                ? "rebound"
-                                : "settle";
-                var sourceBottomY = source.anchoredPosition.y + sourceBottomOffsetY;
-                var currentOverlap = receiverTopY - sourceBottomY;
+                        : frame <= bottleApproachFrames
+                            ? "blocked"
+                            : "settle";
+                var actualOverlap = ContainerShapeCollision.Overlaps(
+                    bottleBoundary.CollisionPoints,
+                    source.anchoredPosition,
+                    source.localScale.x,
+                    source.localEulerAngles.z,
+                    bottleBoundary.CollisionPoints,
+                    receiver.anchoredPosition,
+                    receiver.localScale.x,
+                    receiver.localEulerAngles.z);
                 WriteLine(
                     $"motion frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
-                    + $"phase={motionPhase} sourcePosition=({source.anchoredPosition.x:F3},"
+                    + $"phase={motionPhase} cursorTarget=({requestedPosition.x:F3},"
+                    + $"{requestedPosition.y:F3}) sourcePosition=({source.anchoredPosition.x:F3},"
                     + $"{source.anchoredPosition.y:F3}) receiverPosition="
                     + $"({receiver.anchoredPosition.x:F3},{receiver.anchoredPosition.y:F3}) "
-                    + $"bottleOverlap={currentOverlap:F3}px.");
+                    + $"blockedByBottle={overlapEncountered} actualOverlap={actualOverlap}.");
+
+                if (overlapEncountered)
+                {
+                    WriteLine(
+                        $"cursor collision frame={frame:D4} rejectedCandidate="
+                        + $"({rejectedPosition.x:F3},{rejectedPosition.y:F3}) "
+                        + $"stoppedAt=({source.anchoredPosition.x:F3},"
+                        + $"{source.anchoredPosition.y:F3}) actualOverlap={actualOverlap}.");
+                }
 
                 var drops = simulation.CaptureDropSnapshots();
                 var liveUnits = 0f;
@@ -2263,6 +2296,15 @@ public static class LiquidSimulationDiagnosticsRunner
                 }
             }
 
+            var finalBottleOverlap = ContainerShapeCollision.Overlaps(
+                bottleBoundary.CollisionPoints,
+                source.anchoredPosition,
+                source.localScale.x,
+                source.localEulerAngles.z,
+                bottleBoundary.CollisionPoints,
+                receiver.anchoredPosition,
+                receiver.localScale.x,
+                receiver.localEulerAngles.z);
             WriteLine(
                 $"Downward-impact observations: initial={initialLiquidAmount:F1}ml, "
                 + $"finalSource={finalSourceUnits:F1}ml, "
@@ -2270,6 +2312,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"finalUnassigned={finalUnassignedUnits:F1}ml, "
                 + $"finalLiveUnits={simulation.Count:F1}/{expectedUnits:F1}ml, "
                 + $"finalParticles={finalDrops.Length}, "
+                + $"firstCollisionFrame={firstImpactFrame}, blockedFrames={blockedFrames}, "
+                + $"rejectedCandidate=({firstRejectedPosition.x:F3},"
+                + $"{firstRejectedPosition.y:F3}), stoppedAt=({firstStoppedPosition.x:F3},"
+                + $"{firstStoppedPosition.y:F3}), actualBottleOverlap={finalBottleOverlap}, "
                 + $"firstReceiverOwnershipFrame={firstReceiverOwnedFrame}, "
                 + $"maximumSourceOwned={maximumSourceOwnedUnits:F1}ml, "
                 + $"maximumReceiverOwned={maximumReceiverOwnedUnits:F1}ml, "
@@ -2289,9 +2335,15 @@ public static class LiquidSimulationDiagnosticsRunner
                     + "of its seeded liquid.");
             }
 
+            if (firstImpactFrame < 0 || finalBottleOverlap)
+            {
+                throw new InvalidOperationException(
+                    "The cursor-path collision did not stop the source bottle at contact.");
+            }
+
             WriteLine(
-                "PASS: 20ml bottle-downward-impact diagnostic completed; "
-                + "inspect the ownership and movement observations above.");
+                "PASS: cursor-path collision stopped at bottle contact without overlap; "
+                + "inspect liquid movement observations above.");
         }
         catch (Exception exception)
         {

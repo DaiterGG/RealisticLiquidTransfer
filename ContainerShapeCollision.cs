@@ -6,8 +6,53 @@ namespace RealisticLiquidTransfer;
 internal static class ContainerShapeCollision
 {
     private const float Epsilon = 0.001f;
+    internal const float MovementStep = 2f;
     private static Vector2[] firstPoints = Array.Empty<Vector2>();
     private static Vector2[] secondPoints = Array.Empty<Vector2>();
+
+    internal static bool TryGetLastNonOverlappingPosition(
+        Vector2 startPosition,
+        Vector2 targetPosition,
+        float maximumStep,
+        Func<Vector2, bool> wouldOverlap,
+        out Vector2 lastNonOverlappingPosition,
+        out Vector2 firstOverlappingPosition)
+    {
+        if (maximumStep <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumStep));
+        }
+
+        if (wouldOverlap == null)
+        {
+            throw new ArgumentNullException(nameof(wouldOverlap));
+        }
+
+        var distance = Vector2.Distance(startPosition, targetPosition);
+        var steps = Mathf.Max(1, Mathf.CeilToInt(distance / maximumStep));
+        for (var step = 1; step <= steps; step++)
+        {
+            var candidatePosition = Vector2.Lerp(
+                startPosition,
+                targetPosition,
+                (float)step / steps);
+            if (!wouldOverlap(candidatePosition))
+            {
+                continue;
+            }
+
+            lastNonOverlappingPosition = Vector2.Lerp(
+                startPosition,
+                targetPosition,
+                (float)(step - 1) / steps);
+            firstOverlappingPosition = candidatePosition;
+            return true;
+        }
+
+        lastNonOverlappingPosition = targetPosition;
+        firstOverlappingPosition = targetPosition;
+        return false;
+    }
 
     internal static bool Overlaps(
         Vector2[] firstOutline,
