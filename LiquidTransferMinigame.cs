@@ -3441,6 +3441,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     {
         var transform = visual.Transform;
         var startPosition = transform.anchoredPosition;
+        var distance = Vector2.Distance(startPosition, targetPosition);
         var blockedByContainer = false;
         var blockedByFunnel = false;
         var encounteredOverlap = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
