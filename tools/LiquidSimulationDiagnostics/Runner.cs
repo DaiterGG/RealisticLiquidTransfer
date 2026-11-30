@@ -3327,17 +3327,17 @@ public static class LiquidSimulationDiagnosticsRunner
             barrel.localScale = Vector3.one;
             var bottleOutline = new[]
             {
+                new Vector2(-300f, 300f),
                 new Vector2(-300f, -300f),
                 new Vector2(300f, -300f),
-                new Vector2(300f, 300f),
-                new Vector2(-300f, 300f)
+                new Vector2(300f, 300f)
             };
             var barrelOutline = new[]
             {
+                new Vector2(-125f, 100f),
                 new Vector2(-125f, -100f),
                 new Vector2(125f, -100f),
-                new Vector2(125f, 100f),
-                new Vector2(-125f, 100f)
+                new Vector2(125f, 100f)
             };
 
             var moveBottleDown = scenarioName == UprightBottleDownBottleSourceScenario
@@ -3432,15 +3432,17 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var previousPositions = new Dictionary<int, Vector2>();
             var initialOffsets = new Dictionary<int, Vector2>();
+            var previousDrops = new Dictionary<int, LiquidDropSnapshot>();
             foreach (var drop in initialDrops)
             {
                 previousPositions[drop.Id] = drop.Position;
-                var owner = drop.ContainerAssignment == 1 ? bottle : barrel;
-                initialOffsets[drop.Id] = GetSourceLocalPosition(root, owner, drop.Position);
+                previousDrops[drop.Id] = drop;
+                initialOffsets[drop.Id] =
+                    GetSourceLocalPosition(root, sourceContainer, drop.Position);
             }
 
             var maximumFrameMovement = 0f;
-            var maximumOwnerDrift = 0f;
+            var maximumSourceDrift = 0f;
             var maximumVelocity = 0f;
             var maximumUnaccounted = 0f;
             var outsideFrames = 0;
@@ -3481,8 +3483,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 var drops = simulation.CaptureDropSnapshots();
                 var liveUnits = 0;
                 var outsideUnits = 0;
+                var liveDropIds = new HashSet<int>();
                 foreach (var drop in drops)
                 {
+                    liveDropIds.Add(drop.Id);
                     liveUnits += drop.Volume;
                     var insideBottle = simulation.ContainsContainer(bottleIndex, drop.Position);
                     var insideBarrel = simulation.ContainsContainer(barrelIndex, drop.Position);
@@ -3491,19 +3495,19 @@ public static class LiquidSimulationDiagnosticsRunner
                         outsideUnits += drop.Volume;
                     }
 
-                    var owner = drop.ContainerAssignment == 1 ? bottle : barrel;
-                    var ownerLocal = GetSourceLocalPosition(root, owner, drop.Position);
+                    var sourceLocal =
+                        GetSourceLocalPosition(root, sourceContainer, drop.Position);
                     if (!initialOffsets.TryGetValue(drop.Id, out var initialLocal))
                     {
-                        initialLocal = ownerLocal;
+                        initialLocal = sourceLocal;
                         initialOffsets[drop.Id] = initialLocal;
                     }
                     var frameMovement = previousPositions.TryGetValue(drop.Id, out var previous)
                         ? Vector2.Distance(previous, drop.Position)
                         : 0f;
-                    var ownerDrift = Vector2.Distance(initialLocal, ownerLocal);
+                    var sourceDrift = Vector2.Distance(initialLocal, sourceLocal);
                     maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
-                    maximumOwnerDrift = Mathf.Max(maximumOwnerDrift, ownerDrift);
+                    maximumSourceDrift = Mathf.Max(maximumSourceDrift, sourceDrift);
                     maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
                     previousPositions[drop.Id] = drop.Position;
 
@@ -3511,12 +3515,41 @@ public static class LiquidSimulationDiagnosticsRunner
                         $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
                         + $"id={drop.Id} volume={drop.Volume} "
                         + $"insideBottle={insideBottle} insideBarrel={insideBarrel} "
-                        + $"owner={drop.ContainerAssignment} "
+                        + $"accountingOwner={drop.ContainerAssignment} "
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
                         + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
-                        + $"sourceLocal=({ownerLocal.x:F3},{ownerLocal.y:F3}) "
-                        + $"frameMove={frameMovement:F3} ownerDrift={ownerDrift:F3} "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} "
                         + "removed=false.");
+                }
+
+                foreach (var previousDrop in previousDrops)
+                {
+                    if (liveDropIds.Contains(previousDrop.Key))
+                    {
+                        continue;
+                    }
+
+                    var drop = previousDrop.Value;
+                    var insideBottle = simulation.ContainsContainer(bottleIndex, drop.Position);
+                    var insideBarrel = simulation.ContainsContainer(barrelIndex, drop.Position);
+                    var sourceLocal =
+                        GetSourceLocalPosition(root, sourceContainer, drop.Position);
+                    WriteLine(
+                        $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={drop.Id} volume={drop.Volume} "
+                        + $"insideBottle={insideBottle} insideBarrel={insideBarrel} "
+                        + $"accountingOwner={drop.ContainerAssignment} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + "frameMove=removed sourceDrift=removed removed=true.");
+                }
+
+                previousDrops.Clear();
+                foreach (var drop in drops)
+                {
+                    previousDrops[drop.Id] = drop;
                 }
 
                 if (outsideUnits > 0)
@@ -3547,7 +3580,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"outsideFrames={outsideFrames}, "
                 + $"maximumUnaccounted={maximumUnaccounted:F1}ml, "
                 + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
-                + $"maximumOwnerDrift={maximumOwnerDrift:F3}px, "
+                + $"maximumSourceDrift={maximumSourceDrift:F3}px, "
                 + $"maximumVelocity={maximumVelocity:F3}px/s.");
 
             if (Mathf.Abs(finalBottleAmount + finalBarrelAmount - WaterBottleCapacity) > 0.001f
@@ -3556,6 +3589,13 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 throw new InvalidOperationException(
                     "Upright bottle/barrel movement lost or mislocated liquid.");
+            }
+            if (maximumFrameMovement > 100f
+                || maximumSourceDrift > 400f
+                || maximumVelocity > 1500f)
+            {
+                throw new InvalidOperationException(
+                    "Upright bottle/barrel movement exceeded observed motion boundaries.");
             }
             if (moveBottleDown
                 ? Vector2.Distance(bottle.anchoredPosition, bottleEnd) > 0.001f

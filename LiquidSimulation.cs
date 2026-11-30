@@ -2323,10 +2323,6 @@ internal sealed partial class LiquidSimulation
             var anyOpeningTransition = false;
             var crossedOpening = false;
             var crossedOwnerOpening = false;
-            var enteredAnotherContainer = false;
-            var ownerMoved = assignment > 0
-                && assignment <= containers.Length
-                && containerPoseChanged[assignment - 1];
             var firstContainerIndex = assignment > 0 && assignment <= containers.Length
                 ? assignment - 1
                 : 0;
@@ -2370,10 +2366,6 @@ internal sealed partial class LiquidSimulation
                     {
                         crossedOwnerOpening = true;
                     }
-                    else if (!container.Contains(previousPosition) && container.Contains(position))
-                    {
-                        enteredAnotherContainer = true;
-                    }
                 }
 
                 openingTransitions[containerIndex] =
@@ -2383,15 +2375,14 @@ internal sealed partial class LiquidSimulation
                 anyOpeningTransition |= openingTransitions[containerIndex];
             }
 
-            var ownerContainsDrop = assignment > 0
-                && assignment <= containers.Length
-                && containers[assignment - 1].Contains(position);
+            var destinationAssignment = (byte)(GetContainingContainerIndex(position, i) + 1);
             if (anyOpeningTransition
                 && (assignment == 0
-                    || (crossedOwnerOpening || enteredAnotherContainer)
-                        && (!ownerMoved || !ownerContainsDrop)))
+                    || destinationAssignment != assignment
+                        && (destinationAssignment > 0
+                            || crossedOwnerOpening)))
             {
-                assignment = GetContainerAssignment(position, radius);
+                assignment = destinationAssignment;
             }
 
             if (assignment == 0)
