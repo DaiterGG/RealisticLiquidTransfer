@@ -51,7 +51,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string DensitySwapSizeScalingScenario = "density-swap-size-scaling-trace";
     private const string BottleImpactAngleScenario = "water-bottle-impact-angle-trace";
     private const string WaterBottleDownwardImpactScenario =
-        "water-bottle-100ml-downward-impact";
+        "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
     private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
@@ -1880,7 +1880,7 @@ public static class LiquidSimulationDiagnosticsRunner
     {
         GameObject screenObject = null;
         var exitCode = 0;
-        const float initialLiquidAmount = 100f;
+        const float initialLiquidAmount = WaterBottleCapacity;
         const float bottleApproachDistance = 220f;
         const float cursorTravelPastCollision = 100f;
         const int bottleApproachFrames = GameUpdatesPerSecond;
@@ -1957,7 +1957,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     "containers",
                     "waterbottle.png"));
             var receiver = CreateContainer(root, "EmptyBottleBelow", bottleSpriteSize);
-            var source = CreateContainer(root, "HundredMlImpactingBottle", bottleSpriteSize);
+            var source = CreateContainer(root, "FullImpactingBottle", bottleSpriteSize);
             var bottleScale = LiquidContainerLayout.TryGetAreaScaledScale(
                 WaterBottleCapacity,
                 ReferenceCapacity,
