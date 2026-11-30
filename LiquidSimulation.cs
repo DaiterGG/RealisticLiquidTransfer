@@ -2388,8 +2388,8 @@ internal sealed partial class LiquidSimulation
                 && containers[assignment - 1].Contains(position);
             if (anyOpeningTransition
                 && (assignment == 0
-                    || !ownerContainsDrop
-                    || !ownerMoved && (crossedOwnerOpening || enteredAnotherContainer)))
+                    || (crossedOwnerOpening || enteredAnotherContainer)
+                        && (!ownerMoved || !ownerContainsDrop)))
             {
                 assignment = GetContainerAssignment(position, radius);
             }
