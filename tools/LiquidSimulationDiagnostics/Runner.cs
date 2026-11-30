@@ -63,8 +63,12 @@ public static class LiquidSimulationDiagnosticsRunner
         "upright-barrel-up-barrel-source";
     private const string WaterBottleSelfDrainScenario =
         "water-bottle-self-drain";
+    // Test 1: 5000 ml minibarrel source, upright empty water-bottle receiver.
+    private const int MiniBarrelSourceUprightBottleTestNumber = 1;
     private const string MiniBarrelSourceUprightBottleScenario =
         "minibarrel-source-upright-bottle";
+    // Test 2: Same liquid and containers as Test 1, with only their internal indices swapped.
+    private const int MiniBarrelSourceUprightBottleSwappedIndicesTestNumber = 2;
     private const string MiniBarrelSourceUprightBottleSwappedIndicesScenario =
         "minibarrel-source-upright-bottle-swapped-indices";
     private static StreamWriter log;
@@ -1398,6 +1402,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
             }
 
+            var swappedIndices = scenarioName == MiniBarrelSourceUprightBottleSwappedIndicesScenario;
+            var testNumber = swappedIndices
+                ? MiniBarrelSourceUprightBottleSwappedIndicesTestNumber
+                : MiniBarrelSourceUprightBottleTestNumber;
             if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
@@ -1415,7 +1423,7 @@ public static class LiquidSimulationDiagnosticsRunner
             };
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
-            WriteLine($"Scenario '{scenarioName}' started at {DateTime.Now:O}.");
+            WriteLine($"Test {testNumber}: scenario '{scenarioName}' started at {DateTime.Now:O}.");
 
             var referenceArea = EstimateArea(
                 referenceBoundary.WallCenterlinePoints,
@@ -1488,7 +1496,6 @@ public static class LiquidSimulationDiagnosticsRunner
             var fitScale = LiquidContainerLayout.GetFitScale(screen, root, bottle, barrel);
             root.localScale = Vector3.one * fitScale;
 
-            var swappedIndices = scenarioName == MiniBarrelSourceUprightBottleSwappedIndicesScenario;
             var receiverCapacity = WaterBottleCapacity;
             var sourceContainer = barrel;
             var sourceCapacity = MiniBarrelCapacity;
@@ -1567,7 +1574,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                $"Fixture: source=minibarrel receiver=waterbottle "
+                $"Test {testNumber} fixture: source=minibarrel receiver=waterbottle "
                 + $"sourceAmount={sourceAmount:F0}ml receiverAmount={receiverAmount:F0}ml, "
                 + $"containerIndices=(bottle:{bottleIndex},minibarrel:{barrelIndex}), "
                 + $"bottleRotation={bottle.localEulerAngles.z:F0}deg, "
@@ -1706,7 +1713,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var noLiquidDeleted = maximumUnaccounted == 0 && finalLiveUnits == initialUnits;
             var receiverHasMinimumAmount = destinationAmountAtEnd >= ReferenceCapacity;
             WriteLine(
-                $"Assertions: noLiquidDeleted={noLiquidDeleted} "
+                $"Test {testNumber} assertions: noLiquidDeleted={noLiquidDeleted} "
                 + $"(live={finalLiveUnits}/{initialUnits}ml, "
                 + $"maximumUnaccounted={maximumUnaccounted}ml); "
                 + $"receiverAtLeast250ml={receiverHasMinimumAmount} "
@@ -1726,7 +1733,8 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                $"PASS: {scenarioName}; asserted no liquid was deleted and receiver held "
+                $"PASS: Test {testNumber} ({scenarioName}); asserted no liquid was deleted "
+                + "and receiver held "
                 + $"at least {ReferenceCapacity:F0}ml.");
         }
         catch (Exception exception)
