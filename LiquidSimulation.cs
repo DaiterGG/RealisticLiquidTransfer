@@ -2391,11 +2391,7 @@ internal sealed partial class LiquidSimulation
                     || !ownerContainsDrop
                     || !ownerMoved && (crossedOwnerOpening || enteredAnotherContainer)))
             {
-                var reassignedAssignment = GetContainerAssignment(position, radius);
-                if (reassignedAssignment > 0)
-                {
-                    assignment = reassignedAssignment;
-                }
+                assignment = GetContainerAssignment(position, radius);
             }
 
             if (assignment == 0)
@@ -4715,20 +4711,10 @@ internal sealed partial class LiquidSimulation
              return false;
          }
 
-         var movement = end - start;
-         var denominator = Cross(movement, openingSegment);
-         if (Mathf.Abs(denominator) <= Mathf.Epsilon)
-         {
-             return false;
-         }
-
-         var offset = openingStart - start;
-         var movementRatio = Cross(offset, openingSegment) / denominator;
-         var openingRatio = Cross(offset, movement) / denominator;
-         return movementRatio >= 0f
-             && movementRatio <= 1f
-             && openingRatio >= 0f
-             && openingRatio <= 1f;
+         var startSide = Cross(openingSegment, start - openingStart);
+         var endSide = Cross(openingSegment, end - openingStart);
+         return startSide <= 0f && endSide > 0f
+             || startSide >= 0f && endSide < 0f;
      }
 
      internal bool IsNearOpening(Vector2 point, float margin)

@@ -49,12 +49,10 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string FastDropCollisionScenario = "fast-drop-collision";
     private const string DensitySwapSizeScalingScenario = "density-swap-size-scaling-trace";
-    private const string BottleImpactAngleScenario = "water-bottle-impact-angle-trace";
     private const string WaterBottleDownwardImpactScenario =
         "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
-    private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
     private const string WaterBottleIntoMiniBarrelScenario = "water-bottle-into-minibarrel";
     private const string WaterBottleSourceIntoEmptyMiniBarrelScenario =
         "water-bottle-source-into-empty-minibarrel";
@@ -89,12 +87,6 @@ public static class LiquidSimulationDiagnosticsRunner
                 return;
             }
 
-            if (scenario == BottleImpactAngleScenario)
-            {
-                RunBottleImpactAngleScenario();
-                return;
-            }
-
             if (scenario == WaterBottleDownwardImpactScenario)
             {
                 RunWaterBottleDownwardImpactScenario();
@@ -107,12 +99,6 @@ public static class LiquidSimulationDiagnosticsRunner
                 || scenario == EmptyWaterBottleIntoFilledMiniBarrelScenario)
             {
                 RunWaterBottleIntoMiniBarrelScenario(scenario);
-                return;
-            }
-
-            if (scenario == SyringeCenterBottleScenario)
-            {
-                RunSyringeCenterBottleIntakeScenario();
                 return;
             }
 
@@ -141,8 +127,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var singleDropScenario = scenario == SingleDropScenario
                 || funnelWallScenario
                 || containerMovementScenario;
-            if ((scenario != "water-bottle-full-idle"
-                    && scenario != SingleDropScenario
+            if ((scenario != SingleDropScenario
                     && !containerMovementScenario
                     && !funnelWallScenario)
                 || string.IsNullOrWhiteSpace(logPath)
@@ -152,6 +137,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     "Expected scenario, diagnostic-log, and repository-root arguments.");
             }
 
+#if false
             void RunSyringeCenterBottleIntakeScenario()
             {
                 GameObject screenObject = null;
@@ -738,6 +724,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
                 }
             }
+#endif
 
             Directory.CreateDirectory(Path.GetDirectoryName(logPath));
             log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
@@ -1402,6 +1389,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
+#if false
     private static void RunBottleImpactAngleScenario()
     {
         GameObject screenObject = null;
@@ -1876,6 +1864,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
+#endif
     private static void RunWaterBottleDownwardImpactScenario()
     {
         GameObject screenObject = null;

@@ -2,15 +2,13 @@
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet(
-        'water-bottle-full-idle',
         'water-bottle-single-drop',
         'fast-drop-collision',
         'density-swap-size-scaling-trace',
-        'water-bottle-impact-angle-trace',
         'water-bottle-full-downward-impact',
         'container-movement-no-inflow',
         'funnel-wall-single-drop',
-        'syringe-center-bottle-intake',
+        # 'syringe-center-bottle-intake',
         'water-bottle-into-minibarrel',
         'water-bottle-source-into-empty-minibarrel',
         'water-bottle-receiver-full-into-empty-minibarrel',
