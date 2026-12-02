@@ -23,9 +23,6 @@ internal readonly struct LiquidProfileEntry
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumDrops = 20000;
-    private const int MillilitersPerDropTier = 500;
-    private const int MaximumDropVolume = (MaximumDrops + MillilitersPerDropTier - 1)
-        / MillilitersPerDropTier;
     internal const float DefaultDropRadius = 12f * 0.7368063f;
     internal const int MinimumDropRadiusTenths = 40;
     internal const int MaximumDropRadiusTenths = 160;
@@ -1145,24 +1142,6 @@ internal sealed partial class LiquidSimulation
         return amount >= MaximumDrops
             ? MaximumDrops
             : Mathf.RoundToInt(amount);
-    }
-
-    private int GetContainerDropSize(int assignment)
-    {
-        return containerDropSizes[assignment - 1];
-    }
-
-    private static int GetDropSizeForCapacity(float capacity)
-    {
-        if (float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(capacity));
-        }
-
-        return Mathf.Clamp(
-            Mathf.FloorToInt(capacity / MillilitersPerDropTier) + 1,
-            1,
-            MaximumDropVolume);
     }
 
     private bool IsPositionEmpty(

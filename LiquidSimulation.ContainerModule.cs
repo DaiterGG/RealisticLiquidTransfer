@@ -5,6 +5,10 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
+    private const int MillilitersPerDropTier = 500;
+    private const int MaximumDropVolume = (MaximumDrops + MillilitersPerDropTier - 1)
+        / MillilitersPerDropTier;
+
     private void SeedContainer(ContainerShape container, int amount)
     {
         if (amount <= 0)
@@ -90,6 +94,16 @@ internal sealed partial class LiquidSimulation
                 $"Could only seed {seeded} of {amount} initial drops in container {containerIndex + 1}.");
         }
     }
+
+    private int GetContainerDropSize(int assignment) => containerDropSizes[assignment - 1];
+
+    private static int GetDropSizeForCapacity(float capacity) =>
+        float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f
+            ? throw new ArgumentOutOfRangeException(nameof(capacity))
+            : Mathf.Clamp(
+                Mathf.FloorToInt(capacity / MillilitersPerDropTier) + 1,
+                1,
+                MaximumDropVolume);
 
     private void RefreshContainerGeometry(RectTransform transform = null)
     {
