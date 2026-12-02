@@ -1960,33 +1960,6 @@ internal sealed partial class LiquidSimulation
         for (var i = 0; i < count; i++)
         {
             previousPositions[i] = positions[i];
-            mergeDelayRemaining[i] = Mathf.Max(0f, mergeDelayRemaining[i] - deltaTime);
-            if (activeDensitySwapCount > 0 && densitySwapProgress[i] >= 0f)
-            {
-                var path = densitySwapPaths[i];
-                var distance = Vector2.Distance(
-                    new Vector2(path.x, path.y),
-                    new Vector2(path.z, path.w));
-                var progress = Mathf.Min(
-                    1f,
-                    densitySwapProgress[i]
-                        + deltaTime * densitySwapSpeeds[i] / Mathf.Max(distance, 0.0001f));
-                densitySwapProgress[i] = progress;
-                if (progress >= 1f)
-                {
-                    densitySwapProgress[i] = -1f;
-                    densitySwapSpeeds[i] = 0f;
-                    activeDensitySwapCount--;
-#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
-                    if (DebugLog.IsFileEnabled)
-                    {
-                        densitySwapCompletedSinceDiagnostic++;
-                        DebugLog.Write($"Density swap completed: drop id={dropIds[i]}.");
-                    }
-#endif
-                }
-            }
-
             velocities[i].y -= Gravity * GravityMultiplier * deltaTime;
             velocities[i] *= velocityRampRatio;
             positions[i] += velocities[i] * deltaTime;
@@ -1998,13 +1971,6 @@ internal sealed partial class LiquidSimulation
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
         SimulationProfiler.End(SimulationProfileStage.VelocityReconstruction, profilingStart);
-        if (activeDropCount == 0)
-        {
-            if (hasUnassignedAggregate)
-            {
-                NormalizeDropSizes();
-            }
-        }
 
         ResolveFunnelWallVelocities();
 
@@ -3029,7 +2995,6 @@ internal sealed partial class LiquidSimulation
     {
         BuildSpatialGrid();
         ResolveSpatialGridPairs(true, false);
-        TryStartDensitySwaps();
     }
 
     private void TryStartDensitySwaps()
@@ -3287,17 +3252,6 @@ internal sealed partial class LiquidSimulation
             profilingStart = SimulationProfiler.Begin();
             ResolveDropCollisionPass(iteration == 0);
             SimulationProfiler.End(SimulationProfileStage.DropCollisions, profilingStart);
-
-            if (iteration == 0 || iteration == dropCollisionPasses - 1)
-            {
-                profilingStart = SimulationProfiler.Begin();
-                EnforceContainerAssignments();
-                if (iteration == dropCollisionPasses - 1)
-                {
-                    NormalizeDropSizes();
-                }
-                SimulationProfiler.End(SimulationProfileStage.AssignmentChecks, profilingStart);
-            }
         }
     }
 

@@ -175,143 +175,12 @@ function Simulation:addDrop(kind, x, y)
     return true
 end
 
-local function isDensitySwapActive(drop)
-    return drop.densitySwapProgress and drop.densitySwapProgress >= 0
-end
-
-local function updateDensitySwapProgress(drops, dt)
-    for _, drop in ipairs(drops) do
-        if isDensitySwapActive(drop) then
-            local distanceX = drop.densitySwapToX - drop.densitySwapFromX
-            local distanceY = drop.densitySwapToY - drop.densitySwapFromY
-            local distance = math.sqrt(
-                distanceX * distanceX + distanceY * distanceY
-            )
-            local speed = drop.densitySwapSpeed or DENSITY_SWAP_SPEED
-            drop.densitySwapProgress = math.min(
-                1,
-                drop.densitySwapProgress
-                    + dt * speed / math.max(distance, 0.0001)
-            )
-            if drop.densitySwapProgress >= 1 then
-                drop.x = drop.densitySwapToX
-                drop.y = drop.densitySwapToY
-                drop.densitySwapProgress = -1
-                drop.densitySwapSpeed = nil
-                drop.densitySwapFromX = nil
-                drop.densitySwapFromY = nil
-                drop.densitySwapToX = nil
-                drop.densitySwapToY = nil
-            end
-        end
-    end
-end
-
-local function isContained(drop, bounds)
-    return drop.x >= bounds.left + drop.radius
-        and drop.x <= bounds.right - drop.radius
-        and drop.y >= bounds.top + drop.radius
-        and drop.y <= bounds.bottom - drop.radius
-end
-
-local function findHigherDensityDrop(drops, dropIndex)
-    local drop = drops[dropIndex]
-    local radius = drop.radius
-    local maximumOffsetSquared = radius * radius * 0.85 * 0.85
-    local targetOffsets = {
-        { x = 0, y = -radius * 2 },
-        { x = -radius, y = -radius * math.sqrt(3) },
-        { x = radius, y = -radius * math.sqrt(3) },
-    }
-    local highestDensity = drop.density + DENSITY_SWAP_COMPARISON_TOLERANCE
-    local higherDensityIndex
-
-    for neighborIndex, neighbor in ipairs(drops) do
-        if neighborIndex ~= dropIndex
-            and not isDensitySwapActive(neighbor)
-            and neighbor.density > highestDensity
-        then
-            local dx = neighbor.x - drop.x
-            local dy = neighbor.y - drop.y
-            for _, offset in ipairs(targetOffsets) do
-                local offsetX = dx - offset.x
-                local offsetY = dy - offset.y
-                if offsetX * offsetX + offsetY * offsetY <= maximumOffsetSquared then
-                    highestDensity = neighbor.density
-                    higherDensityIndex = neighborIndex
-                    break
-                end
-            end
-        end
-    end
-
-    return higherDensityIndex
-end
-
-local function tryStartDensitySwaps(self)
-    local drops = self.drops
-    local count = #drops
-    if count == 0 then
-        return false
-    end
-
-    local candidatesToCheck = math.min(count, DENSITY_SWAP_CANDIDATE_BUDGET)
-    local startIndex = math.floor(love.math.random() * count) + 1
-
-    for candidateOffset = 0, candidatesToCheck - 1 do
-        local dropIndex = (startIndex + candidateOffset - 1) % count + 1
-        local drop = drops[dropIndex]
-
-        if not isDensitySwapActive(drop)
-            and isContained(drop, self.bounds)
-        then
-            local higherDensityIndex = findHigherDensityDrop(drops, dropIndex)
-            if higherDensityIndex then
-                local higherDensityDrop = drops[higherDensityIndex]
-                local densityRatio = clamp(
-                    (higherDensityDrop.density - drop.density)
-                        / DENSITY_SWAP_FULL_SPEED_DIFFERENCE,
-                    0,
-                    1
-                )
-                local baseSpeed = self.densitySwapMinimumSpeed
-                    + (self.densitySwapMaximumSpeed - self.densitySwapMinimumSpeed)
-                        * densityRatio
-                local sizeScale = drop.radius / DENSITY_SWAP_REFERENCE_RADIUS
-                local swapSpeed = baseSpeed * sizeScale
-                drop.densitySwapProgress = 0
-                drop.densitySwapSpeed = swapSpeed
-                higherDensityDrop.densitySwapProgress = 0
-                higherDensityDrop.densitySwapSpeed = swapSpeed
-                drop.densitySwapFromX = drop.x
-                drop.densitySwapFromY = drop.y
-                drop.densitySwapToX = higherDensityDrop.x
-                drop.densitySwapToY = higherDensityDrop.y
-                higherDensityDrop.densitySwapFromX = higherDensityDrop.x
-                higherDensityDrop.densitySwapFromY = higherDensityDrop.y
-                higherDensityDrop.densitySwapToX = drop.x
-                higherDensityDrop.densitySwapToY = drop.y
-
-                drop.x, higherDensityDrop.x = higherDensityDrop.x, drop.x
-                drop.y, higherDensityDrop.y = higherDensityDrop.y, drop.y
-                drop.vx, drop.vy = 0, 0
-                higherDensityDrop.vx, higherDensityDrop.vy = 0, 0
-                return true
-            end
-        end
-    end
-
-    return false
-end
-
 function Simulation:update(dt)
     self.accumulator = self.accumulator + math.min(dt, 0.05)
-    local startedSwapThisUpdate = false
 
     while self.accumulator >= FIXED_STEP do
         local step = FIXED_STEP
         self.accumulator = self.accumulator - step
-        updateDensitySwapProgress(self.drops, step)
 
         for _, drop in ipairs(self.drops) do
             drop.vy = drop.vy + GRAVITY * step
@@ -320,23 +189,11 @@ function Simulation:update(dt)
             drop.x = drop.x + drop.vx * step
             drop.y = drop.y + drop.vy * step
         end
-
-        if not startedSwapThisUpdate then
-            startedSwapThisUpdate = tryStartDensitySwaps(self)
-        end
     end
 end
 
 function Simulation:getVisualPosition(drop)
-    local progress = drop.densitySwapProgress
-    if not progress or progress < 0 then
-        return drop.x, drop.y
-    end
-
-    return drop.densitySwapFromX
-            + (drop.densitySwapToX - drop.densitySwapFromX) * progress,
-        drop.densitySwapFromY
-            + (drop.densitySwapToY - drop.densitySwapFromY) * progress
+    return drop.x, drop.y
 end
 
 function Simulation:countByType()
