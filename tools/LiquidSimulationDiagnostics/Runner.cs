@@ -3926,13 +3926,12 @@ public static class LiquidSimulationDiagnosticsRunner
             var previousPositions = new Dictionary<int, Vector2>();
             var initialOffsets = new Dictionary<int, Vector2>();
             var previousDrops = new Dictionary<int, LiquidDropSnapshot>();
-            var liquidOriginContainer = bottle;
             foreach (var drop in initialDrops)
             {
                 previousPositions[drop.Id] = drop.Position;
                 previousDrops[drop.Id] = drop;
                 initialOffsets[drop.Id] =
-                    GetSourceLocalPosition(root, liquidOriginContainer, drop.Position);
+                    GetSourceLocalPosition(root, sourceContainer, drop.Position);
             }
 
             var maximumFrameMovement = 0f;
@@ -3990,7 +3989,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
 
                     var sourceLocal =
-                        GetSourceLocalPosition(root, liquidOriginContainer, drop.Position);
+                        GetSourceLocalPosition(root, sourceContainer, drop.Position);
                     if (!initialOffsets.TryGetValue(drop.Id, out var initialLocal))
                     {
                         initialLocal = sourceLocal;
@@ -4028,7 +4027,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     var insideBottle = simulation.ContainsContainer(bottleIndex, drop.Position);
                     var insideBarrel = simulation.ContainsContainer(barrelIndex, drop.Position);
                     var sourceLocal =
-                        GetSourceLocalPosition(root, liquidOriginContainer, drop.Position);
+                        GetSourceLocalPosition(root, sourceContainer, drop.Position);
                     WriteLine(
                         $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
                         + $"id={drop.Id} volume={drop.Volume} "

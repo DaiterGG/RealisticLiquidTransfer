@@ -56,7 +56,6 @@ New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $sourceFiles = @(
     'LiquidSimulation.cs',
-    'LiquidSimulation.Rendering.cs',
     'LiquidSimulation.Diagnostics.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
