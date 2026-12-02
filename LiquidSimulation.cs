@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -73,15 +73,6 @@ internal sealed partial class LiquidSimulation
     private Vector4[] dropColors = new Vector4[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
-    private Vector2[] reorderedPositions = new Vector2[MaximumDrops];
-    private Vector2[] reorderedPreviousPositions = new Vector2[MaximumDrops];
-    private Vector2[] reorderedVelocities = new Vector2[MaximumDrops];
-    private int[] reorderedDropIds = new int[MaximumDrops];
-    private byte[] reorderedDropVolumes = new byte[MaximumDrops];
-    private byte[] reorderedContainerAssignments = new byte[MaximumDrops];
-    private Vector4[] reorderedDropColors = new Vector4[MaximumDrops];
-    private int[] reorderedDropUnitHeads = new int[MaximumDrops];
-    private int[] reorderedDropUnitTails = new int[MaximumDrops];
     private int[] unitNext = new int[MaximumDrops];
     private int[] unitComponentHeads = new int[MaximumDrops];
     private int[] unitComponentTails = new int[MaximumDrops];
@@ -93,57 +84,21 @@ internal sealed partial class LiquidSimulation
     private float[] spawnWeightPrefixes;
     private int freeUnitHead;
     private int freeComponentHead;
-    private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
-    private LiquidSurfaceGraphic surfaceGraphic;
-    private Texture2D densityTexture;
-    private RenderTexture densityRenderTexture;
-    private Texture2D densityColorTexture;
-    private RenderTexture densityColorRenderTexture;
-    private Texture2D densityUploadTexture;
-    private Color32[] densityPixels;
-    private Color32[] densityUploadPixels;
-    private Vector3[] densityVelocityFields;
-    private Vector4[] densityWeightedColors;
-    private Color32[] densityColorPixels;
-    private Vector4[] computeDropData;
-    private float[] computeDropRadii;
-    private Vector4[] computeDropColors;
-    private float[] computeDropOpacities;
-    private int[] activeDensityPixelIndices;
-    private int activeDensityPixelCount;
-    private int densityTextureWidth;
-    private int densityTextureHeight;
-    private int densityUploadTextureWidth;
-    private int densityUploadTextureHeight;
-    private int densityComputePixelCount;
-    private int clearAccumulationKernel;
-    private int rasterizeDropsKernel;
-    private int resolveDensityKernel;
-    private ComputeBuffer densityAccumulationBuffer;
-    private ComputeBuffer colorAccumulationBuffer;
-    private ComputeBuffer computeDropDataBuffer;
-    private ComputeBuffer computeDropRadiusBuffer;
-    private ComputeBuffer computeDropColorBuffer;
-    private ComputeBuffer computeDropOpacityBuffer;
-    private ComputeShader densityComputeShader;
-    private bool supportsPartialTextureCopy;
-    private bool useComputeRendering;
-    private readonly float minimumScreenX;
-    private readonly float maximumScreenX;
-    private readonly float minimumScreenY;
-    private readonly float maximumScreenY;
     private float dropRadius = DefaultDropRadius;
     private float initialPacking = DefaultPackingTenths / 100f;
     private int count;
     private int totalLiquidUnits;
-    private bool graphicsDirty = true;
-    private bool surfaceShaderEnabled;
     private bool simulationFrozen;
     private int nextDropId = 1;
     private float simulationTime;
     private float spawnAccumulator;
     private float velocityRampElapsed;
     private uint randomState = 0xA341316Cu;
+    private bool surfaceShaderEnabled;
+    private readonly float minimumScreenX;
+    private readonly float maximumScreenX;
+    private readonly float minimumScreenY;
+    private readonly float maximumScreenY;
 
     internal LiquidSimulation(
         RectTransform root,
@@ -554,8 +509,6 @@ internal sealed partial class LiquidSimulation
             unitNext[unit] = unit + 1 < MaximumDrops ? unit + 1 : -1;
             dropUnitHeads[unit] = -1;
             dropUnitTails[unit] = -1;
-            reorderedDropUnitHeads[unit] = -1;
-            reorderedDropUnitTails[unit] = -1;
         }
 
         freeUnitHead = MaximumDrops > 0 ? 0 : -1;
@@ -865,7 +818,6 @@ internal sealed partial class LiquidSimulation
                 container.RefreshBoundaries();
             }
         }
-        graphicsDirty = true;
         DebugLog.Write($"Base drop radius changed to {dropRadius:F2}px.");
     }
 
@@ -883,7 +835,6 @@ internal sealed partial class LiquidSimulation
             packing,
             MinimumPackingTenths / 100f,
             MaximumPackingTenths / 100f);
-        graphicsDirty = true;
         DebugLog.Write($"Initial drop packing changed to {initialPacking:F2}.");
     }
     internal void ConfigureForMinigame(bool frozen)
@@ -1079,7 +1030,6 @@ internal sealed partial class LiquidSimulation
                 : GetDropLiquidAmount(closestDrop);
         }
 
-        graphicsDirty = true;
         return transferVolume;
     }
 
@@ -1140,7 +1090,6 @@ internal sealed partial class LiquidSimulation
                 {
                     UpdateGraphics();
                 }
-                graphicsDirty = false;
             }
             return;
         }
@@ -1206,11 +1155,9 @@ internal sealed partial class LiquidSimulation
             profilingStart = SimulationProfiler.Begin();
             UpdateGraphics();
             SimulationProfiler.End(SimulationProfileStage.RenderScheduling, profilingStart);
-            graphicsDirty = false;
         }
         else if (headless)
         {
-            graphicsDirty = false;
         }
     }
 
@@ -1373,7 +1320,6 @@ internal sealed partial class LiquidSimulation
         }
         count++;
         totalLiquidUnits += volume;
-        graphicsDirty = true;
     }
 
     private void Step(float deltaTime)
@@ -1399,7 +1345,6 @@ internal sealed partial class LiquidSimulation
         }
         SimulationProfiler.End(SimulationProfileStage.VelocityReconstruction, profilingStart);
 
-        graphicsDirty = true;
     }
     private static float Cross(Vector2 first, Vector2 second)
     {
@@ -1423,604 +1368,6 @@ internal sealed partial class LiquidSimulation
             * Mathf.Sqrt(Mathf.Max(1, volume))
             * multiplier;
     }
-    private void CreateGraphics()
-    {
-        var width = maximumScreenX - minimumScreenX;
-        var height = maximumScreenY - minimumScreenY;
-        densityTextureWidth = Mathf.Clamp(
-            Mathf.CeilToInt(width * DensityTexturePixelsPerUnit),
-            128,
-            MaximumDensityTextureDimension);
-        densityTextureHeight = Mathf.Clamp(
-            Mathf.CeilToInt(height * DensityTexturePixelsPerUnit),
-            128,
-            MaximumDensityTextureDimension);
-        densityComputePixelCount = densityTextureWidth * densityTextureHeight;
-        densityComputeShader = LiquidShaderAssets.DensityComputeShader;
-        useComputeRendering = densityComputeShader
-            && SystemInfo.supportsComputeShaders
-            && SystemInfo.SupportsRandomWriteOnRenderTextureFormat(RenderTextureFormat.ARGB32);
-
-        if (useComputeRendering)
-        {
-            densityRenderTexture = new RenderTexture(
-                densityTextureWidth,
-                densityTextureHeight,
-                0,
-                RenderTextureFormat.ARGB32,
-                RenderTextureReadWrite.Linear)
-            {
-                name = "LiquidDensity",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                enableRandomWrite = true,
-                useMipMap = false,
-                autoGenerateMips = false
-            };
-            if (!densityRenderTexture.Create())
-            {
-                UnityEngine.Object.Destroy(densityRenderTexture);
-                densityRenderTexture = null;
-                useComputeRendering = false;
-            }
-            if (useComputeRendering)
-            {
-                densityColorRenderTexture = new RenderTexture(
-                    densityTextureWidth,
-                    densityTextureHeight,
-                    0,
-                    RenderTextureFormat.ARGB32,
-                    RenderTextureReadWrite.Linear)
-                {
-                    name = "LiquidColor",
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp,
-                    enableRandomWrite = true,
-                    useMipMap = false,
-                    autoGenerateMips = false
-                };
-                if (!densityColorRenderTexture.Create())
-                {
-                    UnityEngine.Object.Destroy(densityRenderTexture);
-                    densityRenderTexture = null;
-                    UnityEngine.Object.Destroy(densityColorRenderTexture);
-                    densityColorRenderTexture = null;
-                    useComputeRendering = false;
-                }
-            }
-        }
-
-        if (useComputeRendering)
-        {
-            InitializeComputeRendering();
-        }
-        else
-        {
-            InitializeCpuRendering();
-        }
-
-        surfaceGraphic = new GameObject(
-            "LiquidSurface",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(LiquidSurfaceGraphic)).GetComponent<LiquidSurfaceGraphic>();
-        var rect = surfaceGraphic.rectTransform;
-        rect.SetParent(root, false);
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(width, height);
-        rect.anchoredPosition = new Vector2(
-            (minimumScreenX + maximumScreenX) * 0.5f,
-            (minimumScreenY + maximumScreenY) * 0.5f);
-        surfaceGraphic.color = new Color(0.16f, 0.5f, 0.95f, 1f);
-        surfaceGraphic.SetDensityTexture(useComputeRendering ? densityRenderTexture : densityTexture);
-        surfaceGraphic.SetLiquidColorTexture(
-            useComputeRendering ? densityColorRenderTexture : densityColorTexture);
-        surfaceGraphic.SetDensityUploadTexture(densityUploadTexture);
-        if (useComputeRendering)
-        {
-            surfaceGraphic.SetComputeBuffers(
-                densityAccumulationBuffer,
-                computeDropDataBuffer,
-                computeDropRadiusBuffer,
-                computeDropColorBuffer,
-                computeDropOpacityBuffer,
-                colorAccumulationBuffer);
-        }
-        if (LiquidShaderAssets.SurfaceMaterial)
-        {
-            surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
-        }
-
-        surfaceGraphic.raycastTarget = false;
-        rect.SetAsFirstSibling();
-        var graphicCount = Mathf.CeilToInt((float)MaximumDrops / DropsPerGraphic);
-        var screenCenter = new Vector2(
-            (minimumScreenX + maximumScreenX) * 0.5f,
-            (minimumScreenY + maximumScreenY) * 0.5f);
-        for (var i = 0; i < graphicCount; i++)
-        {
-            var graphic = new GameObject(
-                $"IndividualDrops{i}",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(LiquidDropGraphic)).GetComponent<LiquidDropGraphic>();
-            var graphicRect = graphic.rectTransform;
-            graphicRect.SetParent(root, false);
-            graphicRect.anchorMin = new Vector2(0.5f, 0.5f);
-            graphicRect.anchorMax = new Vector2(0.5f, 0.5f);
-            graphicRect.pivot = new Vector2(0.5f, 0.5f);
-            graphicRect.sizeDelta = new Vector2(width, height);
-            graphicRect.anchoredPosition = screenCenter;
-            graphic.color = new Color(0.16f, 0.5f, 0.95f, 1f);
-            graphic.raycastTarget = false;
-            graphic.enabled = false;
-            graphicRect.SetAsFirstSibling();
-            individualDropGraphics.Add(graphic);
-        }
-
-        DebugLog.Write(
-            $"Created liquid density surface ({densityTextureWidth}x{densityTextureHeight}) with material "
-            + $"'{(LiquidShaderAssets.SurfaceMaterial ? LiquidShaderAssets.SurfaceMaterial.name : "Unity UI default")}', "
-            + $"compute rendering={(useComputeRendering ? "enabled" : "unavailable")}.");
-    }
-
-    private void InitializeCpuRendering()
-    {
-        densityPixels = new Color32[densityComputePixelCount];
-        densityVelocityFields = new Vector3[densityPixels.Length];
-        densityWeightedColors = new Vector4[densityPixels.Length];
-        densityColorPixels = new Color32[densityPixels.Length];
-        activeDensityPixelIndices = new int[densityPixels.Length];
-        for (var i = 0; i < densityPixels.Length; i++)
-        {
-            densityPixels[i] = new Color32(0, 128, 128, 0);
-            densityColorPixels[i] = new Color32(41, 128, 243, 255);
-        }
-
-        densityTexture = new Texture2D(
-            densityTextureWidth,
-            densityTextureHeight,
-            TextureFormat.RGBA32,
-            false,
-            true)
-        {
-            name = "LiquidDensity",
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-        supportsPartialTextureCopy = SystemInfo.copyTextureSupport != CopyTextureSupport.None;
-        densityTexture.SetPixels32(densityPixels);
-        densityTexture.Apply(false, false);
-
-        densityColorTexture = new Texture2D(
-            densityTextureWidth,
-            densityTextureHeight,
-            TextureFormat.RGBA32,
-            false,
-            true)
-        {
-            name = "LiquidColor",
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-        densityColorTexture.SetPixels32(densityColorPixels);
-        densityColorTexture.Apply(false, false);
-    }
-
-    private void InitializeComputeRendering()
-    {
-        clearAccumulationKernel = densityComputeShader.FindKernel("ClearAccumulation");
-        rasterizeDropsKernel = densityComputeShader.FindKernel("RasterizeDrops");
-        resolveDensityKernel = densityComputeShader.FindKernel("ResolveDensity");
-        densityAccumulationBuffer = new ComputeBuffer(
-            densityComputePixelCount,
-            sizeof(int) * 4,
-            ComputeBufferType.Structured);
-        colorAccumulationBuffer = new ComputeBuffer(
-            densityComputePixelCount,
-            sizeof(int) * 4,
-            ComputeBufferType.Structured);
-        computeDropDataBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
-        computeDropRadiusBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
-        computeDropColorBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
-        computeDropOpacityBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
-        computeDropData = new Vector4[MaximumDrops];
-        computeDropRadii = new float[MaximumDrops];
-        computeDropColors = new Vector4[MaximumDrops];
-        computeDropOpacities = new float[MaximumDrops];
-
-        densityComputeShader.SetBuffer(clearAccumulationKernel, "_Accumulation", densityAccumulationBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_Accumulation", densityAccumulationBuffer);
-        densityComputeShader.SetBuffer(clearAccumulationKernel, "_ColorAccumulation", colorAccumulationBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_ColorAccumulation", colorAccumulationBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropData", computeDropDataBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropRadii", computeDropRadiusBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropColors", computeDropColorBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropOpacities", computeDropOpacityBuffer);
-        densityComputeShader.SetBuffer(resolveDensityKernel, "_Accumulation", densityAccumulationBuffer);
-        densityComputeShader.SetBuffer(resolveDensityKernel, "_ColorAccumulation", colorAccumulationBuffer);
-        densityComputeShader.SetTexture(resolveDensityKernel, "_DensityOutput", densityRenderTexture);
-        densityComputeShader.SetTexture(resolveDensityKernel, "_ColorOutput", densityColorRenderTexture);
-        densityComputeShader.SetInt("_TextureWidth", densityTextureWidth);
-        densityComputeShader.SetInt("_TextureHeight", densityTextureHeight);
-        densityComputeShader.SetInt("_PixelCount", densityComputePixelCount);
-        densityComputeShader.SetVector(
-            "_ScreenBounds",
-            new Vector4(
-                minimumScreenX,
-                minimumScreenY,
-                maximumScreenX - minimumScreenX,
-                maximumScreenY - minimumScreenY));
-        densityComputeShader.SetFloat(
-            "_XScale",
-            (densityTextureWidth - 1) / (maximumScreenX - minimumScreenX));
-        densityComputeShader.SetFloat(
-            "_YScale",
-            (densityTextureHeight - 1) / (maximumScreenY - minimumScreenY));
-        densityComputeShader.SetFloat("_DensityContribution", DensityContribution);
-        densityComputeShader.SetFloat("_TailSpeedForMaximumLength", TailSpeedForMaximumLength);
-    }
-
-    private void UpdateGraphics()
-    {
-        if (!surfaceShaderEnabled)
-        {
-            UpdateIndividualDropGraphics();
-            return;
-        }
-
-        if (useComputeRendering)
-        {
-            UpdateComputeGraphics();
-            return;
-        }
-
-        var minimumX = densityTextureWidth;
-        var minimumY = densityTextureHeight;
-        var maximumX = -1;
-        var maximumY = -1;
-        for (var index = 0; index < activeDensityPixelCount; index++)
-        {
-            var pixelIndex = activeDensityPixelIndices[index];
-            densityPixels[pixelIndex] = new Color32(0, 128, 128, 0);
-            densityVelocityFields[pixelIndex] = Vector3.zero;
-            densityWeightedColors[pixelIndex] = Vector4.zero;
-            densityColorPixels[pixelIndex] = new Color32(41, 128, 243, 255);
-            IncludeDensityPixel(pixelIndex, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
-        }
-        activeDensityPixelCount = 0;
-
-        var xScale = (densityTextureWidth - 1) / (maximumScreenX - minimumScreenX);
-        var yScale = (densityTextureHeight - 1) / (maximumScreenY - minimumScreenY);
-        var inverseXScale = 1f / xScale;
-        var inverseYScale = 1f / yScale;
-        for (var drop = 0; drop < count; drop++)
-        {
-            var position = positions[drop];
-            var transitioning = false;
-            var dropRadius = GetDropRadius(drop);
-            var supportRadius = dropRadius * 2.2f;
-            var supportRadiusSquared = supportRadius * supportRadius;
-            var inverseSupportRadiusSquared = 1f / supportRadiusSquared;
-            var velocity = transitioning ? Vector2.zero : velocities[drop];
-            var speed = velocity.magnitude;
-            var hasDirection = speed > 0.001f;
-            var direction = hasDirection ? velocity / speed : Vector2.zero;
-            var tailLength = hasDirection
-                ? dropRadius * 2.5f * Mathf.Clamp01(speed / TailSpeedForMaximumLength)
-                : 0f;
-            var centerX = Mathf.RoundToInt((position.x - minimumScreenX) * xScale);
-            var centerY = Mathf.RoundToInt((position.y - minimumScreenY) * yScale);
-            var radiusX = (supportRadius + tailLength) * xScale;
-            var radiusY = (supportRadius + tailLength) * yScale;
-            var majorRadius = supportRadius + tailLength * 0.5f;
-            var inverseMajorRadiusSquared = 1f / (majorRadius * majorRadius);
-            var firstX = Mathf.Max(0, Mathf.FloorToInt(centerX - radiusX));
-            var lastX = Mathf.Min(densityTextureWidth - 1, Mathf.CeilToInt(centerX + radiusX));
-            var firstY = Mathf.Max(0, Mathf.FloorToInt(centerY - radiusY));
-            var lastY = Mathf.Min(densityTextureHeight - 1, Mathf.CeilToInt(centerY + radiusY));
-
-            for (var y = firstY; y <= lastY; y++)
-            {
-                var dy = (y - centerY) * inverseYScale;
-                var row = y * densityTextureWidth;
-                for (var x = firstX; x <= lastX; x++)
-                {
-                    var dx = (x - centerX) * inverseXScale;
-                    var along = dx * direction.x + dy * direction.y + tailLength * 0.5f;
-                    var across = -dx * direction.y + dy * direction.x;
-                    var normalizedDistanceSquared = hasDirection
-                        ? along * along * inverseMajorRadiusSquared
-                            + across * across * inverseSupportRadiusSquared
-                        : (dx * dx + dy * dy) * inverseSupportRadiusSquared;
-                    var contribution = 0f;
-                    if (normalizedDistanceSquared < 1f)
-                    {
-                        var baseRemaining = 1f - normalizedDistanceSquared;
-                        contribution = DensityContribution * baseRemaining * baseRemaining;
-                    }
-
-                    if (contribution <= 0f)
-                    {
-                        continue;
-                    }
-
-                    var pixelIndex = row + x;
-                    var velocityField = densityVelocityFields[pixelIndex];
-                    if (velocityField.x <= 0f)
-                    {
-                        activeDensityPixelIndices[activeDensityPixelCount++] = pixelIndex;
-                        IncludeDensityPixel(pixelIndex, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
-                    }
-
-                    var density = Mathf.Min(
-                        byte.MaxValue,
-                        densityPixels[pixelIndex].r + Mathf.RoundToInt(contribution * byte.MaxValue));
-                    densityPixels[pixelIndex].r = (byte)density;
-
-                    velocityField.x += contribution;
-                    velocityField.y += velocity.x * contribution;
-                    velocityField.z += velocity.y * contribution;
-                    densityVelocityFields[pixelIndex] = velocityField;
-                    var weightedColor = densityWeightedColors[pixelIndex];
-                    weightedColor.x += dropColors[drop].x * contribution;
-                    weightedColor.y += dropColors[drop].y * contribution;
-                    weightedColor.z += dropColors[drop].z * contribution;
-                    weightedColor.w += contribution;
-                    densityWeightedColors[pixelIndex] = weightedColor;
-                }
-            }
-        }
-
-        for (var index = 0; index < activeDensityPixelCount; index++)
-        {
-            var i = activeDensityPixelIndices[index];
-            var velocityWeight = densityVelocityFields[i].x;
-            var averageVelocityX = Mathf.Clamp(
-                densityVelocityFields[i].y / velocityWeight / MaximumEncodedVelocity,
-                -1f,
-                1f);
-            var averageVelocityY = Mathf.Clamp(
-                densityVelocityFields[i].z / velocityWeight / MaximumEncodedVelocity,
-                -1f,
-                1f);
-            densityPixels[i].g = (byte)Mathf.RoundToInt((averageVelocityX * 0.5f + 0.5f) * byte.MaxValue);
-            densityPixels[i].b = (byte)Mathf.RoundToInt((averageVelocityY * 0.5f + 0.5f) * byte.MaxValue);
-            densityPixels[i].a = byte.MaxValue;
-            var weightedColor = densityWeightedColors[i];
-            if (weightedColor.w > 0.0001f)
-            {
-                densityColorPixels[i] = new Color32(
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.x / weightedColor.w) * byte.MaxValue),
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.y / weightedColor.w) * byte.MaxValue),
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.z / weightedColor.w) * byte.MaxValue),
-                    byte.MaxValue);
-            }
-        }
-
-        if (maximumX >= minimumX && maximumY >= minimumY)
-        {
-            UploadDensityRegion(minimumX, minimumY, maximumX, maximumY);
-            UploadLiquidColorRegion(minimumX, minimumY, maximumX, maximumY);
-        }
-    }
-
-    private void UpdateComputeGraphics()
-    {
-        for (var i = 0; i < count; i++)
-        {
-            var transitioning = false;
-            var position = positions[i];
-            var velocity = transitioning ? Vector2.zero : velocities[i];
-            computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
-            computeDropRadii[i] = GetDropRadius(i);
-            computeDropColors[i] = dropColors[i];
-            computeDropColors[i].w = 1f;
-            computeDropOpacities[i] = dropColors[i].w;
-        }
-
-        if (count > 0)
-        {
-            computeDropDataBuffer.SetData(computeDropData, 0, 0, count);
-            computeDropRadiusBuffer.SetData(computeDropRadii, 0, 0, count);
-            computeDropColorBuffer.SetData(computeDropColors, 0, 0, count);
-            computeDropOpacityBuffer.SetData(computeDropOpacities, 0, 0, count);
-        }
-
-        densityComputeShader.SetInt("_DropCount", count);
-        densityComputeShader.Dispatch(clearAccumulationKernel, (densityComputePixelCount + 255) / 256, 1, 1);
-        if (count > 0)
-        {
-            densityComputeShader.Dispatch(rasterizeDropsKernel, count, 1, 1);
-        }
-
-        densityComputeShader.Dispatch(
-            resolveDensityKernel,
-            (densityTextureWidth + 7) / 8,
-            (densityTextureHeight + 7) / 8,
-            1);
-    }
-    private void IncludeDensityPixel(
-        int pixelIndex,
-        ref int minimumX,
-        ref int minimumY,
-        ref int maximumX,
-        ref int maximumY)
-    {
-        var x = pixelIndex % densityTextureWidth;
-        var y = pixelIndex / densityTextureWidth;
-        minimumX = Mathf.Min(minimumX, x);
-        minimumY = Mathf.Min(minimumY, y);
-        maximumX = Mathf.Max(maximumX, x);
-        maximumY = Mathf.Max(maximumY, y);
-    }
-
-    private void UploadDensityRegion(int minimumX, int minimumY, int maximumX, int maximumY)
-    {
-        var width = maximumX - minimumX + 1;
-        var height = maximumY - minimumY + 1;
-        var textureArea = densityTextureWidth * densityTextureHeight;
-        if (!supportsPartialTextureCopy || width * height >= textureArea)
-        {
-            densityTexture.SetPixels32(densityPixels);
-            densityTexture.Apply(false, false);
-            return;
-        }
-
-        EnsureDensityUploadTexture(width, height);
-        if (densityUploadPixels.Length >= textureArea)
-        {
-            densityTexture.SetPixels32(densityPixels);
-            densityTexture.Apply(false, false);
-            return;
-        }
-
-        for (var y = 0; y < height; y++)
-        {
-            Array.Copy(
-                densityPixels,
-                (minimumY + y) * densityTextureWidth + minimumX,
-                densityUploadPixels,
-                y * densityUploadTextureWidth,
-                width);
-        }
-
-        densityUploadTexture.SetPixels32(densityUploadPixels);
-        densityUploadTexture.Apply(false, false);
-        Graphics.CopyTexture(
-            densityUploadTexture,
-            0,
-            0,
-            0,
-            0,
-            width,
-            height,
-            densityTexture,
-            0,
-            0,
-            minimumX,
-            minimumY);
-    }
-
-    private void UploadLiquidColorRegion(
-        int minimumX,
-        int minimumY,
-        int maximumX,
-        int maximumY)
-    {
-        UploadColorTextureRegion(
-            densityColorTexture,
-            densityColorPixels,
-            minimumX,
-            minimumY,
-            maximumX,
-            maximumY);
-    }
-
-    private void UploadColorTextureRegion(
-        Texture2D texture,
-        Color32[] pixels,
-        int minimumX,
-        int minimumY,
-        int maximumX,
-        int maximumY)
-    {
-        var width = maximumX - minimumX + 1;
-        var height = maximumY - minimumY + 1;
-        var textureArea = densityTextureWidth * densityTextureHeight;
-        if (!supportsPartialTextureCopy || width * height >= textureArea)
-        {
-            texture.SetPixels32(pixels);
-            texture.Apply(false, false);
-            return;
-        }
-
-        EnsureDensityUploadTexture(width, height);
-        if (densityUploadPixels.Length >= textureArea)
-        {
-            texture.SetPixels32(pixels);
-            texture.Apply(false, false);
-            return;
-        }
-
-        for (var y = 0; y < height; y++)
-        {
-            Array.Copy(
-                pixels,
-                (minimumY + y) * densityTextureWidth + minimumX,
-                densityUploadPixels,
-                y * densityUploadTextureWidth,
-                width);
-        }
-
-        densityUploadTexture.SetPixels32(densityUploadPixels);
-        densityUploadTexture.Apply(false, false);
-        Graphics.CopyTexture(
-            densityUploadTexture,
-            0,
-            0,
-            0,
-            0,
-            width,
-            height,
-            texture,
-            0,
-            0,
-            minimumX,
-            minimumY);
-    }
-
-    private void EnsureDensityUploadTexture(int width, int height)
-    {
-        if (densityUploadTextureWidth >= width && densityUploadTextureHeight >= height)
-        {
-            return;
-        }
-
-        densityUploadTextureWidth = Mathf.Max(densityUploadTextureWidth, width);
-        densityUploadTextureHeight = Mathf.Max(densityUploadTextureHeight, height);
-        densityUploadPixels = new Color32[densityUploadTextureWidth * densityUploadTextureHeight];
-        if (densityUploadTexture)
-        {
-            UnityEngine.Object.Destroy(densityUploadTexture);
-        }
-
-        densityUploadTexture = new Texture2D(
-            densityUploadTextureWidth,
-            densityUploadTextureHeight,
-            TextureFormat.RGBA32,
-            false,
-            true)
-        {
-            name = "LiquidDensityUpload",
-            filterMode = FilterMode.Point,
-            wrapMode = TextureWrapMode.Clamp
-        };
-        surfaceGraphic.SetDensityUploadTexture(densityUploadTexture);
-    }
-
-    private void UpdateIndividualDropGraphics()
-    {
-        var screenCenter = new Vector2(
-            (minimumScreenX + maximumScreenX) * 0.5f,
-            (minimumScreenY + maximumScreenY) * 0.5f);
-        for (var i = 0; i < individualDropGraphics.Count; i++)
-        {
-            var start = i * DropsPerGraphic;
-            var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
-            individualDropGraphics[i].SetDrops(
-                positions,
-                dropVolumes,
-                dropColors,
-                start,
-                length,
-                dropRadius * 0.88f,
-                screenCenter);
-        }
-    }
-
     private float NextRandom()
     {
         randomState ^= randomState << 13;
@@ -2030,1226 +1377,193 @@ internal sealed partial class LiquidSimulation
     }
     private sealed class ContainerShape
     {
-     private const float DistanceFieldCellSize = 8f;
-     private const float DistanceFieldPadding = 64f;
-     private readonly RectTransform root;
-     private readonly RectTransform transform;
-     private readonly Vector2[][] interiorWalls;
-     private readonly BoundarySegment[] boundaries;
-     private readonly BoundaryNode[] boundaryNodes;
-     private readonly int[] boundaryOrder;
-     private readonly int[] boundaryQueryStack;
-     private readonly float interiorOrientation;
-     private readonly Vector2 interiorFallback;
-     private readonly Vector2 distanceFieldMinimum;
-     private readonly int distanceFieldColumns;
-     private readonly int distanceFieldRows;
-     private readonly float[] signedDistanceField;
-     private readonly Vector2[] distanceFieldGradients;
-     private readonly int outerBoundaryCount;
-     private float maximumDropRadius = DefaultDropRadius * 6.3245554f;
-     private Matrix4x4 rootToContainerMatrix;
-     private Rect paddedInteriorRectangle;
-     private float paddedInteriorRectanglePadding = -1f;
-     private Vector2 openingStart;
-     private Vector2 openingEnd;
-     private Vector2 openingSegment;
-     private float openingLengthSquared;
-     private float rootUnitsPerLocalUnit = 1f;
-     private int boundaryNodeCount;
-
-     internal ContainerShape(
-         RectTransform root,
-         RectTransform transform,
-         Vector2[] outline,
-         Vector2[][] interiorWalls)
-     {
-         this.root = root;
-         this.transform = transform;
-         Outline = outline ?? Array.Empty<Vector2>();
-         this.interiorWalls = interiorWalls ?? Array.Empty<Vector2[]>();
-         outerBoundaryCount = Mathf.Max(0, Outline.Length - 1);
-         var minimumLocalY = Outline.Length > 0 ? Outline[0].y : 0f;
-         var maximumLocalY = minimumLocalY;
-         foreach (var point in Outline)
-         {
-             minimumLocalY = Mathf.Min(minimumLocalY, point.y);
-             maximumLocalY = Mathf.Max(maximumLocalY, point.y);
-         }
-         var boundaryCount = outerBoundaryCount;
-         foreach (var wall in this.interiorWalls)
-         {
-             if (wall != null && wall.Length > 1)
-             {
-                 boundaryCount += wall.Length - 1;
-             }
-         }
-
-         boundaries = new BoundarySegment[boundaryCount];
-         boundaryNodes = new BoundaryNode[Mathf.Max(0, boundaries.Length * 2 - 1)];
-         boundaryOrder = new int[boundaries.Length];
-         boundaryQueryStack = new int[boundaryNodes.Length];
-
-         var area = 0f;
-         for (var i = 0; i < Outline.Length; i++)
-         {
-             var next = Outline[(i + 1) % Outline.Length];
-             area += Outline[i].x * next.y - next.x * Outline[i].y;
-         }
-
-         interiorOrientation = area >= 0f ? 1f : -1f;
-         if (Outline.Length < 3)
-         {
-             distanceFieldMinimum = Vector2.zero;
-             distanceFieldColumns = 0;
-             distanceFieldRows = 0;
-             signedDistanceField = Array.Empty<float>();
-             distanceFieldGradients = Array.Empty<Vector2>();
-         }
-         else
-         {
-             var minimum = Outline[0];
-             var maximum = minimum;
-             foreach (var point in Outline)
-             {
-                 minimum = Vector2.Min(minimum, point);
-                 maximum = Vector2.Max(maximum, point);
-             }
-
-             distanceFieldMinimum = minimum - Vector2.one * DistanceFieldPadding;
-             var fieldSize = maximum - minimum + Vector2.one * (DistanceFieldPadding * 2f);
-             distanceFieldColumns = Mathf.CeilToInt(fieldSize.x / DistanceFieldCellSize) + 1;
-             distanceFieldRows = Mathf.CeilToInt(fieldSize.y / DistanceFieldCellSize) + 1;
-             signedDistanceField = new float[distanceFieldColumns * distanceFieldRows];
-             distanceFieldGradients = new Vector2[signedDistanceField.Length];
-             BuildDistanceField();
-         }
-
-         interiorFallback = FindInteriorFallback();
-         RefreshBoundaries();
-         BuildBoundaryTree();
-     }
-
-     internal Vector2[] Outline { get; }
-     internal RectTransform Transform => transform;
-     internal Vector2 Minimum { get; private set; }
-     internal Vector2 Maximum { get; private set; }
-     internal Vector2 Center { get; private set; }
-
-     internal Vector2 ToRootPoint(Vector2 localPoint)
-     {
-         return root.InverseTransformPoint(transform.TransformPoint(localPoint));
-     }
-
-     internal void SetMaximumDropRadius(float radius)
-     {
-         maximumDropRadius = radius;
-     }
-
-     internal void RefreshBoundaries()
-     {
-         rootToContainerMatrix = transform.worldToLocalMatrix * root.localToWorldMatrix;
-         Center = ToRootPoint(Vector2.zero);
-         if (Outline.Length == 0)
-         {
-             return;
-         }
-
-         var rootOrigin = ToRootPoint(Vector2.zero);
-         var rootUnitsX = (ToRootPoint(Vector2.right) - rootOrigin).magnitude;
-         var rootUnitsY = (ToRootPoint(Vector2.up) - rootOrigin).magnitude;
-         rootUnitsPerLocalUnit = Mathf.Max(Mathf.Min(rootUnitsX, rootUnitsY), 0.0001f);
-         var rectanglePadding = (maximumDropRadius + 0.01f) / rootUnitsPerLocalUnit;
-         if (Mathf.Abs(rectanglePadding - paddedInteriorRectanglePadding) > 0.01f)
-         {
-             paddedInteriorRectangle = FindLargestPaddedInteriorRectangle(rectanglePadding);
-             paddedInteriorRectanglePadding = rectanglePadding;
-         }
-
-         Minimum = ToRootPoint(Outline[0]);
-         Maximum = Minimum;
-         openingStart = Minimum;
-         openingEnd = ToRootPoint(Outline[Outline.Length - 1]);
-         openingSegment = openingEnd - openingStart;
-         openingLengthSquared = openingSegment.sqrMagnitude;
-         var boundaryIndex = 0;
-         for (var i = 0; i < outerBoundaryCount; i++)
-         {
-             var start = ToRootPoint(Outline[i]);
-             var end = ToRootPoint(Outline[i + 1]);
-             Minimum = Vector2.Min(Minimum, start);
-             Maximum = Vector2.Max(Maximum, start);
-             boundaries[boundaryIndex++] = new BoundarySegment(start, end, interiorOrientation);
-         }
-
-         foreach (var wall in interiorWalls)
-         {
-             if (wall == null || wall.Length < 2)
-             {
-                 continue;
-             }
-
-             var wallTwiceArea = 0f;
-             for (var i = 0; i < wall.Length - 1; i++)
-             {
-                 wallTwiceArea += wall[i].x * wall[i + 1].y - wall[i + 1].x * wall[i].y;
-             }
-
-             var wallOrientation = wallTwiceArea >= 0f ? -1f : 1f;
-             for (var i = 0; i < wall.Length - 1; i++)
-             {
-                 var start = ToRootPoint(wall[i]);
-                 var end = ToRootPoint(wall[i + 1]);
-                 Minimum = Vector2.Min(Minimum, start);
-                 Maximum = Vector2.Max(Maximum, start);
-                 boundaries[boundaryIndex++] = new BoundarySegment(start, end, wallOrientation);
-             }
-         }
-
-         var lastPoint = ToRootPoint(Outline[Outline.Length - 1]);
-         Minimum = Vector2.Min(Minimum, lastPoint);
-         Maximum = Vector2.Max(Maximum, lastPoint);
-         if (boundaryNodeCount > 0)
-         {
-             RefitBoundaryTree();
-         }
-     }
-
-     internal bool SweptBoundsOverlap(Vector2 start, Vector2 end, float padding)
-     {
-         var pathMinimum = Vector2.Min(start, end);
-         var pathMaximum = Vector2.Max(start, end);
-         return pathMinimum.x <= Maximum.x + padding
-             && pathMaximum.x >= Minimum.x - padding
-             && pathMinimum.y <= Maximum.y + padding
-             && pathMaximum.y >= Minimum.y - padding;
-     }
-
-     internal bool IsInsidePaddedRectangle(Vector2 rootPoint)
-     {
-         if (paddedInteriorRectangle.width <= 0f || paddedInteriorRectangle.height <= 0f)
-         {
-             return false;
-         }
-
-         var localPoint = ToLocalPoint(rootPoint);
-         return localPoint.x >= paddedInteriorRectangle.xMin
-             && localPoint.x <= paddedInteriorRectangle.xMax
-             && localPoint.y >= paddedInteriorRectangle.yMin
-             && localPoint.y <= paddedInteriorRectangle.yMax;
-     }
-
-     private Rect FindLargestPaddedInteriorRectangle(float padding)
-     {
-         if (distanceFieldColumns < 2 || distanceFieldRows < 2)
-         {
-             return new Rect();
-         }
-
-         var minimumSafeDistance = padding + DistanceFieldCellSize * 0.70710678f;
-         var minimumSafeDistanceSquared = minimumSafeDistance * minimumSafeDistance;
-         var openingStart = Outline[0];
-         var openingSegment = Outline[Outline.Length - 1] - openingStart;
-         var openingLengthSquared = openingSegment.sqrMagnitude;
-         var heights = new int[distanceFieldColumns];
-         var stack = new int[distanceFieldColumns];
-         var largestArea = 0L;
-         var largestRectangle = new Rect();
-
-         for (var y = 0; y < distanceFieldRows; y++)
-         {
-             var rowOffset = y * distanceFieldColumns;
-             for (var x = 0; x < distanceFieldColumns; x++)
-             {
-                 var point = distanceFieldMinimum
-                     + new Vector2(x * DistanceFieldCellSize, y * DistanceFieldCellSize);
-                 var hasEdgePadding = signedDistanceField[rowOffset + x] >= minimumSafeDistance;
-                 if (hasEdgePadding && openingLengthSquared > Mathf.Epsilon)
-                 {
-                     var amount = Mathf.Clamp01(
-                         Vector2.Dot(point - openingStart, openingSegment) / openingLengthSquared);
-                     var nearestOpeningPoint = openingStart + openingSegment * amount;
-                     hasEdgePadding =
-                         (point - nearestOpeningPoint).sqrMagnitude >= minimumSafeDistanceSquared;
-                 }
-
-                 heights[x] = hasEdgePadding ? heights[x] + 1 : 0;
-             }
-
-             var stackCount = 0;
-             for (var x = 0; x <= distanceFieldColumns; x++)
-             {
-                 var currentHeight = x == distanceFieldColumns ? 0 : heights[x];
-                 while (stackCount > 0 && heights[stack[stackCount - 1]] > currentHeight)
-                 {
-                     var height = heights[stack[--stackCount]];
-                     var firstColumn = stackCount > 0 ? stack[stackCount - 1] + 1 : 0;
-                     var columnCount = x - firstColumn;
-                     var area = (long)height * columnCount;
-                     if (area <= largestArea)
-                     {
-                         continue;
-                     }
-
-                     var firstRow = y - height + 1;
-                     largestArea = area;
-                     largestRectangle = Rect.MinMaxRect(
-                         distanceFieldMinimum.x + (firstColumn - 0.5f) * DistanceFieldCellSize,
-                         distanceFieldMinimum.y + (firstRow - 0.5f) * DistanceFieldCellSize,
-                         distanceFieldMinimum.x + (x - 0.5f) * DistanceFieldCellSize,
-                         distanceFieldMinimum.y + (y + 0.5f) * DistanceFieldCellSize);
-                 }
-
-                 if (x < distanceFieldColumns)
-                 {
-                     stack[stackCount++] = x;
-                 }
-             }
-         }
-
-         return largestRectangle;
-     }
-
-     internal bool IsNear(Vector2 point, float margin)
-     {
-         return point.x >= Minimum.x - margin
-             && point.x <= Maximum.x + margin
-             && point.y >= Minimum.y - margin
-             && point.y <= Maximum.y + margin;
-     }
-
-     internal bool CrossesOpening(Vector2 start, Vector2 end)
-     {
-         if (Outline.Length < 2)
-         {
-             return false;
-         }
-
-         var startSide = Cross(openingSegment, start - openingStart);
-         var endSide = Cross(openingSegment, end - openingStart);
-         return startSide <= 0f && endSide > 0f
-             || startSide >= 0f && endSide < 0f;
-     }
-
-     internal bool IsNearOpening(Vector2 point, float margin)
-     {
-         if (Outline.Length < 2 || openingLengthSquared <= Mathf.Epsilon)
-         {
-             return false;
-         }
-
-         var amount = Mathf.Clamp01(
-             Vector2.Dot(point - openingStart, openingSegment) / openingLengthSquared);
-         var nearestPoint = openingStart + openingSegment * amount;
-         return (point - nearestPoint).sqrMagnitude <= margin * margin;
-     }
-     private static float Cross(Vector2 first, Vector2 second)
-     {
-         return first.x * second.y - first.y * second.x;
-     }
-
-     internal PointClassification Classify(Vector2 point)
-     {
-         var localPoint = ToLocalPoint(point);
-         if (!TrySampleDistanceField(localPoint, out var signedDistance, out var gradient))
-         {
-             return ClassifyExact(point);
-         }
-
-         var isInside = signedDistance >= 0f;
-         var distance = Mathf.Abs(signedDistance) * rootUnitsPerLocalUnit;
-         if (distance < maximumDropRadius + DistanceFieldCellSize * rootUnitsPerLocalUnit)
-         {
-             return ClassifyExact(point);
-         }
-
-         if (gradient.sqrMagnitude <= 0.0001f)
-         {
-             return new PointClassification(
-                 isInside,
-                 point,
-                 Vector2.up,
-                 distance * distance,
-                 -1);
-         }
-
-         var localNormal = gradient.normalized;
-         var nearestLocalPoint = localPoint - localNormal * signedDistance;
-         var nearestPoint = ToRootPoint(nearestLocalPoint);
-         var difference = point - nearestPoint;
-         var distanceSquared = difference.sqrMagnitude;
-         if (distanceSquared <= 0.000001f)
-         {
-             return ClassifyExact(point);
-         }
-
-         var interiorNormal = difference.normalized * (isInside ? 1f : -1f);
-         return new PointClassification(
-             isInside,
-             nearestPoint,
-             interiorNormal,
-             distanceSquared,
-             -1);
-     }
-
-     private PointClassification ClassifyExact(Vector2 point)
-     {
-         var inside = Contains(point);
-         var nearestDistanceSquared = float.PositiveInfinity;
-         var nearestPoint = Vector2.zero;
-         var nearestNormal = Vector2.up;
-         var nearestBoundaryIndex = -1;
-         if (boundaryNodeCount > 0)
-         {
-             var stackCount = 0;
-             boundaryQueryStack[stackCount++] = 0;
-             while (stackCount > 0)
-             {
-                 var nodeIndex = boundaryQueryStack[--stackCount];
-                 var node = boundaryNodes[nodeIndex];
-                 if (IsOutsideNearestRange(point, node, nearestDistanceSquared))
-                 {
-                     continue;
-                 }
-
-                 if (node.BoundaryIndex >= 0)
-                 {
-                     var boundaryIndex = node.BoundaryIndex;
-                     var boundary = boundaries[boundaryIndex];
-                     var lengthSquared = boundary.LengthSquared;
-                     if (lengthSquared <= Mathf.Epsilon)
-                     {
-                         continue;
-                     }
-
-                     var along = Mathf.Clamp01(
-                         Vector2.Dot(point - boundary.Start, boundary.Segment) / lengthSquared);
-                     var candidate = boundary.Start + boundary.Segment * along;
-                     var distanceSquared = (point - candidate).sqrMagnitude;
-                     if (distanceSquared < nearestDistanceSquared
-                         || (distanceSquared == nearestDistanceSquared
-                             && boundaryIndex < nearestBoundaryIndex))
-                     {
-                         nearestDistanceSquared = distanceSquared;
-                         nearestPoint = candidate;
-                         nearestNormal = boundary.InteriorNormal;
-                         nearestBoundaryIndex = boundaryIndex;
-                     }
-                     continue;
-                 }
-
-                 var left = node.LeftChild;
-                 var right = node.RightChild;
-                 var leftDistanceSquared = GetBoundaryBoundsDistanceSquared(point, boundaryNodes[left]);
-                 var rightDistanceSquared = GetBoundaryBoundsDistanceSquared(point, boundaryNodes[right]);
-                 if (leftDistanceSquared <= rightDistanceSquared)
-                 {
-                     boundaryQueryStack[stackCount++] = right;
-                     boundaryQueryStack[stackCount++] = left;
-                 }
-                 else
-                 {
-                     boundaryQueryStack[stackCount++] = left;
-                     boundaryQueryStack[stackCount++] = right;
-                 }
-             }
-         }
-
-         return new PointClassification(
-             inside,
-             nearestPoint,
-             nearestNormal,
-             nearestDistanceSquared,
-             nearestBoundaryIndex);
-     }
-
-     internal bool IsNearOpenRimEndpoint(PointClassification classification, float margin)
-     {
-         if (outerBoundaryCount == 0 || classification.BoundaryIndex < 0)
-         {
-             return false;
-         }
-
-         if (classification.BoundaryIndex == 0
-             && (classification.NearestPoint - openingStart).sqrMagnitude <= margin * margin)
-         {
-             return true;
-         }
-
-         return classification.BoundaryIndex == outerBoundaryCount - 1
-             && (classification.NearestPoint - openingEnd).sqrMagnitude <= margin * margin;
-     }
-
-     private bool TrySampleDistanceField(
-         Vector2 point,
-         out float signedDistance,
-         out Vector2 gradient)
-     {
-         var x = (point.x - distanceFieldMinimum.x) / DistanceFieldCellSize;
-         var y = (point.y - distanceFieldMinimum.y) / DistanceFieldCellSize;
-         if (x < 0f || y < 0f || x >= distanceFieldColumns - 1 || y >= distanceFieldRows - 1)
-         {
-             signedDistance = 0f;
-             gradient = Vector2.zero;
-             return false;
-         }
-
-         var cellX = Mathf.FloorToInt(x);
-         var cellY = Mathf.FloorToInt(y);
-         var amountX = x - cellX;
-         var amountY = y - cellY;
-         var bottomLeft = cellY * distanceFieldColumns + cellX;
-         var bottomRight = bottomLeft + 1;
-         var topLeft = bottomLeft + distanceFieldColumns;
-         var topRight = topLeft + 1;
-         signedDistance = Mathf.Lerp(
-             Mathf.Lerp(signedDistanceField[bottomLeft], signedDistanceField[bottomRight], amountX),
-             Mathf.Lerp(signedDistanceField[topLeft], signedDistanceField[topRight], amountX),
-             amountY);
-         gradient = Vector2.Lerp(
-             Vector2.Lerp(distanceFieldGradients[bottomLeft], distanceFieldGradients[bottomRight], amountX),
-             Vector2.Lerp(distanceFieldGradients[topLeft], distanceFieldGradients[topRight], amountX),
-             amountY);
-         return true;
-     }
-
-     private void BuildDistanceField()
-     {
-         for (var y = 0; y < distanceFieldRows; y++)
-         {
-             for (var x = 0; x < distanceFieldColumns; x++)
-             {
-                 var point = distanceFieldMinimum
-                     + new Vector2(x * DistanceFieldCellSize, y * DistanceFieldCellSize);
-                 var inside = ContainsLocal(point);
-                 var nearestDistanceSquared = float.PositiveInfinity;
-                 for (int i = 0, previous = Outline.Length - 1; i < Outline.Length; previous = i++)
-                 {
-                     var start = Outline[previous];
-                     var end = Outline[i];
-                     if (i == 0)
-                     {
-                         continue;
-                     }
-
-                     var segment = end - start;
-                     var lengthSquared = segment.sqrMagnitude;
-                     if (lengthSquared <= Mathf.Epsilon)
-                     {
-                         continue;
-                     }
-
-                     var along = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
-                     var nearestPoint = start + segment * along;
-                     nearestDistanceSquared = Mathf.Min(
-                         nearestDistanceSquared,
-                         (point - nearestPoint).sqrMagnitude);
-                 }
-
-                 foreach (var wall in interiorWalls)
-                 {
-                     if (wall == null || wall.Length < 2)
-                     {
-                         continue;
-                     }
-
-                     for (var i = 0; i < wall.Length - 1; i++)
-                     {
-                         var start = wall[i];
-                         var end = wall[i + 1];
-                         var segment = end - start;
-                         var lengthSquared = segment.sqrMagnitude;
-                         if (lengthSquared <= Mathf.Epsilon)
-                         {
-                             continue;
-                         }
-
-                         var along = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
-                         var nearestPoint = start + segment * along;
-                         nearestDistanceSquared = Mathf.Min(
-                             nearestDistanceSquared,
-                             (point - nearestPoint).sqrMagnitude);
-                     }
-                 }
-
-                 var index = y * distanceFieldColumns + x;
-                 var distance = Mathf.Sqrt(nearestDistanceSquared);
-                 signedDistanceField[index] = inside ? distance : -distance;
-             }
-         }
-
-         for (var y = 0; y < distanceFieldRows; y++)
-         {
-             var previousY = Mathf.Max(0, y - 1);
-             var nextY = Mathf.Min(distanceFieldRows - 1, y + 1);
-             for (var x = 0; x < distanceFieldColumns; x++)
-             {
-                 var previousX = Mathf.Max(0, x - 1);
-                 var nextX = Mathf.Min(distanceFieldColumns - 1, x + 1);
-                 var horizontalDistance =
-                     (nextX - previousX) * DistanceFieldCellSize;
-                 var verticalDistance =
-                     (nextY - previousY) * DistanceFieldCellSize;
-                 var horizontalGradient = (
-                     signedDistanceField[y * distanceFieldColumns + nextX]
-                     - signedDistanceField[y * distanceFieldColumns + previousX])
-                     / horizontalDistance;
-                 var verticalGradient = (
-                     signedDistanceField[nextY * distanceFieldColumns + x]
-                     - signedDistanceField[previousY * distanceFieldColumns + x])
-                     / verticalDistance;
-                 var gradient = new Vector2(horizontalGradient, verticalGradient);
-                 distanceFieldGradients[y * distanceFieldColumns + x] =
-                     gradient.sqrMagnitude > Mathf.Epsilon ? gradient.normalized : Vector2.zero;
-             }
-         }
-     }
-
-     internal Vector2 GetSideNormal(
-         Vector2 point,
-         PointClassification classification,
-         bool shouldBeInside)
-     {
-         var normal = point - classification.NearestPoint;
-         if (normal.sqrMagnitude <= Mathf.Epsilon)
-         {
-             normal = classification.InteriorNormal * (shouldBeInside ? 1f : -1f);
-         }
-         else
-         {
-             normal.Normalize();
-             var inwardDot = Vector2.Dot(normal, classification.InteriorNormal);
-             if (shouldBeInside && inwardDot < 0f)
-             {
-                 normal = classification.InteriorNormal;
-             }
-             else if (!shouldBeInside && inwardDot > 0f)
-             {
-                 normal = -classification.InteriorNormal;
-             }
-         }
-
-         return normal;
-     }
-
-     internal bool TryGetPositionOnSide(
-         Vector2 point,
-         bool shouldBeInside,
-         float radius,
-         out Vector2 corrected)
-     {
-         var bestDistanceSquared = float.PositiveInfinity;
-         var bestPosition = Vector2.zero;
-         var found = false;
-         for (var offsetPass = 0; offsetPass < 4; offsetPass++)
-         {
-             var offset = offsetPass == 0
-                 ? radius + 0.02f
-                 : offsetPass == 1
-                     ? radius * 0.75f
-                     : offsetPass == 2
-                         ? radius * 0.5f
-                         : 0.1f;
-             foreach (var boundary in boundaries)
-             {
-                 var segment = boundary.Segment;
-                 var lengthSquared = boundary.LengthSquared;
-                 if (lengthSquared <= Mathf.Epsilon)
-                 {
-                     continue;
-                 }
-
-                 var along = Mathf.Clamp01(Vector2.Dot(point - boundary.Start, segment) / lengthSquared);
-                 var closest = boundary.Start + segment * along;
-                 var direction = shouldBeInside
-                     ? boundary.InteriorNormal
-                     : -boundary.InteriorNormal;
-                 var candidate = closest + direction * offset;
-                 if (Contains(candidate) != shouldBeInside)
-                 {
-                     continue;
-                 }
-
-                 var distanceSquared = (candidate - point).sqrMagnitude;
-                 if (distanceSquared < bestDistanceSquared)
-                 {
-                     bestDistanceSquared = distanceSquared;
-                     bestPosition = candidate;
-                     found = true;
-                 }
-             }
-
-             if (found)
-             {
-                 corrected = bestPosition;
-                 return true;
-             }
-         }
-
-         if (shouldBeInside)
-         {
-             corrected = ToRootPoint(interiorFallback);
-             return Contains(corrected);
-         }
-
-         corrected = Vector2.zero;
-         return false;
-     }
-
-     private void BuildBoundaryTree()
-     {
-         if (boundaries.Length == 0)
-         {
-             return;
-         }
-
-         for (var i = 0; i < boundaryOrder.Length; i++)
-         {
-             boundaryOrder[i] = i;
-         }
-
-         boundaryNodeCount = 0;
-         BuildBoundaryTreeNode(0, boundaryOrder.Length);
-         RefitBoundaryTree();
-     }
-
-     private int BuildBoundaryTreeNode(int first, int count)
-     {
-         var nodeIndex = boundaryNodeCount++;
-         if (count == 1)
-         {
-             boundaryNodes[nodeIndex] = new BoundaryNode(-1, -1, boundaryOrder[first]);
-             return nodeIndex;
-         }
-
-         var firstCenter = boundaries[boundaryOrder[first]].Center;
-         var minimumCenter = firstCenter;
-         var maximumCenter = firstCenter;
-         for (var i = first + 1; i < first + count; i++)
-         {
-             var center = boundaries[boundaryOrder[i]].Center;
-             minimumCenter = Vector2.Min(minimumCenter, center);
-             maximumCenter = Vector2.Max(maximumCenter, center);
-         }
-
-         var sortByX = maximumCenter.x - minimumCenter.x >= maximumCenter.y - minimumCenter.y;
-         SortBoundaryOrder(first, count, sortByX);
-         var leftCount = count / 2;
-         var left = BuildBoundaryTreeNode(first, leftCount);
-         var right = BuildBoundaryTreeNode(first + leftCount, count - leftCount);
-         boundaryNodes[nodeIndex] = new BoundaryNode(left, right, -1);
-         return nodeIndex;
-     }
-
-     private void SortBoundaryOrder(int first, int count, bool sortByX)
-     {
-         var end = first + count;
-         for (var i = first + 1; i < end; i++)
-         {
-             var boundaryIndex = boundaryOrder[i];
-             var center = boundaries[boundaryIndex].Center;
-             var coordinate = sortByX ? center.x : center.y;
-             var insertAt = i;
-             while (insertAt > first)
-             {
-                 var previousIndex = boundaryOrder[insertAt - 1];
-                 var previousCenter = boundaries[previousIndex].Center;
-                 var previousCoordinate = sortByX ? previousCenter.x : previousCenter.y;
-                 if (previousCoordinate < coordinate
-                     || (previousCoordinate == coordinate && previousIndex < boundaryIndex))
-                 {
-                     break;
-                 }
-
-                 boundaryOrder[insertAt] = previousIndex;
-                 insertAt--;
-             }
-
-             boundaryOrder[insertAt] = boundaryIndex;
-         }
-     }
-
-     private void RefitBoundaryTree()
-     {
-         for (var nodeIndex = boundaryNodeCount - 1; nodeIndex >= 0; nodeIndex--)
-         {
-             var node = boundaryNodes[nodeIndex];
-             if (node.BoundaryIndex >= 0)
-             {
-                 var boundary = boundaries[node.BoundaryIndex];
-                 node.Minimum = Vector2.Min(boundary.Start, boundary.End);
-                 node.Maximum = Vector2.Max(boundary.Start, boundary.End);
-             }
-             else
-             {
-                 var left = boundaryNodes[node.LeftChild];
-                 var right = boundaryNodes[node.RightChild];
-                 node.Minimum = Vector2.Min(left.Minimum, right.Minimum);
-                 node.Maximum = Vector2.Max(left.Maximum, right.Maximum);
-             }
-
-             boundaryNodes[nodeIndex] = node;
-         }
-     }
-
-     private static bool IsOutsideNearestRange(Vector2 point, BoundaryNode node, float nearestDistanceSquared)
-     {
-         if (float.IsPositiveInfinity(nearestDistanceSquared))
-         {
-             return false;
-         }
-
-         var margin = Mathf.Max(
-             0.001f,
-             Mathf.Max(
-                 Mathf.Max(Mathf.Abs(point.x), Mathf.Abs(point.y)),
-                 Mathf.Max(
-                     Mathf.Max(Mathf.Abs(node.Minimum.x), Mathf.Abs(node.Minimum.y)),
-                     Mathf.Max(Mathf.Abs(node.Maximum.x), Mathf.Abs(node.Maximum.y))))
-             * 0.000001f);
-         var deltaX = point.x < node.Minimum.x
-             ? Mathf.Max(0f, node.Minimum.x - point.x - margin)
-             : point.x > node.Maximum.x
-                 ? Mathf.Max(0f, point.x - node.Maximum.x - margin)
-                 : 0f;
-         var deltaY = point.y < node.Minimum.y
-             ? Mathf.Max(0f, node.Minimum.y - point.y - margin)
-             : point.y > node.Maximum.y
-                 ? Mathf.Max(0f, point.y - node.Maximum.y - margin)
-                 : 0f;
-         return deltaX * deltaX + deltaY * deltaY > nearestDistanceSquared;
-     }
-
-     private static float GetBoundaryBoundsDistanceSquared(Vector2 point, BoundaryNode node)
-     {
-         var deltaX = point.x < node.Minimum.x
-             ? node.Minimum.x - point.x
-             : point.x > node.Maximum.x
-                 ? point.x - node.Maximum.x
-                 : 0f;
-         var deltaY = point.y < node.Minimum.y
-             ? node.Minimum.y - point.y
-             : point.y > node.Maximum.y
-                 ? point.y - node.Maximum.y
-                 : 0f;
-         return deltaX * deltaX + deltaY * deltaY;
-     }
-
-     internal bool TryConstrainBelowPiston(
-         Vector2 rootPoint,
-         float pistonLocalY,
-         float radius,
-         out Vector2 correctedPoint)
-     {
-         var localPoint = ToLocalPoint(rootPoint);
-         var maximumCenterY = pistonLocalY - radius / rootUnitsPerLocalUnit;
-         if (localPoint.y <= maximumCenterY)
-         {
-             correctedPoint = rootPoint;
-             return false;
-         }
-
-         localPoint.y = maximumCenterY;
-         correctedPoint = ToRootPoint(localPoint);
-         return true;
-     }
-
-     internal bool Contains(Vector2 rootPoint)
-     {
-         if (Outline.Length < 3)
-         {
-             return false;
-         }
-
-         return ContainsLocal(ToLocalPoint(rootPoint));
-     }
-
-     private Vector2 ToLocalPoint(Vector2 rootPoint)
-     {
-         var localPoint = rootToContainerMatrix.MultiplyPoint3x4(
-             new Vector3(rootPoint.x, rootPoint.y, 0f));
-         return new Vector2(localPoint.x, localPoint.y);
-     }
-
-     private Vector2 FindInteriorFallback()
-     {
-         if (Outline.Length == 0)
-         {
-             return Vector2.zero;
-         }
-
-         var centroid = Vector2.zero;
-         foreach (var point in Outline)
-         {
-             centroid += point;
-         }
-
-         centroid /= Outline.Length;
-         if (ContainsLocal(centroid))
-         {
-             return centroid;
-         }
-
-         var minimum = Outline[0];
-         var maximum = minimum;
-         foreach (var point in Outline)
-         {
-             minimum = Vector2.Min(minimum, point);
-             maximum = Vector2.Max(maximum, point);
-         }
-
-         const int samplesPerAxis = 24;
-         for (var y = 0; y < samplesPerAxis; y++)
-         {
-             for (var x = 0; x < samplesPerAxis; x++)
-             {
-                 var sample = new Vector2(
-                     Mathf.Lerp(minimum.x, maximum.x, (x + 0.5f) / samplesPerAxis),
-                     Mathf.Lerp(minimum.y, maximum.y, (y + 0.5f) / samplesPerAxis));
-                 if (ContainsLocal(sample))
-                 {
-                     return sample;
-                 }
-             }
-         }
-
-         return centroid;
-     }
-
-     private bool ContainsLocal(Vector2 point)
-     {
-         if (!IsInsidePolygon(point, Outline))
-         {
-             return false;
-         }
-
-         foreach (var wall in interiorWalls)
-         {
-             if (wall != null && wall.Length >= 3 && IsInsidePolygon(point, wall))
-             {
-                 return false;
-             }
-         }
-
-         return true;
-     }
-
-     private static bool IsInsidePolygon(Vector2 point, Vector2[] outline)
-     {
-         var inside = false;
-         for (int i = 0, previous = outline.Length - 1; i < outline.Length; previous = i++)
-         {
-             var currentPoint = outline[i];
-             var previousPoint = outline[previous];
-             if ((currentPoint.y > point.y) != (previousPoint.y > point.y)
-                 && point.x < (previousPoint.x - currentPoint.x)
-                 * (point.y - currentPoint.y)
-                 / (previousPoint.y - currentPoint.y)
-                 + currentPoint.x)
-             {
-                 inside = !inside;
-             }
-         }
-
-         return inside;
-     }
+        private readonly RectTransform root;
+        private readonly RectTransform transform;
+        private readonly Vector2[][] interiorWalls;
+        private readonly Vector2[] transformedOutline;
+        private readonly List<Vector2[]> transformedInteriorWalls = new List<Vector2[]>();
+        private Rect paddedInteriorRectangle;
+        private float maximumDropRadius;
+
+        internal ContainerShape(
+            RectTransform root,
+            RectTransform transform,
+            Vector2[] outline,
+            Vector2[][] interiorWalls)
+        {
+            this.root = root;
+            this.transform = transform;
+            Outline = outline ?? Array.Empty<Vector2>();
+            this.interiorWalls = interiorWalls ?? Array.Empty<Vector2[]>();
+            transformedOutline = new Vector2[Outline.Length];
+            RefreshBoundaries();
+        }
+
+        internal Vector2[] Outline { get; }
+        internal RectTransform Transform => transform;
+        internal Vector2 Minimum { get; private set; }
+        internal Vector2 Maximum { get; private set; }
+        internal Vector2 Center { get; private set; }
+
+        internal Vector2 ToRootPoint(Vector2 localPoint)
+        {
+            return root.InverseTransformPoint(transform.TransformPoint(localPoint));
+        }
+
+        internal void SetMaximumDropRadius(float radius)
+        {
+            maximumDropRadius = radius;
+        }
+
+        internal void RefreshBoundaries()
+        {
+            Center = ToRootPoint(Vector2.zero);
+            transformedInteriorWalls.Clear();
+
+            Minimum = Vector2.zero;
+            Maximum = Vector2.zero;
+            for (var i = 0; i < transformedOutline.Length; i++)
+            {
+                transformedOutline[i] = ToRootPoint(Outline[i]);
+                if (i == 0)
+                {
+                    Minimum = transformedOutline[i];
+                    Maximum = transformedOutline[i];
+                }
+                else
+                {
+                    Minimum = Vector2.Min(Minimum, transformedOutline[i]);
+                    Maximum = Vector2.Max(Maximum, transformedOutline[i]);
+                }
+            }
+
+            foreach (var wall in interiorWalls)
+            {
+                if (wall == null || wall.Length < 2)
+                {
+                    continue;
+                }
+
+                var transformedWall = new Vector2[wall.Length];
+                for (var i = 0; i < wall.Length; i++)
+                {
+                    transformedWall[i] = ToRootPoint(wall[i]);
+                    Minimum = Vector2.Min(Minimum, transformedWall[i]);
+                    Maximum = Vector2.Max(Maximum, transformedWall[i]);
+                }
+                transformedInteriorWalls.Add(transformedWall);
+            }
+
+            paddedInteriorRectangle = Rect.MinMaxRect(
+                Minimum.x + maximumDropRadius,
+                Minimum.y + maximumDropRadius,
+                Maximum.x - maximumDropRadius,
+                Maximum.y - maximumDropRadius);
+        }
+
+        internal bool IsInsidePaddedRectangle(Vector2 rootPoint)
+        {
+            return paddedInteriorRectangle.Contains(rootPoint);
+        }
+
+        internal PointClassification Classify(Vector2 point)
+        {
+            var inside = Contains(point);
+            var nearestDistanceSquared = float.PositiveInfinity;
+            nearestDistanceSquared = GetNearestDistanceSquared(point, transformedOutline, false);
+            foreach (var wall in transformedInteriorWalls)
+            {
+                nearestDistanceSquared = Mathf.Min(
+                    nearestDistanceSquared,
+                    GetNearestDistanceSquared(point, wall, true));
+            }
+
+            return new PointClassification(inside, nearestDistanceSquared);
+        }
+
+        private float GetNearestDistanceSquared(Vector2 point, Vector2[] points, bool closed)
+        {
+            if (points.Length < 2)
+            {
+                return float.PositiveInfinity;
+            }
+
+            var nearest = float.PositiveInfinity;
+            var segmentCount = closed ? points.Length : points.Length - 1;
+            for (var i = 0; i < segmentCount; i++)
+            {
+                var start = points[i];
+                var end = points[closed ? (i + 1) % points.Length : i + 1];
+                var segment = end - start;
+                var lengthSquared = segment.sqrMagnitude;
+                if (lengthSquared <= Mathf.Epsilon)
+                {
+                    continue;
+                }
+
+                var amount = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
+                var nearestPoint = start + segment * amount;
+                nearest = Mathf.Min(nearest, (point - nearestPoint).sqrMagnitude);
+            }
+
+            return nearest;
+        }
+
+        internal bool Contains(Vector2 rootPoint)
+        {
+            if (transformedOutline.Length < 3)
+            {
+                return false;
+            }
+
+            if (!IsInsidePolygon(rootPoint, transformedOutline))
+            {
+                return false;
+            }
+
+            foreach (var wall in transformedInteriorWalls)
+            {
+                if (wall.Length >= 3 && IsInsidePolygon(rootPoint, wall))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsInsidePolygon(Vector2 point, Vector2[] outline)
+        {
+            var inside = false;
+            for (int i = 0, previous = outline.Length - 1;
+                i < outline.Length;
+                previous = i++)
+            {
+                var current = outline[i];
+                var previousPoint = outline[previous];
+                if ((current.y > point.y) != (previousPoint.y > point.y)
+                    && point.x < (previousPoint.x - current.x)
+                        * (point.y - current.y)
+                        / (previousPoint.y - current.y) + current.x)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
     }
 
     private readonly struct PointClassification
     {
-     internal PointClassification(
-         bool isInside,
-         Vector2 nearestPoint,
-         Vector2 interiorNormal,
-         float distanceSquared,
-         int boundaryIndex)
-     {
-         IsInside = isInside;
-         NearestPoint = nearestPoint;
-         InteriorNormal = interiorNormal;
-         DistanceSquared = distanceSquared;
-         BoundaryIndex = boundaryIndex;
-     }
-
-     internal bool IsInside { get; }
-     internal Vector2 NearestPoint { get; }
-     internal Vector2 InteriorNormal { get; }
-     internal float DistanceSquared { get; }
-     internal int BoundaryIndex { get; }
-    }
-
-    private readonly struct BoundarySegment
-    {
-     internal BoundarySegment(Vector2 start, Vector2 end, float interiorOrientation)
-     {
-         Start = start;
-         End = end;
-         Segment = end - start;
-         LengthSquared = Segment.sqrMagnitude;
-         Center = (start + end) * 0.5f;
-         InteriorNormal = new Vector2(-Segment.y, Segment.x).normalized * interiorOrientation;
-     }
-
-     internal readonly Vector2 Start;
-     internal readonly Vector2 End;
-     internal readonly Vector2 Segment;
-     internal readonly Vector2 Center;
-     internal readonly float LengthSquared;
-     internal readonly Vector2 InteriorNormal;
-    }
-
-    private struct BoundaryNode
-    {
-     internal BoundaryNode(int leftChild, int rightChild, int boundaryIndex)
-     {
-         LeftChild = leftChild;
-         RightChild = rightChild;
-         BoundaryIndex = boundaryIndex;
-         Minimum = Vector2.zero;
-         Maximum = Vector2.zero;
-     }
-
-     internal int LeftChild;
-     internal int RightChild;
-     internal int BoundaryIndex;
-     internal Vector2 Minimum;
-     internal Vector2 Maximum;
-    }
-}
-
-internal sealed class LiquidSurfaceGraphic : MaskableGraphic
-{
-    private Texture densityTexture;
-    private Texture liquidColorTexture;
-    private Texture2D densityUploadTexture;
-    private RenderTexture densityRenderTexture;
-    private ComputeBuffer densityAccumulationBuffer;
-    private ComputeBuffer colorAccumulationBuffer;
-    private ComputeBuffer computeDropDataBuffer;
-    private ComputeBuffer computeDropRadiusBuffer;
-    private ComputeBuffer computeDropColorBuffer;
-    private ComputeBuffer computeDropOpacityBuffer;
-    private Material surfaceMaterial;
-
-    public override Texture mainTexture => densityTexture ? densityTexture : s_WhiteTexture;
-
-    internal void SetDensityTexture(Texture texture)
-    {
-        densityTexture = texture;
-        densityRenderTexture = texture as RenderTexture;
-        SetVerticesDirty();
-    }
-
-    internal void SetLiquidColorTexture(Texture texture)
-    {
-        liquidColorTexture = texture;
-        if (surfaceMaterial)
+        internal PointClassification(bool isInside, float distanceSquared)
         {
-            surfaceMaterial.SetTexture("_LiquidColorTex", texture);
-        }
-    }
-
-    internal void SetSurfaceMaterial(Material material)
-    {
-        surfaceMaterial = material;
-        this.material = material;
-        if (liquidColorTexture)
-        {
-            surfaceMaterial.SetTexture("_LiquidColorTex", liquidColorTexture);
-        }
-    }
-
-    internal void SetColorTransitionSharpness(float sharpness)
-    {
-        if (surfaceMaterial)
-        {
-            surfaceMaterial.SetFloat("_ColorTransitionSharpness", sharpness);
-            SetMaterialDirty();
-        }
-    }
-
-    internal void SetDensityUploadTexture(Texture2D texture)
-    {
-        densityUploadTexture = texture;
-    }
-
-    internal void SetComputeBuffers(
-        ComputeBuffer accumulation,
-        ComputeBuffer dropData,
-        ComputeBuffer dropRadii,
-        ComputeBuffer dropColors,
-        ComputeBuffer dropOpacities,
-        ComputeBuffer colorAccumulation)
-    {
-        densityAccumulationBuffer = accumulation;
-        computeDropDataBuffer = dropData;
-        computeDropRadiusBuffer = dropRadii;
-        computeDropColorBuffer = dropColors;
-        computeDropOpacityBuffer = dropOpacities;
-        colorAccumulationBuffer = colorAccumulation;
-    }
-
-    protected override void OnPopulateMesh(VertexHelper vertexHelper)
-    {
-        vertexHelper.Clear();
-        var rect = rectTransform.rect;
-        var vertices = new UIVertex[4];
-        vertices[0] = CreateVertex(new Vector2(rect.xMin, rect.yMin), new Vector2(0f, 0f));
-        vertices[1] = CreateVertex(new Vector2(rect.xMin, rect.yMax), new Vector2(0f, 1f));
-        vertices[2] = CreateVertex(new Vector2(rect.xMax, rect.yMax), new Vector2(1f, 1f));
-        vertices[3] = CreateVertex(new Vector2(rect.xMax, rect.yMin), new Vector2(1f, 0f));
-        vertexHelper.AddUIVertexQuad(vertices);
-    }
-
-    private UIVertex CreateVertex(Vector2 position, Vector2 uv)
-    {
-        var vertex = UIVertex.simpleVert;
-        vertex.color = color;
-        vertex.position = position;
-        vertex.uv0 = uv;
-        return vertex;
-    }
-
-    protected override void OnDestroy()
-    {
-        if (densityRenderTexture)
-        {
-            densityRenderTexture.Release();
-            Destroy(densityRenderTexture);
-            densityRenderTexture = null;
-            densityTexture = null;
-        }
-        else if (densityTexture)
-        {
-            Destroy(densityTexture);
-            densityTexture = null;
+            IsInside = isInside;
+            DistanceSquared = distanceSquared;
         }
 
-        if (densityUploadTexture)
-        {
-            Destroy(densityUploadTexture);
-            densityUploadTexture = null;
-        }
-        if (liquidColorTexture is RenderTexture colorRenderTexture)
-        {
-            colorRenderTexture.Release();
-            Destroy(colorRenderTexture);
-        }
-        else if (liquidColorTexture)
-        {
-            Destroy(liquidColorTexture);
-        }
-        liquidColorTexture = null;
-
-        densityAccumulationBuffer?.Release();
-        densityAccumulationBuffer = null;
-        colorAccumulationBuffer?.Release();
-        colorAccumulationBuffer = null;
-        computeDropDataBuffer?.Release();
-        computeDropDataBuffer = null;
-        computeDropRadiusBuffer?.Release();
-        computeDropRadiusBuffer = null;
-        computeDropColorBuffer?.Release();
-        computeDropColorBuffer = null;
-        computeDropOpacityBuffer?.Release();
-        computeDropOpacityBuffer = null;
-        if (surfaceMaterial)
-        {
-            Destroy(surfaceMaterial);
-            surfaceMaterial = null;
-        }
-
-        base.OnDestroy();
-    }
-}
-
-internal sealed class LiquidDropGraphic : MaskableGraphic
-{
-    private const int CircleSegmentCount = 12;
-    private static readonly Vector2[] UnitCircle = CreateUnitCircle();
-    private Vector2[] positions;
-    private Vector2 localOffset;
-    private int start;
-    private int count;
-    private float radius;
-    private byte[] volumes;
-    private Vector4[] colors;
-
-    internal void SetDrops(
-        Vector2[] dropPositions,
-        byte[] dropVolumes,
-        Vector4[] dropColors,
-        int first,
-        int length,
-        float dropRadius,
-        Vector2 offset)
-    {
-        positions = dropPositions;
-        volumes = dropVolumes;
-        colors = dropColors;
-        start = first;
-        count = length;
-        radius = dropRadius;
-        localOffset = offset;
-        SetVerticesDirty();
+        internal bool IsInside { get; }
+        internal float DistanceSquared { get; }
     }
 
-    protected override void OnPopulateMesh(VertexHelper vertexHelper)
-    {
-        vertexHelper.Clear();
-        if (positions == null || count <= 0)
-        {
-            return;
-        }
-
-        for (var drop = 0; drop < count; drop++)
-        {
-            var dropIndex = start + drop;
-            var center = positions[dropIndex] - localOffset;
-            var dropRadius = radius * Mathf.Sqrt(Mathf.Max(1, volumes[start + drop]));
-            var dropColor = colors[start + drop];
-            AddDropCircle(vertexHelper, center, dropRadius, dropColor);
-        }
-    }
-
-    private void AddDropCircle(
-        VertexHelper vertexHelper,
-        Vector2 center,
-        float dropRadius,
-        Vector4 dropColor)
-    {
-        var centerIndex = vertexHelper.currentVertCount;
-        AddVertex(vertexHelper, center, dropColor);
-        for (var segment = 0; segment < UnitCircle.Length; segment++)
-        {
-            AddVertex(vertexHelper, center + UnitCircle[segment] * dropRadius, dropColor);
-        }
-
-        for (var segment = 0; segment < UnitCircle.Length; segment++)
-        {
-            var next = (segment + 1) % UnitCircle.Length;
-            vertexHelper.AddTriangle(centerIndex, centerIndex + 1 + segment, centerIndex + 1 + next);
-        }
-    }
-
-    private void AddVertex(VertexHelper vertexHelper, Vector2 position, Vector4 dropColor)
-    {
-        var vertex = UIVertex.simpleVert;
-        vertex.color = new Color(dropColor.x, dropColor.y, dropColor.z, 1f) * color;
-        vertex.position = position;
-        vertex.uv0 = new Vector2(0.5f, 0.5f);
-        vertexHelper.AddVert(vertex);
-    }
-
-    private static Vector2[] CreateUnitCircle()
-    {
-        var points = new Vector2[CircleSegmentCount];
-        for (var i = 0; i < points.Length; i++)
-        {
-            var angle = i * Mathf.PI * 2f / points.Length;
-            points[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        }
-
-        return points;
-    }
 }
