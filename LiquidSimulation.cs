@@ -55,6 +55,7 @@ internal sealed partial class LiquidSimulation
     private readonly string[] liquidIds;
     private readonly Vector4[] liquidTypeColors;
     private readonly float[] liquidTypeDensities;
+    private readonly bool[] liquidTypeIsMercury;
     private readonly float[] initialSimulatedLiquidAmounts;
     private readonly float[] containerInflowTotals = new float[2];
     private readonly float[] remainingProfileAmounts;
@@ -67,6 +68,7 @@ internal sealed partial class LiquidSimulation
     private byte[] dropVolumes = new byte[MaximumDrops];
     private byte[] containerAssignments = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
+    private float[] dropMaterialWeights = new float[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private int[] unitNext = new int[MaximumDrops];
@@ -155,6 +157,7 @@ internal sealed partial class LiquidSimulation
         liquidIds = new string[liquidTypeCapacity];
         liquidTypeColors = new Vector4[liquidTypeCapacity];
         liquidTypeDensities = new float[liquidTypeCapacity];
+        liquidTypeIsMercury = new bool[liquidTypeCapacity];
         initialSimulatedLiquidAmounts = new float[2 * liquidTypeCapacity];
         remainingProfileAmounts = new float[profileEntryCapacity];
         spawnWeightTotals = new float[3];
@@ -398,6 +401,8 @@ internal sealed partial class LiquidSimulation
                         liquid.Color.g,
                         liquid.Color.b,
                         GetLiquidAlpha(liquid.LiquidId));
+                    liquidTypeIsMercury[typeIndex] =
+                        LiquidDensityCatalog.MatchesIdentifier(liquid.LiquidId, "mercury");
                     if (!LiquidDensityCatalog.TryGetDensity(liquid.LiquidId, out liquidTypeDensities[typeIndex]))
                     {
                         liquidTypeDensities[typeIndex] = LiquidDensityCatalog.DefaultDensity;
@@ -557,7 +562,7 @@ internal sealed partial class LiquidSimulation
 
         dropUnitHeads[dropIndex] = head;
         dropUnitTails[dropIndex] = tail;
-        dropColors[dropIndex] = GetColorForUnits(head);
+        dropColors[dropIndex] = GetColorForUnits(head, out dropMaterialWeights[dropIndex]);
     }
 
     private int SelectInitialProfileEntry(int containerIndex, ref int cursor)
@@ -643,7 +648,7 @@ internal sealed partial class LiquidSimulation
 
         dropUnitHeads[dropIndex] = head;
         dropUnitTails[dropIndex] = tail;
-        dropColors[dropIndex] = GetColorForUnits(head);
+        dropColors[dropIndex] = GetColorForUnits(head, out dropMaterialWeights[dropIndex]);
     }
 
     private int SelectSpawnLiquidType(int assignment)
@@ -730,10 +735,11 @@ internal sealed partial class LiquidSimulation
         tail = unit;
     }
 
-    private Vector4 GetColorForUnits(int head)
+    private Vector4 GetColorForUnits(int head, out float mercuryWeight)
     {
         var color = Vector4.zero;
         var amountTotal = 0f;
+        var mercuryAmount = 0f;
         for (var unit = head; unit >= 0; unit = unitNext[unit])
         {
             for (var component = unitComponentHeads[unit];
@@ -741,11 +747,17 @@ internal sealed partial class LiquidSimulation
                 component = componentNext[component])
             {
                 var amount = componentAmounts[component];
-                color += liquidTypeColors[componentTypeIndices[component]] * amount;
+                var typeIndex = componentTypeIndices[component];
+                color += liquidTypeColors[typeIndex] * amount;
+                if (liquidTypeIsMercury[typeIndex])
+                {
+                    mercuryAmount += amount;
+                }
                 amountTotal += amount;
             }
         }
 
+        mercuryWeight = amountTotal > 0f ? mercuryAmount / amountTotal : 0f;
         return amountTotal > 0f
             ? new Vector4(
                 color.x / amountTotal,
@@ -834,7 +846,6 @@ internal sealed partial class LiquidSimulation
     {
         Array.Clear(containerInflowTotals, 0, containerInflowTotals.Length);
         SetSurfaceShaderEnabled(true);
-        SetColorTransitionSharpness(0f);
         SetSimulationFrozen(frozen);
     }
 
@@ -865,14 +876,6 @@ internal sealed partial class LiquidSimulation
         DebugLog.Write(
             $"Liquid surface shader {(surfaceShaderEnabled ? "enabled" : "disabled")}; "
             + $"individual drop rendering {(surfaceShaderEnabled ? "disabled" : "enabled")}.");
-    }
-
-    internal void SetColorTransitionSharpness(float sharpness)
-    {
-        if (!headless)
-        {
-            surfaceGraphic.SetColorTransitionSharpness(sharpness);
-        }
     }
 
     internal int TryTransferNearestDrop(
@@ -993,7 +996,9 @@ internal sealed partial class LiquidSimulation
             unitNext[movedTail] = -1;
             dropUnitHeads[closestDrop] = remainingHead;
             dropVolumes[closestDrop] = (byte)(sourceVolume - transferVolume);
-            dropColors[closestDrop] = GetColorForUnits(remainingHead);
+            dropColors[closestDrop] = GetColorForUnits(
+                remainingHead,
+                out dropMaterialWeights[closestDrop]);
 
             var transferredDrop = count++;
             positions[transferredDrop] = destinationPosition;
@@ -1002,7 +1007,9 @@ internal sealed partial class LiquidSimulation
             dropIds[transferredDrop] = nextDropId++;
             dropVolumes[transferredDrop] = (byte)transferVolume;
             containerAssignments[transferredDrop] = destinationAssignment;
-            dropColors[transferredDrop] = GetColorForUnits(movedHead);
+            dropColors[transferredDrop] = GetColorForUnits(
+                movedHead,
+                out dropMaterialWeights[transferredDrop]);
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
         }
@@ -1012,7 +1019,9 @@ internal sealed partial class LiquidSimulation
             previousPositions[closestDrop] = destinationPosition;
             velocities[closestDrop] = outsideVelocity;
             containerAssignments[closestDrop] = destinationAssignment;
-            dropColors[closestDrop] = GetColorForUnits(dropUnitHeads[closestDrop]);
+            dropColors[closestDrop] = GetColorForUnits(
+                dropUnitHeads[closestDrop],
+                out dropMaterialWeights[closestDrop]);
         }
 
         if (destinationContainerIndex >= 0)
