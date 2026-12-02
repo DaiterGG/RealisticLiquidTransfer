@@ -91,22 +91,17 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void RefreshContainerGeometry()
+    private void RefreshContainerGeometry(RectTransform transform = null)
     {
         foreach (var container in containers)
         {
-            container.RefreshBoundaries();
-        }
-    }
-
-    private void RefreshContainerGeometry(RectTransform transform)
-    {
-        foreach (var container in containers)
-        {
-            if (container.Transform == transform)
+            if (transform == null || container.Transform == transform)
             {
                 container.RefreshBoundaries();
-                return;
+                if (transform != null)
+                {
+                    return;
+                }
             }
         }
     }
@@ -125,6 +120,19 @@ internal sealed partial class LiquidSimulation
         return 0;
     }
 
+    private int GetContainerIndexAtPoint(Vector2 point)
+    {
+        for (var i = 0; i < containers.Length; i++)
+        {
+            if (containers[i].Contains(point))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     internal int GetContainerDropCount(int containerIndex)
     {
         if ((uint)containerIndex >= containers.Length)
@@ -132,11 +140,35 @@ internal sealed partial class LiquidSimulation
             throw new ArgumentOutOfRangeException(nameof(containerIndex));
         }
 
-        var assignment = (byte)(containerIndex + 1);
+        return GetContainerDropCount(containerIndex, true);
+    }
+
+    internal int[] GetFinalContainerDropCounts()
+    {
+        return GetContainerDropCounts(false);
+    }
+
+    private int[] GetContainerDropCounts(bool byAssignment)
+    {
+        var finalCounts = new int[containers.Length];
+        for (var i = 0; i < count; i++)
+        {
+            var containerIndex = GetContainerIndexForDrop(i, byAssignment);
+            if ((uint)containerIndex < finalCounts.Length)
+            {
+                finalCounts[containerIndex] += dropVolumes[i];
+            }
+        }
+
+        return finalCounts;
+    }
+
+    private int GetContainerDropCount(int containerIndex, bool byAssignment)
+    {
         var assignedCount = 0;
         for (var i = 0; i < count; i++)
         {
-            if (containerAssignments[i] == assignment)
+            if (GetContainerIndexForDrop(i, byAssignment) == containerIndex)
             {
                 assignedCount += dropVolumes[i];
             }
@@ -145,43 +177,18 @@ internal sealed partial class LiquidSimulation
         return assignedCount;
     }
 
-    internal int[] GetFinalContainerDropCounts()
+    private int GetContainerIndexForDrop(int drop, bool byAssignment)
     {
-        var finalCounts = new int[containers.Length];
-        for (var i = 0; i < count; i++)
-        {
-            var position = positions[i];
-            var inReceiver = containers[0].Contains(position);
-            var inSource = containers[1].Contains(position);
-            if (inReceiver && inSource)
-            {
-                var assignment = containerAssignments[i];
-                finalCounts[assignment == 2 ? 1 : 0] += dropVolumes[i];
-            }
-            else if (inReceiver)
-            {
-                finalCounts[0] += dropVolumes[i];
-            }
-            else if (inSource)
-            {
-                finalCounts[1] += dropVolumes[i];
-            }
-        }
-
-        return finalCounts;
+        return byAssignment
+            ? containerAssignments[drop] > 0
+                ? containerAssignments[drop] - 1
+                : -1
+            : GetContainingContainerIndex(positions[drop], drop);
     }
 
     internal bool IsInsideContainer(Vector2 point)
     {
-        foreach (var container in containers)
-        {
-            if (container.Contains(point))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return GetContainerIndexAtPoint(point) >= 0;
     }
 
     internal bool ContainsContainer(int containerIndex, Vector2 point)
@@ -268,7 +275,6 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            containerPoseChanged[containerIndex] = true;
             var assignment = (byte)(containerIndex + 1);
             for (var i = 0; i < count; i++)
             {
@@ -316,13 +322,6 @@ internal sealed partial class LiquidSimulation
             if (containers[containerIndex].Transform != transform)
             {
                 continue;
-            }
-
-            if ((influence.x > 0f || influence.y > 0f)
-                && (previousPosition != currentPosition
-                    || !Mathf.Approximately(previousAngle, currentAngle)))
-            {
-                containerPoseChanged[containerIndex] = true;
             }
 
             var assignment = (byte)(containerIndex + 1);

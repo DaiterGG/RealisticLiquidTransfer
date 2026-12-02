@@ -246,7 +246,6 @@ internal sealed partial class LiquidSimulation
             new ContainerShape(root, firstContainer, firstOutline, firstInteriorWalls),
             new ContainerShape(root, secondContainer, secondOutline, secondInteriorWalls)
         };
-        containerPoseChanged = new bool[containers.Length];
         containerDropSizes = new[]
         {
             GetDropSizeForCapacity(firstCapacity),
@@ -299,16 +298,7 @@ internal sealed partial class LiquidSimulation
         Array.Clear(amounts, 0, initialSimulatedLiquidAmounts.Length);
         for (var drop = 0; drop < count; drop++)
         {
-            var position = positions[drop];
-            var inReceiver = containers[0].Contains(position);
-            var inSource = containers[1].Contains(position);
-            var containerIndex = inReceiver && inSource
-                ? (containerAssignments[drop] == 2 ? 1 : 0)
-                : inReceiver
-                    ? 0
-                    : inSource
-                        ? 1
-                        : -1;
+            var containerIndex = GetContainingContainerIndex(positions[drop], drop);
             if (containerIndex < 0)
             {
                 continue;
@@ -337,17 +327,7 @@ internal sealed partial class LiquidSimulation
         var amount = 0f;
         for (var drop = 0; drop < count; drop++)
         {
-            var position = positions[drop];
-            var inReceiver = containers[0].Contains(position);
-            var inSource = containers[1].Contains(position);
-            var assignedContainerIndex = inReceiver && inSource
-                ? (containerAssignments[drop] == 2 ? 1 : 0)
-                : inReceiver
-                    ? 0
-                    : inSource
-                        ? 1
-                        : -1;
-            if (assignedContainerIndex != containerIndex)
+            if (GetContainingContainerIndex(positions[drop], drop) != containerIndex)
             {
                 continue;
             }
@@ -1198,11 +1178,6 @@ internal sealed partial class LiquidSimulation
             steps++;
         }
 
-        if (steps > 0)
-        {
-            Array.Clear(containerPoseChanged, 0, containerPoseChanged.Length);
-        }
-
 #if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
         if (topSeededDropId != 0 && DebugLog.IsFileEnabled)
         {
@@ -1434,17 +1409,19 @@ internal sealed partial class LiquidSimulation
     private float GetDropRadius(int index)
     {
         var assignment = containerAssignments[index];
-        var multiplier = assignment > 0 && assignment <= containerDropRadiusMultipliers.Length
-            ? containerDropRadiusMultipliers[assignment - 1]
-            : 1f;
-        return dropRadius * Mathf.Sqrt(Mathf.Max(1, dropVolumes[index])) * multiplier;
+        return GetContainerDropRadius(
+            assignment > 0 ? assignment - 1 : -1,
+            dropVolumes[index]);
     }
 
     private float GetContainerDropRadius(int containerIndex, int volume)
     {
+        var multiplier = (uint)containerIndex < containerDropRadiusMultipliers.Length
+            ? containerDropRadiusMultipliers[containerIndex]
+            : 1f;
         return dropRadius
             * Mathf.Sqrt(Mathf.Max(1, volume))
-            * containerDropRadiusMultipliers[containerIndex];
+            * multiplier;
     }
     private void CreateGraphics()
     {
