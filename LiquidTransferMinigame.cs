@@ -571,7 +571,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             UpdateFunnelGeometry();
         }
 
-        liquidSimulation.Tick(Time.unscaledDeltaTime, false, pointerPosition);
+        liquidSimulation.Tick(Time.unscaledDeltaTime);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
         liquidTransferAudio.UpdateFill(

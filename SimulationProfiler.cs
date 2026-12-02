@@ -5,7 +5,6 @@ namespace RealisticLiquidTransfer;
 
 internal enum SimulationProfileStage
 {
-    Spawning,
     GeometryRefreshAndIntegration,
     VelocityReconstruction,
     RenderScheduling,

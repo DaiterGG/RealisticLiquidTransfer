@@ -502,7 +502,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
                         if (frame > 0)
                         {
-                            simulation.Tick(UpdateDeltaTime, false, needlePoint);
+                            simulation.Tick(UpdateDeltaTime);
                         }
 
                         var actualSyringeAmount = simulation.GetContainerLiquidAmount(0);
@@ -1118,7 +1118,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             Vector2.one);
                     }
 
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 if (containerMovementScenario)
@@ -1662,7 +1662,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -2097,7 +2097,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         angle,
                         Vector2.one);
                     previousBottleAngle = angle;
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -2560,7 +2560,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var motionPhase = frame == 0
@@ -2981,7 +2981,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -3332,7 +3332,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         simulation.ApplyContainerPoseChange(
                             barrel, previous, 0f, barrel.anchoredPosition, 0f, Vector2.one);
                     }
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -3598,7 +3598,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -3860,7 +3860,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -4251,7 +4251,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (frame > 0)
                 {
-                    simulation.Tick(UpdateDeltaTime, false, Vector2.zero);
+                    simulation.Tick(UpdateDeltaTime);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();

@@ -39,7 +39,6 @@ internal sealed partial class LiquidSimulation
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
     private const int DropsPerGraphic = 4096;
-    private const float SpawnRate = 1000f;
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
@@ -91,7 +90,6 @@ internal sealed partial class LiquidSimulation
     private bool simulationFrozen;
     private int nextDropId = 1;
     private float simulationTime;
-    private float spawnAccumulator;
     private float velocityRampElapsed;
     private uint randomState = 0xA341316Cu;
     private bool surfaceShaderEnabled;
@@ -848,7 +846,6 @@ internal sealed partial class LiquidSimulation
     internal void SetSimulationFrozen(bool frozen)
     {
         simulationFrozen = frozen;
-        spawnAccumulator = 0f;
         if (frozen)
         {
             simulationTime = 0f;
@@ -1077,12 +1074,11 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
-    internal void Tick(float deltaTime, bool spawn, Vector2 spawnPosition)
+    internal void Tick(float deltaTime)
     {
         deltaTime = Mathf.Clamp(deltaTime, 0f, 0.1f);
         if (simulationFrozen)
         {
-            spawnAccumulator = 0f;
             simulationTime = 0f;
             if (graphicsDirty)
             {
@@ -1096,28 +1092,6 @@ internal sealed partial class LiquidSimulation
         velocityRampElapsed = Mathf.Min(
             VelocityRampDuration,
             velocityRampElapsed + deltaTime);
-        var profilingStart = SimulationProfiler.Begin();
-        if (spawn)
-        {
-            spawnAccumulator += deltaTime * SpawnRate;
-            var spawnCount = Mathf.Min(Mathf.FloorToInt(spawnAccumulator), MaximumDrops - totalLiquidUnits);
-            spawnAccumulator -= spawnCount;
-            for (var i = 0; i < spawnCount; i++)
-            {
-                Spawn(spawnPosition);
-            }
-        }
-        else
-        {
-            spawnAccumulator = 0f;
-        }
-        SimulationProfiler.End(SimulationProfileStage.Spawning, profilingStart);
-
-        if (totalLiquidUnits >= MaximumDrops)
-        {
-            spawnAccumulator = 0f;
-        }
-
         simulationTime = Mathf.Min(simulationTime + deltaTime, FixedStep * 3f);
         var steps = 0;
         while (simulationTime >= FixedStep && steps < 3)
@@ -1152,7 +1126,7 @@ internal sealed partial class LiquidSimulation
 
         if (graphicsDirty && !headless)
         {
-            profilingStart = SimulationProfiler.Begin();
+            var profilingStart = SimulationProfiler.Begin();
             UpdateGraphics();
             SimulationProfiler.End(SimulationProfileStage.RenderScheduling, profilingStart);
         }
@@ -1173,69 +1147,22 @@ internal sealed partial class LiquidSimulation
             : Mathf.RoundToInt(amount);
     }
 
-    private void Spawn(Vector2 position)
+    private int GetContainerDropSize(int assignment)
     {
-        if (totalLiquidUnits >= MaximumDrops || liquidTypeCount == 0)
-        {
-            return;
-        }
-
-        var assignment = GetContainerAssignment(position, dropRadius);
-        var volume = assignment > 0
-            ? GetContainerDropSize(assignment)
-            : 1;
-        volume = Mathf.Min(volume, MaximumDrops - totalLiquidUnits);
-        var aggregateRadius = assignment > 0
-            ? GetContainerDropRadius(assignment - 1, volume)
-            : dropRadius * Mathf.Sqrt(volume);
-        var hexPosition = FindNearestEmptySpawnPosition(position, aggregateRadius);
-        AddDrop(
-            hexPosition,
-            new Vector2(
-                (NextRandom() * 2f - 1f) * 24f,
-                (NextRandom() * 2f - 1f) * 12f),
-            assignment,
-            volume);
+        return containerDropSizes[assignment - 1];
     }
 
-    private Vector2 FindNearestEmptySpawnPosition(Vector2 position, float aggregateRadius)
+    private static int GetDropSizeForCapacity(float capacity)
     {
-        var nearest = SnapToHexagonalDropPosition(position);
-        if (IsPositionEmpty(nearest, aggregateRadius, -1))
+        if (float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f)
         {
-            return nearest;
+            throw new ArgumentOutOfRangeException(nameof(capacity));
         }
 
-        for (var ring = 1; ring <= 12; ring++)
-        {
-            var ringStart = 1;
-            for (var previousRing = 1; previousRing < ring; previousRing++)
-            {
-                ringStart += previousRing * 6;
-            }
-            for (var member = ringStart; member < ringStart + ring * 6; member++)
-            {
-                var candidate = nearest + GetSplitDropOffset(member) * (initialPacking * 0.5f);
-                if (IsPositionEmpty(candidate, aggregateRadius, -1))
-                {
-                    return candidate;
-                }
-            }
-        }
-
-        return nearest;
-    }
-
-    private Vector2 SnapToHexagonalDropPosition(Vector2 position)
-    {
-        var horizontalSpacing = dropRadius * initialPacking;
-        var rowSpacing = dropRadius * initialPacking * 0.8660254f;
-        var row = Mathf.RoundToInt(position.y / rowSpacing);
-        var xOffset = (Mathf.Abs(row) & 1) != 0 ? horizontalSpacing * 0.5f : 0f;
-        var column = Mathf.RoundToInt((position.x - xOffset) / horizontalSpacing);
-        return new Vector2(
-            column * horizontalSpacing + xOffset,
-            row * rowSpacing);
+        return Mathf.Clamp(
+            Mathf.FloorToInt(capacity / MillilitersPerDropTier) + 1,
+            1,
+            MaximumDropVolume);
     }
 
     private bool IsPositionEmpty(
