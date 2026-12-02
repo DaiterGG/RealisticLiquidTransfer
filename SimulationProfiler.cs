@@ -7,12 +7,7 @@ internal enum SimulationProfileStage
 {
     Spawning,
     GeometryRefreshAndIntegration,
-    OffscreenCleanup,
-    SpatialGrid,
-    DropCollisions,
     VelocityReconstruction,
-    VelocityConstraints,
-    AssignmentChecks,
     RenderScheduling,
     MeshGeneration,
     Count

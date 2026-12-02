@@ -53,32 +53,8 @@ internal sealed class LiquidTransferMinigame : Minigame
         "realliquidtransfer.fillaudiospeedatfull";
     private const string FillAudioLowPassCutoffAtFullPref =
         "realliquidtransfer.fillaudiolowpasscutoffatfull";
-    private const string FastDropCollisionChancePref =
-        "realliquidtransfer.fastdropcollisionchance";
-    private const string MaximumConcurrentSplashSoundsPref =
-        "realliquidtransfer.maximumconcurrentsplashsounds";
-    private const string FastDropCollisionSpeedThresholdPref =
-        "realliquidtransfer.fastdropcollisionspeedthreshold";
-    private const string DensitySwapMinimumSpeedPref =
-        "realliquidtransfer.densityswapminimumspeed";
-    private const string DensitySwapMaximumSpeedPref =
-        "realliquidtransfer.densityswapmaximumspeed";
-    private const string DensitySwapPairsPerStepPref =
-        "realliquidtransfer.densityswappairsperstep";
     private const string SurfaceShaderEnabledPref =
         "realliquidtransfer.surfaceshaderenabled";
-    private const float DefaultDensitySwapMinimumSpeed = 60f;
-    private const float DefaultDensitySwapMaximumSpeed = 300f;
-    private const int MinimumConcurrentSplashSounds = 1;
-    private const int MaximumConcurrentSplashSounds = 16;
-    private const float MinimumFastDropCollisionSpeed = 0f;
-    private const float MaximumFastDropCollisionSpeed = 3000f;
-    private const float DefaultFastDropCollisionSpeed = 700f;
-    private const float DefaultFastDropCollisionChance = 0.01f;
-    private const int DefaultConcurrentSplashSounds = 1;
-    private const int SplashAudioClipCount = 8;
-    private const string SplashAudioAddressPrefix = "Liquid.Splash";
-    private const int MaximumSplashAudioSources = MaximumConcurrentSplashSounds;
     private const float RotationMovementInfluence = 1f;
     private const float TranslationHorizontalInfluence = 1f;
     private const float TranslationVerticalInfluence = 1f;
@@ -132,13 +108,9 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Image rightFunnelSide;
     private Image[] funnelDebugLines;
     private Text controlsText;
-    private UnityEngine.UI.Text fastDropCollisionStatusLabel;
-    private AudioSource[] splashAudioSources;
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
     private Slider funnelGapSlider;
     private Text funnelGapLabel;
-    private Slider densitySwapMinimumSpeedSlider;
-    private Slider densitySwapMaximumSpeedSlider;
     private UnityEngine.UI.Toggle surfaceShaderToggle;
 #endif
     private RectTransform screenRoot;
@@ -178,12 +150,6 @@ internal sealed class LiquidTransferMinigame : Minigame
     private float fillAudioVolumeMultiplier = 1f;
     private float fillAudioSpeedAtFull = DefaultFillAudioSpeedAtFull;
     private float fillAudioLowPassCutoffAtFull = DefaultFillAudioLowPassCutoffAtFull;
-    private float fastDropCollisionChance = DefaultFastDropCollisionChance;
-    private float fastDropCollisionSpeedThreshold = DefaultFastDropCollisionSpeed;
-    private float densitySwapMinimumSpeed = DefaultDensitySwapMinimumSpeed;
-    private float densitySwapMaximumSpeed = DefaultDensitySwapMaximumSpeed;
-    private int maximumDensitySwapPairsPerStep = LiquidSimulation.DefaultDensitySwapPairsPerStep;
-    private int maximumConcurrentSplashSounds = DefaultConcurrentSplashSounds;
     private bool containerImpactContact;
     private bool funnelImpactContact;
     private RectTransform heldContainer;
@@ -374,7 +340,6 @@ internal sealed class LiquidTransferMinigame : Minigame
         impactAudioSource.spatialBlend = 0f;
         impactAudioSource.volume = 1f;
         impactAudioSource.dopplerLevel = 0f;
-        splashAudioSources = new AudioSource[MaximumSplashAudioSources];
         var fillAudioObject = new GameObject("LiquidFillAudioSource");
         fillAudioObject.transform.SetParent(screenRoot, false);
         fillAudioSource = fillAudioObject.AddComponent<AudioSource>();
@@ -455,45 +420,8 @@ internal sealed class LiquidTransferMinigame : Minigame
                 DefaultFillAudioLowPassCutoffAtFull),
             MinimumFillAudioLowPassCutoff,
             MaximumFillAudioLowPassCutoff);
-        fastDropCollisionChance = Mathf.Clamp01(
-            PlayerPrefs.GetFloat(
-                FastDropCollisionChancePref,
-                DefaultFastDropCollisionChance));
-        maximumConcurrentSplashSounds = Mathf.Clamp(
-            PlayerPrefs.GetInt(
-                MaximumConcurrentSplashSoundsPref,
-                DefaultConcurrentSplashSounds),
-            MinimumConcurrentSplashSounds,
-            MaximumConcurrentSplashSounds);
-        fastDropCollisionSpeedThreshold = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                FastDropCollisionSpeedThresholdPref,
-                DefaultFastDropCollisionSpeed),
-            MinimumFastDropCollisionSpeed,
-            MaximumFastDropCollisionSpeed);
-        densitySwapMinimumSpeed = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                DensitySwapMinimumSpeedPref,
-                DefaultDensitySwapMinimumSpeed),
-            LiquidSimulation.MinimumDensitySwapSpeed,
-            LiquidSimulation.MaximumDensitySwapSpeed);
-        densitySwapMaximumSpeed = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                DensitySwapMaximumSpeedPref,
-                DefaultDensitySwapMaximumSpeed),
-            densitySwapMinimumSpeed,
-            LiquidSimulation.MaximumDensitySwapSpeed);
-        maximumDensitySwapPairsPerStep = Mathf.Clamp(
-            PlayerPrefs.GetInt(
-                DensitySwapPairsPerStepPref,
-                LiquidSimulation.DefaultDensitySwapPairsPerStep),
-            LiquidSimulation.MinimumDensitySwapPairsPerStep,
-            LiquidSimulation.MaximumDensitySwapPairsPerStep);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
-#if LIQUID_TRANSFER_DEBUG_LAUNCH
-        CreateDropCollisionDebugSliders();
-#endif
         if (drainOnly)
         {
             controlsText.text = "Drag the container to pour | Right-click and drag to rotate | Esc: finish";
@@ -609,12 +537,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             firstOriginalLiquidComposition,
             secondOriginalLiquidComposition,
             LiquidSimulation.DefaultPackingTenths / 100f,
-            funnelWallPoints: funnelWallPoints,
-            densitySwapMinimumSpeed: densitySwapMinimumSpeed,
-            densitySwapMaximumSpeed: densitySwapMaximumSpeed,
-            maximumDensitySwapPairsPerStep: maximumDensitySwapPairsPerStep);
-        liquidSimulation.SetHighSpeedCollisionThreshold(fastDropCollisionSpeedThreshold);
-        liquidSimulation.HighSpeedDropCollisionDetected += OnHighSpeedDropCollision;
+            funnelWallPoints: funnelWallPoints);
         if (leftFunnelSide)
         {
             leftFunnelSide.transform.SetAsLastSibling();
@@ -812,9 +735,6 @@ internal sealed class LiquidTransferMinigame : Minigame
         }
 
         liquidSimulation.Tick(Time.unscaledDeltaTime, false, pointerPosition);
-#if LIQUID_TRANSFER_DEBUG_LAUNCH
-        UpdateFastDropCollisionDebugLabel();
-#endif
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
         UpdateFillAudio(Time.unscaledTime, currentContainerInflowTotals);
@@ -885,80 +805,6 @@ internal sealed class LiquidTransferMinigame : Minigame
             fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
         }
     }
-
-    private void OnHighSpeedDropCollision(float speed)
-    {
-        if (fastDropCollisionChance <= 0f
-            || (fastDropCollisionChance < 1f
-                && UnityEngine.Random.value >= fastDropCollisionChance))
-        {
-            return;
-        }
-
-        AudioSource availableSource = null;
-        for (var index = 0; index < maximumConcurrentSplashSounds; index++)
-        {
-            var source = splashAudioSources[index];
-            if (source && source.isPlaying)
-            {
-                continue;
-            }
-
-            if (!source)
-            {
-                var sourceObject = new GameObject($"LiquidSplashAudioSource{index + 1}");
-                sourceObject.transform.SetParent(screenRoot, false);
-                source = sourceObject.AddComponent<AudioSource>();
-                source.playOnAwake = false;
-                source.loop = false;
-                source.spatialBlend = 0f;
-                source.dopplerLevel = 0f;
-                splashAudioSources[index] = source;
-            }
-
-            availableSource = source;
-            break;
-        }
-
-        if (!availableSource)
-        {
-            return;
-        }
-
-        var clipIndex = UnityEngine.Random.Range(1, SplashAudioClipCount + 1);
-        var addressName = SplashAudioAddressPrefix + clipIndex;
-        if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
-        {
-            return;
-        }
-
-        var maximumAudibleSpeed = fastDropCollisionSpeedThreshold > 0f
-            ? fastDropCollisionSpeedThreshold * 2f
-            : MaximumFastDropCollisionSpeed;
-        var volume = Mathf.Clamp01(speed / maximumAudibleSpeed);
-        availableSource.clip = clip;
-        availableSource.volume = volume;
-        availableSource.Play();
-    }
-
-    private void StopExcessSplashSounds()
-    {
-        if (splashAudioSources == null)
-        {
-            return;
-        }
-
-        for (var index = maximumConcurrentSplashSounds;
-            index < splashAudioSources.Length;
-            index++)
-        {
-            if (splashAudioSources[index])
-            {
-                splashAudioSources[index].Stop();
-            }
-        }
-    }
-
     private float GetFillAudioEffectProgress()
     {
         var loudestContainer = -1;
@@ -1219,374 +1065,6 @@ internal sealed class LiquidTransferMinigame : Minigame
             funnelGapLabel.text =
                 $"Funnel gap: {funnelGapMultiplier:0.00}x ({funnelGapMultiplier * FunnelGeometry.OutletGapRatio:P0} of opening)";
         }
-    }
-
-    private void CreateDropCollisionDebugSliders()
-    {
-        var panel = new GameObject(
-                "DropCollisionDebugPanel",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Image))
-            .GetComponent<UnityEngine.UI.Image>();
-        var panelRect = panel.rectTransform;
-        panelRect.SetParent(overlayRoot, false);
-        panelRect.anchorMin = new Vector2(0f, 1f);
-        panelRect.anchorMax = new Vector2(0f, 1f);
-        panelRect.pivot = new Vector2(0f, 1f);
-        panelRect.anchoredPosition = new Vector2(24f, -24f);
-        panelRect.sizeDelta = new Vector2(360f, 380f);
-        panel.color = new Color(0f, 0f, 0f, 0.75f);
-        panel.raycastTarget = true;
-
-        var header = new GameObject(
-                "DropCollisionDebugHeader",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Text))
-            .GetComponent<UnityEngine.UI.Text>();
-        var headerRect = header.rectTransform;
-        headerRect.SetParent(panelRect, false);
-        headerRect.anchorMin = new Vector2(0f, 1f);
-        headerRect.anchorMax = new Vector2(1f, 1f);
-        headerRect.pivot = new Vector2(0.5f, 1f);
-        headerRect.anchoredPosition = new Vector2(0f, -4f);
-        headerRect.sizeDelta = new Vector2(-16f, 22f);
-        header.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        header.fontSize = 14;
-        header.fontStyle = FontStyle.Bold;
-        header.alignment = TextAnchor.MiddleCenter;
-        header.text = "Liquid simulation tuning (debug)";
-        header.color = Color.white;
-        header.raycastTarget = false;
-
-        CreateDropCollisionDebugSlider(
-            panelRect,
-            "FastDropCollisionChance",
-            0,
-            0f,
-            1f,
-            fastDropCollisionChance,
-            value => $"Sound chance: {value:P0}",
-            value =>
-            {
-                fastDropCollisionChance = value;
-                PlayerPrefs.SetFloat(FastDropCollisionChancePref, value);
-            });
-        CreateDropCollisionDebugSlider(
-            panelRect,
-            "MaximumConcurrentSplashSounds",
-            1,
-            MinimumConcurrentSplashSounds,
-            MaximumConcurrentSplashSounds,
-            maximumConcurrentSplashSounds,
-            value => $"Maximum simultaneous sounds: {value:F0}",
-            value =>
-            {
-                maximumConcurrentSplashSounds = Mathf.RoundToInt(value);
-                PlayerPrefs.SetInt(
-                    MaximumConcurrentSplashSoundsPref,
-                    maximumConcurrentSplashSounds);
-                StopExcessSplashSounds();
-            },
-            wholeNumbers: true);
-        CreateDropCollisionDebugSlider(
-            panelRect,
-            "FastDropCollisionSpeedThreshold",
-            2,
-            MinimumFastDropCollisionSpeed,
-            MaximumFastDropCollisionSpeed,
-            fastDropCollisionSpeedThreshold,
-            value => $"Speed threshold: {value:F0} px/s",
-            value =>
-            {
-                fastDropCollisionSpeedThreshold = value;
-                PlayerPrefs.SetFloat(FastDropCollisionSpeedThresholdPref, value);
-                if (liquidSimulation != null)
-                {
-                    liquidSimulation.SetHighSpeedCollisionThreshold(value);
-                }
-            });
-        densitySwapMinimumSpeedSlider = CreateDropCollisionDebugSlider(
-            panelRect,
-            "DensitySwapMinimumSpeed",
-            3,
-            LiquidSimulation.MinimumDensitySwapSpeed,
-            densitySwapMaximumSpeed,
-            densitySwapMinimumSpeed,
-            value => $"Minimum swap speed: {value:F0} px/s",
-            value =>
-            {
-                densitySwapMinimumSpeed = value;
-                if (densitySwapMaximumSpeed < value)
-                {
-                    densitySwapMaximumSpeed = value;
-                }
-
-                if (densitySwapMaximumSpeedSlider)
-                {
-                    densitySwapMaximumSpeedSlider.minValue = value;
-                    densitySwapMaximumSpeedSlider.value = densitySwapMaximumSpeed;
-                }
-
-                PlayerPrefs.SetFloat(DensitySwapMinimumSpeedPref, densitySwapMinimumSpeed);
-                PlayerPrefs.SetFloat(DensitySwapMaximumSpeedPref, densitySwapMaximumSpeed);
-                ApplyDensitySwapSpeeds();
-            });
-        densitySwapMaximumSpeedSlider = CreateDropCollisionDebugSlider(
-            panelRect,
-            "DensitySwapMaximumSpeed",
-            4,
-            densitySwapMinimumSpeed,
-            LiquidSimulation.MaximumDensitySwapSpeed,
-            densitySwapMaximumSpeed,
-            value => $"Maximum swap speed: {value:F0} px/s",
-            value =>
-            {
-                densitySwapMaximumSpeed = Mathf.Max(densitySwapMinimumSpeed, value);
-                PlayerPrefs.SetFloat(DensitySwapMaximumSpeedPref, densitySwapMaximumSpeed);
-                ApplyDensitySwapSpeeds();
-            });
-        CreateDropCollisionDebugSlider(
-            panelRect,
-            "DensitySwapPairsPerStep",
-            5,
-            LiquidSimulation.MinimumDensitySwapPairsPerStep,
-            LiquidSimulation.MaximumDensitySwapPairsPerStep,
-            maximumDensitySwapPairsPerStep,
-            value => $"Maximum swap pairs per tick: {value:F0}",
-            value =>
-            {
-                maximumDensitySwapPairsPerStep = Mathf.RoundToInt(value);
-                PlayerPrefs.SetInt(
-                    DensitySwapPairsPerStepPref,
-                    maximumDensitySwapPairsPerStep);
-                if (liquidSimulation != null)
-                {
-                    liquidSimulation.SetMaximumDensitySwapPairsPerStep(
-                        maximumDensitySwapPairsPerStep);
-                }
-            },
-            wholeNumbers: true);
-
-        var toggleObject = new GameObject(
-            "SurfaceShaderToggle",
-            typeof(RectTransform),
-            typeof(UnityEngine.UI.Toggle));
-        surfaceShaderToggle = toggleObject.GetComponent<UnityEngine.UI.Toggle>();
-        var toggleRect = surfaceShaderToggle.GetComponent<RectTransform>();
-        toggleRect.SetParent(panelRect, false);
-        toggleRect.anchorMin = new Vector2(0f, 1f);
-        toggleRect.anchorMax = new Vector2(0f, 1f);
-        toggleRect.pivot = new Vector2(0f, 1f);
-        toggleRect.anchoredPosition = new Vector2(18f, -272f);
-        toggleRect.sizeDelta = new Vector2(20f, 20f);
-
-        var toggleBackground = new GameObject(
-            "Background",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(UnityEngine.UI.Image)).GetComponent<UnityEngine.UI.Image>();
-        var toggleBackgroundRect = toggleBackground.rectTransform;
-        toggleBackgroundRect.SetParent(toggleRect, false);
-        toggleBackgroundRect.anchorMin = Vector2.zero;
-        toggleBackgroundRect.anchorMax = Vector2.one;
-        toggleBackgroundRect.sizeDelta = Vector2.zero;
-        toggleBackground.color = new Color(0.24f, 0.3f, 0.33f, 1f);
-        toggleBackground.raycastTarget = true;
-
-        var toggleCheckmark = new GameObject(
-            "Checkmark",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(UnityEngine.UI.Image)).GetComponent<UnityEngine.UI.Image>();
-        var toggleCheckmarkRect = toggleCheckmark.rectTransform;
-        toggleCheckmarkRect.SetParent(toggleBackgroundRect, false);
-        toggleCheckmarkRect.anchorMin = Vector2.zero;
-        toggleCheckmarkRect.anchorMax = Vector2.one;
-        toggleCheckmarkRect.offsetMin = new Vector2(3f, 3f);
-        toggleCheckmarkRect.offsetMax = new Vector2(-3f, -3f);
-        toggleCheckmark.color = new Color(0.35f, 0.88f, 0.58f, 1f);
-        toggleCheckmark.raycastTarget = false;
-
-        surfaceShaderToggle.targetGraphic = toggleBackground;
-        surfaceShaderToggle.graphic = toggleCheckmark;
-        surfaceShaderToggle.isOn = PlayerPrefs.GetInt(SurfaceShaderEnabledPref, 1) != 0;
-        surfaceShaderToggle.onValueChanged.AddListener(enabled =>
-        {
-            PlayerPrefs.SetInt(SurfaceShaderEnabledPref, enabled ? 1 : 0);
-            if (liquidSimulation != null)
-            {
-                liquidSimulation.SetSurfaceShaderEnabled(enabled);
-            }
-        });
-
-        var toggleLabel = new GameObject(
-            "SurfaceShaderToggleLabel",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(UnityEngine.UI.Text)).GetComponent<UnityEngine.UI.Text>();
-        var toggleLabelRect = toggleLabel.rectTransform;
-        toggleLabelRect.SetParent(panelRect, false);
-        toggleLabelRect.anchorMin = new Vector2(0f, 1f);
-        toggleLabelRect.anchorMax = new Vector2(0f, 1f);
-        toggleLabelRect.pivot = new Vector2(0f, 1f);
-        toggleLabelRect.anchoredPosition = new Vector2(46f, -272f);
-        toggleLabelRect.sizeDelta = new Vector2(210f, 20f);
-        toggleLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        toggleLabel.fontSize = 12;
-        toggleLabel.alignment = TextAnchor.MiddleLeft;
-        toggleLabel.color = Color.white;
-        toggleLabel.text = "Surface shader";
-        toggleLabel.raycastTarget = false;
-
-        var status = new GameObject(
-                "FastDropCollisionStatus",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Text))
-            .GetComponent<UnityEngine.UI.Text>();
-        fastDropCollisionStatusLabel = status;
-        var statusRect = status.rectTransform;
-        statusRect.SetParent(panelRect, false);
-        statusRect.anchorMin = new Vector2(0f, 1f);
-        statusRect.anchorMax = new Vector2(1f, 1f);
-        statusRect.pivot = new Vector2(0.5f, 1f);
-        statusRect.anchoredPosition = new Vector2(0f, -344f);
-        statusRect.sizeDelta = new Vector2(-20f, 18f);
-        status.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        status.fontSize = 12;
-        status.alignment = TextAnchor.MiddleCenter;
-        status.color = Color.white;
-        status.raycastTarget = false;
-        UpdateFastDropCollisionDebugLabel();
-    }
-
-    private void ApplyDensitySwapSpeeds()
-    {
-        if (liquidSimulation != null)
-        {
-            liquidSimulation.SetDensitySwapSpeeds(
-                densitySwapMinimumSpeed,
-                densitySwapMaximumSpeed);
-        }
-    }
-
-    private void UpdateFastDropCollisionDebugLabel()
-    {
-        if (fastDropCollisionStatusLabel && liquidSimulation != null)
-        {
-            fastDropCollisionStatusLabel.text =
-                $"High-speed collisions (last 1s): "
-                + $"{liquidSimulation.HighSpeedDropCollisionsLastSecond}";
-        }
-    }
-
-    private static UnityEngine.UI.Slider CreateDropCollisionDebugSlider(
-        RectTransform panel,
-        string objectName,
-        int row,
-        float minimum,
-        float maximum,
-        float initialValue,
-        System.Func<float, string> formatLabel,
-        System.Action<float> onValueChanged,
-        bool wholeNumbers = false)
-    {
-        var label = new GameObject(
-                $"{objectName}Label",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Text))
-            .GetComponent<UnityEngine.UI.Text>();
-        var labelRect = label.rectTransform;
-        labelRect.SetParent(panel, false);
-        labelRect.anchorMin = new Vector2(0f, 1f);
-        labelRect.anchorMax = new Vector2(1f, 1f);
-        labelRect.pivot = new Vector2(0.5f, 1f);
-        labelRect.anchoredPosition = new Vector2(0f, -30f - row * 40f);
-        labelRect.sizeDelta = new Vector2(-20f, 18f);
-        label.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        label.fontSize = 12;
-        label.alignment = TextAnchor.MiddleLeft;
-        label.color = Color.white;
-        label.raycastTarget = false;
-
-        var slider = new GameObject(
-                $"{objectName}Slider",
-                typeof(RectTransform),
-                typeof(UnityEngine.UI.Slider))
-            .GetComponent<UnityEngine.UI.Slider>();
-        var sliderRect = slider.GetComponent<RectTransform>();
-        sliderRect.SetParent(panel, false);
-        sliderRect.anchorMin = new Vector2(0f, 1f);
-        sliderRect.anchorMax = new Vector2(1f, 1f);
-        sliderRect.pivot = new Vector2(0.5f, 1f);
-        sliderRect.anchoredPosition = new Vector2(0f, -49f - row * 40f);
-        sliderRect.sizeDelta = new Vector2(-24f, 14f);
-
-        var background = new GameObject(
-                "Background",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Image))
-            .GetComponent<UnityEngine.UI.Image>();
-        background.rectTransform.SetParent(sliderRect, false);
-        background.rectTransform.anchorMin = Vector2.zero;
-        background.rectTransform.anchorMax = Vector2.one;
-        background.rectTransform.sizeDelta = Vector2.zero;
-        background.color = new Color(0.2f, 0.2f, 0.2f);
-        background.raycastTarget = false;
-
-        var fillArea = new GameObject("FillArea", typeof(RectTransform))
-            .GetComponent<RectTransform>();
-        fillArea.SetParent(sliderRect, false);
-        fillArea.anchorMin = Vector2.zero;
-        fillArea.anchorMax = Vector2.one;
-        fillArea.offsetMin = new Vector2(6f, 2f);
-        fillArea.offsetMax = new Vector2(-6f, -2f);
-
-        var fill = new GameObject(
-                "Fill",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Image))
-            .GetComponent<UnityEngine.UI.Image>();
-        fill.rectTransform.SetParent(fillArea, false);
-        fill.rectTransform.anchorMin = Vector2.zero;
-        fill.rectTransform.anchorMax = Vector2.one;
-        fill.rectTransform.sizeDelta = Vector2.zero;
-        fill.color = new Color(0.25f, 0.72f, 1f);
-        fill.raycastTarget = false;
-
-        var handle = new GameObject(
-                "Handle",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(UnityEngine.UI.Image))
-            .GetComponent<UnityEngine.UI.Image>();
-        handle.rectTransform.SetParent(sliderRect, false);
-        handle.rectTransform.anchorMin = new Vector2(0f, 0f);
-        handle.rectTransform.anchorMax = new Vector2(0f, 1f);
-        handle.rectTransform.sizeDelta = new Vector2(16f, 0f);
-        handle.color = Color.white;
-        handle.raycastTarget = true;
-
-        slider.fillRect = fill.rectTransform;
-        slider.handleRect = handle.rectTransform;
-        slider.targetGraphic = handle;
-        slider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
-        slider.wholeNumbers = wholeNumbers;
-        slider.minValue = minimum;
-        slider.maxValue = maximum;
-        slider.value = Mathf.Clamp(initialValue, minimum, maximum);
-        label.text = formatLabel(slider.value);
-        slider.onValueChanged.AddListener(value =>
-        {
-            label.text = formatLabel(value);
-            onValueChanged(value);
-        });
-        return slider;
     }
 #endif
 
