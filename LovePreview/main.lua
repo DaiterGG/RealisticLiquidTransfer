@@ -33,10 +33,6 @@ local bubbleRiseSpeed = 0.283335
 local bubbleSizeFalloff = 0.683335
 local bubbleOpacityFalloff = 5
 local activeControlTab = "liquid"
-local densitySwapMinimumSpeed = 60
-local densitySwapMaximumSpeed = 300
-local DENSITY_SWAP_MINIMUM_SPEED = 60
-local DENSITY_SWAP_MAXIMUM_SPEED = 300
 local bubbleMotionStates = setmetatable({}, { __mode = "k" })
 local spinDropsActive = false
 local spinStates = setmetatable({}, { __mode = "k" })
@@ -157,10 +153,6 @@ local function saveSliderSettings()
             / (#Simulation.liquidCatalog - 1),
         liquid_3 = (simulation.selectedLiquidIndices[3] - 1)
             / (#Simulation.liquidCatalog - 1),
-        densitySwapMinimumSpeed = (densitySwapMinimumSpeed - DENSITY_SWAP_MINIMUM_SPEED)
-            / (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED),
-        densitySwapMaximumSpeed = (densitySwapMaximumSpeed - DENSITY_SWAP_MINIMUM_SPEED)
-            / (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED),
     }
 
     for _, parameter in ipairs(mercuryParameterDefinitions) do
@@ -397,7 +389,6 @@ local function controlLayout()
         liquidTab = { x = 43, y = height - 161, width = 72 },
         bubbleTab = { x = 119, y = height - 161, width = 80 },
         mercuryTab = { x = 203, y = height - 161, width = 95 },
-        swapsTab = { x = 303, y = height - 161, width = 78 },
         size = { x = 130, y = height - 140, width = 100 },
         borderOpacity = { labelX = 285, x = 380, y = height - 140, width = 65 },
         alphaFalloff = { labelX = 495, x = 590, y = height - 140, width = 65 },
@@ -413,8 +404,6 @@ local function controlLayout()
         bubbleSizeFalloff = { labelX = 43, x = 150, y = height - 45, width = 300 },
         bubbleOpacityFalloff = { labelX = 43, x = 150, y = height - 26, width = 300 },
         spinButton = { x = 390, y = height - 170, width = 126, height = 18 },
-        densitySwapMinimumSpeed = { labelX = 43, x = 190, y = height - 106, width = 300 },
-        densitySwapMaximumSpeed = { labelX = 43, x = 190, y = height - 68, width = 300 },
         groupStartY = height - 82,
         groupStep = 25,
     }
@@ -494,27 +483,6 @@ local function setControlValue(control, x)
                 * parameter.step
         end
         mercuryParameters[control.key] = parameterValue
-    elseif control.kind == "densitySwapMinimumSpeed" then
-        densitySwapMinimumSpeed = DENSITY_SWAP_MINIMUM_SPEED
-            + value * (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED)
-        densitySwapMaximumSpeed = math.max(
-            densitySwapMaximumSpeed,
-            densitySwapMinimumSpeed
-        )
-        simulation:setDensitySwapSpeeds(
-            densitySwapMinimumSpeed,
-            densitySwapMaximumSpeed
-        )
-    elseif control.kind == "densitySwapMaximumSpeed" then
-        densitySwapMaximumSpeed = math.max(
-            densitySwapMinimumSpeed,
-            DENSITY_SWAP_MINIMUM_SPEED
-                + value * (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED)
-        )
-        simulation:setDensitySwapSpeeds(
-            densitySwapMinimumSpeed,
-            densitySwapMaximumSpeed
-        )
     elseif control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
     elseif control.kind == "borderOpacity" then
@@ -599,22 +567,6 @@ local function controlAt(x, y)
         end
         return nil
     end
-    if activeControlTab == "swaps" then
-        local swapSliders = {
-            { kind = "densitySwapMinimumSpeed", slider = layout.densitySwapMinimumSpeed },
-            { kind = "densitySwapMaximumSpeed", slider = layout.densitySwapMaximumSpeed },
-        }
-        for _, entry in ipairs(swapSliders) do
-            if math.abs(y - entry.slider.y) <= 11
-                and x >= entry.slider.x - 6
-                and x <= entry.slider.x + entry.slider.width + 6
-            then
-                return entry
-            end
-        end
-        return nil
-    end
-
     local sizeSlider = {
         x = layout.size.x,
         y = layout.size.y,
@@ -770,15 +722,6 @@ function love.load()
     end
     local defaultSize = (Simulation.defaultDropRadius - 4) / 38
     Simulation.defaultDropRadius = 4 + (savedSettings.size or defaultSize) * 38
-    densitySwapMinimumSpeed = DENSITY_SWAP_MINIMUM_SPEED
-        + (savedSettings.densitySwapMinimumSpeed or 0)
-            * (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED)
-    densitySwapMaximumSpeed = math.max(
-        densitySwapMinimumSpeed,
-        DENSITY_SWAP_MINIMUM_SPEED
-            + (savedSettings.densitySwapMaximumSpeed or 1)
-                * (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED)
-    )
     borderOpacityInfluence = savedSettings.borderOpacity or borderOpacityInfluence
     neighborAlphaInfluence = (savedSettings.neighborAlpha or 0.2) * 5
     colorLeakInfluence = (savedSettings.colorLeak or 0.2) * 5
@@ -799,10 +742,6 @@ function love.load()
             or Simulation.defaultLiquidIndices[kind]
     end
     simulation = Simulation.new(tankBounds(), selectedLiquidIndices)
-    simulation:setDensitySwapSpeeds(
-        densitySwapMinimumSpeed,
-        densitySwapMaximumSpeed
-    )
     loadFieldShader()
     reloadShader()
     if not shader then
@@ -1010,7 +949,6 @@ function love.draw()
     drawTab(layout.liquidTab, "Liquid", activeControlTab == "liquid")
     drawTab(layout.bubbleTab, "Bubble", activeControlTab == "bubble")
     drawTab(layout.mercuryTab, "Mercury", activeControlTab == "mercury")
-    drawTab(layout.swapsTab, "Swaps", activeControlTab == "swaps")
     love.graphics.setColor(
         spinDropsActive and 0.22 or 0.1,
         spinDropsActive and 0.38 or 0.13,
@@ -1245,53 +1183,6 @@ function love.draw()
             )
         end
     end
-    if activeControlTab == "swaps" then
-        love.graphics.setColor(0.035, 0.035, 0.035, 0.98)
-        love.graphics.rectangle(
-            "fill",
-            33,
-            layout.panelTop + 22,
-            love.graphics.getWidth() - 66,
-            137,
-            4,
-            4
-        )
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            "Minimum swap speed",
-            layout.densitySwapMinimumSpeed.labelX,
-            layout.densitySwapMinimumSpeed.y - 7
-        )
-        drawSlider(
-            layout.densitySwapMinimumSpeed,
-            (densitySwapMinimumSpeed - DENSITY_SWAP_MINIMUM_SPEED)
-                / (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED),
-            { 0.66, 0.82, 0.72 }
-        )
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.0f px/s", densitySwapMinimumSpeed),
-            layout.densitySwapMinimumSpeed.x + layout.densitySwapMinimumSpeed.width + 8,
-            layout.densitySwapMinimumSpeed.y - 7
-        )
-        love.graphics.print(
-            "Maximum swap speed",
-            layout.densitySwapMaximumSpeed.labelX,
-            layout.densitySwapMaximumSpeed.y - 7
-        )
-        drawSlider(
-            layout.densitySwapMaximumSpeed,
-            (densitySwapMaximumSpeed - DENSITY_SWAP_MINIMUM_SPEED)
-                / (DENSITY_SWAP_MAXIMUM_SPEED - DENSITY_SWAP_MINIMUM_SPEED),
-            { 0.66, 0.82, 0.72 }
-        )
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.0f px/s", densitySwapMaximumSpeed),
-            layout.densitySwapMaximumSpeed.x + layout.densitySwapMaximumSpeed.width + 8,
-            layout.densitySwapMaximumSpeed.y - 7
-        )
-    end
     love.graphics.setColor(1, 1, 1, 1)
     local pauseText = paused and "PAUSED" or "RUNNING"
     love.graphics.printf(
@@ -1368,12 +1259,6 @@ function love.mousepressed(x, y, button)
             and x <= layout.mercuryTab.x + layout.mercuryTab.width
         then
             activeControlTab = "mercury"
-            return
-        elseif math.abs(y - layout.swapsTab.y) <= 10
-            and x >= layout.swapsTab.x
-            and x <= layout.swapsTab.x + layout.swapsTab.width
-        then
-            activeControlTab = "swaps"
             return
         end
 
