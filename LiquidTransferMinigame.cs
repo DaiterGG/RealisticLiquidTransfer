@@ -360,12 +360,10 @@ internal sealed class LiquidTransferMinigame : Minigame
         liquidSimulation = new LiquidSimulation(
             screenRoot,
             receivingContainer.Transform,
-            receivingContainer.OutlinePoints,
-            receivingContainer.InteriorWalls,
+            receivingContainer.CenterWallPoints,
             firstOriginalContainerCapacity,
             sourceContainer.Transform,
-            sourceContainer.OutlinePoints,
-            sourceContainer.InteriorWalls,
+            sourceContainer.CenterWallPoints,
             secondOriginalContainerCapacity,
             firstOriginalContainerAmount,
             secondOriginalContainerAmount,
@@ -410,8 +408,8 @@ internal sealed class LiquidTransferMinigame : Minigame
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
         liquidTransferAudio.InitializeInflow(currentContainerInflowTotals);
         DebugLog.Write(
-            $"Minigame started: receiver outline points={receivingContainer.OutlinePoints.Length}, "
-            + $"source outline points={sourceContainer.OutlinePoints.Length}, fitScale={fitScale:F3}, "
+            $"Minigame started: receiver center-wall points={receivingContainer.CenterWallPoints.Length}, "
+            + $"source center-wall points={sourceContainer.CenterWallPoints.Length}, fitScale={fitScale:F3}, "
             + $"initial drops={liquidSimulation.Count} "
             + $"(receiver={liquidSimulation.GetContainerDropCount(0)}, "
             + $"source={liquidSimulation.GetContainerDropCount(1)}).");
@@ -738,7 +736,7 @@ internal sealed class LiquidTransferMinigame : Minigame
 
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
-            "Walls: green | Interior: yellow\nCollision: red | Opening: cyan",
+            "Center walls: green | Opening: cyan",
             panelRect,
             new Vector2(10f, -39f),
             new Vector2(270f, 40f),
@@ -780,29 +778,11 @@ internal sealed class LiquidTransferMinigame : Minigame
     {
         AddContainerDebugPolyline(
             container,
-            container.OutlinePoints,
+            container.CenterWallPoints,
             false,
             new Color(0.2f, 1f, 0.2f, 0.95f),
             2f,
-            "OuterWall");
-        foreach (var interiorWall in container.InteriorWalls)
-        {
-            AddContainerDebugPolyline(
-                container,
-                interiorWall,
-                true,
-                new Color(1f, 0.82f, 0.15f, 0.95f),
-                2f,
-                "InteriorWall");
-        }
-
-        AddContainerDebugPolyline(
-            container,
-            container.CollisionOutlinePoints,
-            true,
-            new Color(1f, 0.2f, 0.2f, 0.9f),
-            1.5f,
-            "CollisionOutline");
+            "CenterWall");
         if (container.HasOpening)
         {
             AddContainerDebugLine(
@@ -1573,14 +1553,6 @@ internal sealed class LiquidTransferMinigame : Minigame
         var bodyTopRight = FromTop(28f, 8f);
         var bodyBottomRight = FromTop(26f, 87f);
         var bodyBottomLeft = FromTop(4f, 87f);
-        var collisionOutline = new[]
-        {
-            bodyTopLeft,
-            bodyTopRight,
-            bodyBottomRight,
-            bodyBottomLeft,
-            bodyTopLeft
-        };
         var bodyHitbox = Rect.MinMaxRect(
             bodyTopLeft.x,
             bodyBottomLeft.y,
@@ -1588,7 +1560,6 @@ internal sealed class LiquidTransferMinigame : Minigame
             bodyTopRight.y);
         return new SyringeGeometry(
             fluidOutline,
-            collisionOutline,
             FromTop(15f, 9f),
             FromTop(3f, 9f),
             FromTop(27f, 9f),
@@ -1604,7 +1575,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         double referenceArea,
         string originalSpriteName)
     {
-        var spriteArea = EstimateContainerArea(container.OutlinePoints, container.InteriorWalls);
+        var spriteArea = EstimateCenterWallArea(container.CenterWallPoints);
         if (!LiquidContainerLayout.TryGetAreaScaledScale(
                 targetCapacity,
                 referenceCapacity,
@@ -1640,34 +1611,21 @@ internal sealed class LiquidTransferMinigame : Minigame
             return 0d;
         }
 
-        return EstimateContainerArea(
-            boundary.WallCenterlinePoints,
-            boundary.InteriorWalls);
+        return EstimateCenterWallArea(boundary.WallCenterlinePoints);
     }
 
-    private static double EstimateContainerArea(Vector2[] outline, Vector2[][] interiorWalls)
+    private static double EstimateCenterWallArea(Vector2[] centerWall)
     {
-        var area = EstimateOutlineArea(outline);
-        foreach (var wall in interiorWalls)
-        {
-            area -= EstimateOutlineArea(wall);
-        }
-
-        return System.Math.Max(0d, area);
-    }
-
-    private static double EstimateOutlineArea(Vector2[] outline)
-    {
-        if (outline.Length < 3)
+        if (centerWall.Length < 3)
         {
             return 0d;
         }
 
         var twiceArea = 0d;
-        for (var i = 0; i < outline.Length; i++)
+        for (var i = 0; i < centerWall.Length; i++)
         {
-            var current = outline[i];
-            var next = outline[(i + 1) % outline.Length];
+            var current = centerWall[i];
+            var next = centerWall[(i + 1) % centerWall.Length];
             twiceArea += (double)current.x * next.y - (double)next.x * current.y;
         }
 
@@ -1726,7 +1684,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     {
         var transform = container.Transform;
         return ContainerShapeCollision.OverlapsPolylineSegments(
-            container.OutlinePoints,
+            container.CenterWallPoints,
             transform.anchoredPosition,
             transform.localScale.x,
             transform.localEulerAngles.z,
@@ -2675,9 +2633,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         var openingWidth = hasOpening ? boundary.OpeningWidth : 0f;
         var openingLeft = Vector2.zero;
         var openingRight = Vector2.zero;
-        var outlinePoints = System.Array.Empty<Vector2>();
-        var interiorWalls = System.Array.Empty<Vector2[]>();
-        var containerCollisionPoints = System.Array.Empty<Vector2>();
+        var centerWallPoints = System.Array.Empty<Vector2>();
         var syringeGeometry = isSyringe ? CreateSyringeGeometry(sprite) : default;
         if (isSyringe)
         {
@@ -2686,8 +2642,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             openingRight = syringeGeometry.OpeningRight;
             openingWidth = Vector2.Distance(openingLeft, openingRight);
             hasOpening = true;
-            outlinePoints = syringeGeometry.FluidOutline;
-            containerCollisionPoints = syringeGeometry.CollisionOutline;
+            centerWallPoints = syringeGeometry.CenterWall;
         }
         else if (!hasOpening)
         {
@@ -2697,15 +2652,10 @@ internal sealed class LiquidTransferMinigame : Minigame
         {
             openingLeft = openingPosition - new Vector2(openingWidth * 0.5f, 0f);
             openingRight = openingPosition + new Vector2(openingWidth * 0.5f, 0f);
-            outlinePoints = boundary.WallCenterlinePoints;
-            if (outlinePoints.Length >= 2)
+            centerWallPoints = boundary.WallCenterlinePoints;
+            if (centerWallPoints.Length < 2)
             {
-                interiorWalls = boundary.InteriorWalls;
-                containerCollisionPoints = boundary.CollisionPoints;
-            }
-            else
-            {
-                Plugin.LogWarning($"Could not trace the outline of container sprite '{sprite.name}'.");
+                Plugin.LogWarning($"Could not trace the center wall of container sprite '{sprite.name}'.");
             }
         }
 
@@ -2715,9 +2665,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             openingLeft,
             openingRight,
             hasOpening,
-            outlinePoints,
-            interiorWalls,
-            containerCollisionPoints,
+            centerWallPoints,
             isSyringe,
             syringeGeometry);
     }
@@ -2797,10 +2745,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         var visual = activeRotationContainer;
         var pivotPoint = GetRotationPivotPoint(visual);
         var maxPivotDistance = 0f;
-        var rotationOutline = visual.IsSyringe
-            ? visual.CollisionOutlinePoints
-            : visual.OutlinePoints;
-        foreach (var point in rotationOutline)
+        foreach (var point in visual.CenterWallPoints)
         {
             maxPivotDistance = Mathf.Max(
                 maxPivotDistance,
@@ -2965,7 +2910,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private bool WouldOverlapFunnel(ContainerVisual moving)
     {
         return hasFunnel && ContainerShapeCollision.OverlapsPolylineSegments(
-            moving.OutlinePoints,
+            moving.CenterWallPoints,
             moving.Transform.anchoredPosition,
             moving.Transform.localScale.x,
             moving.Transform.localEulerAngles.z,
@@ -2976,7 +2921,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private bool IsSeparatedFromFunnel(ContainerVisual moving)
     {
         return !hasFunnel || !ContainerShapeCollision.OverlapsPolylineSegments(
-            moving.OutlinePoints,
+            moving.CenterWallPoints,
             moving.Transform.anchoredPosition,
             moving.Transform.localScale.x,
             moving.Transform.localEulerAngles.z,
@@ -2990,7 +2935,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
         if (ContainerShapeCollision.IsSubContainer(
-                moving.OutlinePoints,
+                moving.CenterWallPoints,
                 movingTransform.anchoredPosition,
                 movingTransform.localScale.x,
                 movingTransform.localEulerAngles.z,
@@ -3000,12 +2945,12 @@ internal sealed class LiquidTransferMinigame : Minigame
             return false;
         }
 
-        return ContainerShapeCollision.Overlaps(
-            moving.CollisionOutlinePoints,
+        return ContainerShapeCollision.CenterWallsIntersect(
+            moving.CenterWallPoints,
             movingTransform.anchoredPosition,
             movingTransform.localScale.x,
             movingTransform.localEulerAngles.z,
-            other.CollisionOutlinePoints,
+            other.CenterWallPoints,
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
             otherTransform.localEulerAngles.z);
@@ -3023,12 +2968,12 @@ internal sealed class LiquidTransferMinigame : Minigame
         var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
-        return !ContainerShapeCollision.Near(
-            moving.CollisionOutlinePoints,
+        return !ContainerShapeCollision.CenterWallsAreNear(
+            moving.CenterWallPoints,
             movingTransform.anchoredPosition,
             movingTransform.localScale.x,
             movingTransform.localEulerAngles.z,
-            other.CollisionOutlinePoints,
+            other.CenterWallPoints,
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
             otherTransform.localEulerAngles.z,
@@ -3104,9 +3049,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             Vector2 leftOpeningPoint,
             Vector2 rightOpeningPoint,
             bool hasOpening,
-            Vector2[] outlinePoints,
-            Vector2[][] interiorWalls,
-            Vector2[] collisionOutlinePoints,
+            Vector2[] centerWallPoints,
             bool isSyringe,
             SyringeGeometry geometry)
         {
@@ -3115,9 +3058,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             LeftOpeningPoint = leftOpeningPoint;
             RightOpeningPoint = rightOpeningPoint;
             HasOpening = hasOpening;
-            OutlinePoints = outlinePoints;
-            InteriorWalls = interiorWalls;
-            CollisionOutlinePoints = collisionOutlinePoints;
+            CenterWallPoints = centerWallPoints;
             IsSyringe = isSyringe;
             Geometry = geometry;
         }
@@ -3127,9 +3068,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         internal Vector2 LeftOpeningPoint { get; }
         internal Vector2 RightOpeningPoint { get; }
         internal bool HasOpening { get; }
-        internal Vector2[] OutlinePoints { get; }
-        internal Vector2[][] InteriorWalls { get; }
-        internal Vector2[] CollisionOutlinePoints { get; }
+        internal Vector2[] CenterWallPoints { get; }
         internal bool IsSyringe { get; }
         internal SyringeGeometry Geometry { get; }
         internal bool HasRotationPivot { get; set; }
@@ -3176,8 +3115,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private readonly struct SyringeGeometry
     {
         internal SyringeGeometry(
-            Vector2[] fluidOutline,
-            Vector2[] collisionOutline,
+            Vector2[] centerWall,
             Vector2 openingCenter,
             Vector2 openingLeft,
             Vector2 openingRight,
@@ -3186,8 +3124,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             Rect bodyHitbox,
             Vector2 needlePoint)
         {
-            FluidOutline = fluidOutline;
-            CollisionOutline = collisionOutline;
+            CenterWall = centerWall;
             OpeningCenter = openingCenter;
             OpeningLeft = openingLeft;
             OpeningRight = openingRight;
@@ -3197,8 +3134,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             NeedlePoint = needlePoint;
         }
 
-        internal Vector2[] FluidOutline { get; }
-        internal Vector2[] CollisionOutline { get; }
+        internal Vector2[] CenterWall { get; }
         internal Vector2 OpeningCenter { get; }
         internal Vector2 OpeningLeft { get; }
         internal Vector2 OpeningRight { get; }

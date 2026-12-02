@@ -98,12 +98,10 @@ internal sealed partial class LiquidSimulation
     internal LiquidSimulation(
         RectTransform root,
         RectTransform firstContainer,
-        Vector2[] firstOutline,
-        Vector2[][] firstInteriorWalls,
+        Vector2[] firstCenterWall,
         float firstCapacity,
         RectTransform secondContainer,
-        Vector2[] secondOutline,
-        Vector2[][] secondInteriorWalls,
+        Vector2[] secondCenterWall,
         float secondCapacity,
         float firstAmount,
         float secondAmount,
@@ -193,8 +191,8 @@ internal sealed partial class LiquidSimulation
         SetInitialPacking(initialPacking);
         containers = new[]
         {
-            new ContainerShape(root, firstContainer, firstOutline, firstInteriorWalls),
-            new ContainerShape(root, secondContainer, secondOutline, secondInteriorWalls)
+            new ContainerShape(root, firstContainer, firstCenterWall),
+            new ContainerShape(root, secondContainer, secondCenterWall)
         };
         containerDropSizes = new[]
         {
@@ -1285,27 +1283,23 @@ internal sealed partial class LiquidSimulation
     {
         private readonly RectTransform root;
         private readonly RectTransform transform;
-        private readonly Vector2[][] interiorWalls;
-        private readonly Vector2[] transformedOutline;
-        private readonly List<Vector2[]> transformedInteriorWalls = new List<Vector2[]>();
+        private readonly Vector2[] transformedCenterWall;
         private Rect paddedInteriorRectangle;
         private float maximumDropRadius;
 
         internal ContainerShape(
             RectTransform root,
             RectTransform transform,
-            Vector2[] outline,
-            Vector2[][] interiorWalls)
+            Vector2[] centerWall)
         {
             this.root = root;
             this.transform = transform;
-            Outline = outline ?? Array.Empty<Vector2>();
-            this.interiorWalls = interiorWalls ?? Array.Empty<Vector2[]>();
-            transformedOutline = new Vector2[Outline.Length];
+            CenterWall = centerWall ?? Array.Empty<Vector2>();
+            transformedCenterWall = new Vector2[CenterWall.Length];
             RefreshBoundaries();
         }
 
-        internal Vector2[] Outline { get; }
+        internal Vector2[] CenterWall { get; }
         internal RectTransform Transform => transform;
         internal Vector2 Minimum { get; private set; }
         internal Vector2 Maximum { get; private set; }
@@ -1324,40 +1318,22 @@ internal sealed partial class LiquidSimulation
         internal void RefreshBoundaries()
         {
             Center = ToRootPoint(Vector2.zero);
-            transformedInteriorWalls.Clear();
 
             Minimum = Vector2.zero;
             Maximum = Vector2.zero;
-            for (var i = 0; i < transformedOutline.Length; i++)
+            for (var i = 0; i < transformedCenterWall.Length; i++)
             {
-                transformedOutline[i] = ToRootPoint(Outline[i]);
+                transformedCenterWall[i] = ToRootPoint(CenterWall[i]);
                 if (i == 0)
                 {
-                    Minimum = transformedOutline[i];
-                    Maximum = transformedOutline[i];
+                    Minimum = transformedCenterWall[i];
+                    Maximum = transformedCenterWall[i];
                 }
                 else
                 {
-                    Minimum = Vector2.Min(Minimum, transformedOutline[i]);
-                    Maximum = Vector2.Max(Maximum, transformedOutline[i]);
+                    Minimum = Vector2.Min(Minimum, transformedCenterWall[i]);
+                    Maximum = Vector2.Max(Maximum, transformedCenterWall[i]);
                 }
-            }
-
-            foreach (var wall in interiorWalls)
-            {
-                if (wall == null || wall.Length < 2)
-                {
-                    continue;
-                }
-
-                var transformedWall = new Vector2[wall.Length];
-                for (var i = 0; i < wall.Length; i++)
-                {
-                    transformedWall[i] = ToRootPoint(wall[i]);
-                    Minimum = Vector2.Min(Minimum, transformedWall[i]);
-                    Maximum = Vector2.Max(Maximum, transformedWall[i]);
-                }
-                transformedInteriorWalls.Add(transformedWall);
             }
 
             paddedInteriorRectangle = Rect.MinMaxRect(
@@ -1375,19 +1351,12 @@ internal sealed partial class LiquidSimulation
         internal PointClassification Classify(Vector2 point)
         {
             var inside = Contains(point);
-            var nearestDistanceSquared = float.PositiveInfinity;
-            nearestDistanceSquared = GetNearestDistanceSquared(point, transformedOutline, false);
-            foreach (var wall in transformedInteriorWalls)
-            {
-                nearestDistanceSquared = Mathf.Min(
-                    nearestDistanceSquared,
-                    GetNearestDistanceSquared(point, wall, true));
-            }
-
-            return new PointClassification(inside, nearestDistanceSquared);
+            return new PointClassification(
+                inside,
+                GetNearestDistanceSquared(point, transformedCenterWall));
         }
 
-        private float GetNearestDistanceSquared(Vector2 point, Vector2[] points, bool closed)
+        private float GetNearestDistanceSquared(Vector2 point, Vector2[] points)
         {
             if (points.Length < 2)
             {
@@ -1395,11 +1364,10 @@ internal sealed partial class LiquidSimulation
             }
 
             var nearest = float.PositiveInfinity;
-            var segmentCount = closed ? points.Length : points.Length - 1;
-            for (var i = 0; i < segmentCount; i++)
+            for (var i = 0; i < points.Length - 1; i++)
             {
                 var start = points[i];
-                var end = points[closed ? (i + 1) % points.Length : i + 1];
+                var end = points[i + 1];
                 var segment = end - start;
                 var lengthSquared = segment.sqrMagnitude;
                 if (lengthSquared <= Mathf.Epsilon)
@@ -1417,25 +1385,12 @@ internal sealed partial class LiquidSimulation
 
         internal bool Contains(Vector2 rootPoint)
         {
-            if (transformedOutline.Length < 3)
+            if (transformedCenterWall.Length < 3)
             {
                 return false;
             }
 
-            if (!IsInsidePolygon(rootPoint, transformedOutline))
-            {
-                return false;
-            }
-
-            foreach (var wall in transformedInteriorWalls)
-            {
-                if (wall.Length >= 3 && IsInsidePolygon(rootPoint, wall))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return IsInsidePolygon(rootPoint, transformedCenterWall);
         }
 
         private static bool IsInsidePolygon(Vector2 point, Vector2[] outline)

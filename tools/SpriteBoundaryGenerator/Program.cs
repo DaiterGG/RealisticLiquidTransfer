@@ -11,7 +11,6 @@ namespace SpriteBoundaryGenerator;
 internal static class Program
 {
     private const byte MinimumVisibleAlpha = 32;
-    private const int MaximumWallWidthSamples = 24;
     private const float WallWidthScanStep = 0.25f;
     private const float MaximumWallWidthScanDistance = 8f;
     private const float DiagonalCost = 1.41421356f;
@@ -53,8 +52,7 @@ internal static class Program
             {
                 Console.WriteLine(
                     $"  {sprite.Name}: opening={(sprite.HasOpening ? "yes" : "no")}, "
-                    + $"wall points={sprite.Centerline.Length}, "
-                    + $"interior walls={sprite.InteriorWalls.Length}");
+                    + $"center-wall points={sprite.Centerline.Length}");
             }
 
             return 0;
@@ -96,8 +94,6 @@ internal static class Program
                 false,
                 Vec2.Zero,
                 0f,
-                Array.Empty<Vec2>(),
-                Array.Empty<Vec2[]>(),
                 Array.Empty<Vec2>());
         }
 
@@ -108,29 +104,22 @@ internal static class Program
                 pivot,
                 opening,
                 openingWidth,
-                out var centerline,
-                out var halfWidth))
+                out var centerline))
         {
             return new SpriteBoundary(
                 name,
                 true,
                 opening,
                 openingWidth,
-                Array.Empty<Vec2>(),
-                Array.Empty<Vec2[]>(),
                 Array.Empty<Vec2>());
         }
 
-        var interiorWalls = FindInteriorWalls(opaque, width, height, pivot, opening, openingWidth);
-        var collisionBand = CreateWallCollisionBand(centerline, halfWidth);
         return new SpriteBoundary(
             name,
             true,
             opening,
             openingWidth,
-            centerline,
-            interiorWalls,
-            collisionBand);
+            centerline);
     }
 
     private static Rectangle GetVisibleBounds(Bitmap bitmap)
@@ -293,11 +282,9 @@ internal static class Program
         Vec2 pivot,
         Vec2 opening,
         float openingWidth,
-        out Vec2[] centerline,
-        out float halfWidth)
+        out Vec2[] centerline)
     {
         centerline = Array.Empty<Vec2>();
-        halfWidth = 0f;
         var leftOpening = opening - new Vec2(openingWidth * 0.5f, 0f);
         var rightOpening = opening + new Vec2(openingWidth * 0.5f, 0f);
         var start = FindNearestOpaquePixel(opaque, width, height, leftOpening + pivot);
@@ -310,7 +297,6 @@ internal static class Program
         }
 
         var rawPoints = new List<Vec2>(pixelPath.Count + 2) { leftOpening };
-        var widthSamples = new List<float>();
         for (var index = 0; index < pixelPath.Count; index++)
         {
             var pixel = pixelPath[index];
@@ -325,7 +311,6 @@ internal static class Program
                     var positiveWidth = DistanceToVisibleEdge(opaque, width, height, center, normal);
                     var negativeWidth = DistanceToVisibleEdge(opaque, width, height, center, -normal);
                     center += normal * ((positiveWidth - negativeWidth) * 0.5f);
-                    widthSamples.Add((positiveWidth + negativeWidth) * 0.5f);
                 }
             }
 
@@ -333,7 +318,6 @@ internal static class Program
         }
 
         rawPoints.Add(rightOpening);
-        halfWidth = widthSamples.Count == 0 ? 0.5f : widthSamples.Average();
         var tolerance = Math.Max(1f, width * 0.012f);
         centerline = SimplifyToMinimumSegments(rawPoints, tolerance);
         return centerline.Length >= 2;
@@ -556,302 +540,6 @@ internal static class Program
         return (float)Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
     }
 
-    private static Vec2[][] FindInteriorWalls(
-        bool[] opaque,
-        int width,
-        int height,
-        Vec2 pivot,
-        Vec2 opening,
-        float openingWidth)
-    {
-        var leftOpening = opening - new Vec2(openingWidth * 0.5f, 0f);
-        var mainWallPixel = FindNearestOpaquePixel(opaque, width, height, leftOpening + pivot);
-        if (mainWallPixel < 0)
-        {
-            return Array.Empty<Vec2[]>();
-        }
-
-        var componentIds = new int[opaque.Length];
-        var components = new List<List<int>>();
-        var frontier = new List<int>();
-        var componentId = 0;
-        for (var start = 0; start < opaque.Length; start++)
-        {
-            if (!opaque[start] || componentIds[start] != 0)
-            {
-                continue;
-            }
-
-            componentId++;
-            var component = new List<int>();
-            componentIds[start] = componentId;
-            frontier.Add(start);
-            for (var frontierIndex = 0; frontierIndex < frontier.Count; frontierIndex++)
-            {
-                var current = frontier[frontierIndex];
-                component.Add(current);
-                var currentX = current % width;
-                var currentY = current / width;
-                for (var offsetY = -1; offsetY <= 1; offsetY++)
-                {
-                    var nextY = currentY + offsetY;
-                    if (nextY < 0 || nextY >= height)
-                    {
-                        continue;
-                    }
-
-                    for (var offsetX = -1; offsetX <= 1; offsetX++)
-                    {
-                        if (offsetX == 0 && offsetY == 0)
-                        {
-                            continue;
-                        }
-
-                        var nextX = currentX + offsetX;
-                        if (nextX < 0 || nextX >= width)
-                        {
-                            continue;
-                        }
-
-                        var next = nextY * width + nextX;
-                        if (!opaque[next] || componentIds[next] != 0)
-                        {
-                            continue;
-                        }
-
-                        componentIds[next] = componentId;
-                        frontier.Add(next);
-                    }
-                }
-
-                if (frontierIndex + 1 == frontier.Count)
-                {
-                    break;
-                }
-            }
-
-            components.Add(component);
-            frontier.Clear();
-        }
-
-        var mainComponentId = componentIds[mainWallPixel];
-        var walls = new List<Vec2[]>();
-        for (var index = 0; index < components.Count; index++)
-        {
-            var component = components[index];
-            if (index + 1 == mainComponentId
-                || !HasEnclosedRegion(opaque, component, width, height))
-            {
-                continue;
-            }
-
-            var hull = CreateConvexHull(component, width, pivot);
-            if (hull.Count < 3)
-            {
-                continue;
-            }
-
-            hull.Add(hull[0]);
-            walls.Add(hull.ToArray());
-        }
-
-        return walls.ToArray();
-    }
-
-    private static bool HasEnclosedRegion(bool[] opaque, List<int> component, int width, int height)
-    {
-        var minimumX = width;
-        var minimumY = height;
-        var maximumX = -1;
-        var maximumY = -1;
-        foreach (var pixel in component)
-        {
-            minimumX = Math.Min(minimumX, pixel % width);
-            minimumY = Math.Min(minimumY, pixel / width);
-            maximumX = Math.Max(maximumX, pixel % width);
-            maximumY = Math.Max(maximumY, pixel / width);
-        }
-
-        var boundsWidth = maximumX - minimumX + 1;
-        var boundsHeight = maximumY - minimumY + 1;
-        var outside = new bool[boundsWidth * boundsHeight];
-        var frontier = new List<int>();
-        for (var x = 0; x < boundsWidth; x++)
-        {
-            EnqueueOutside(x, 0);
-            EnqueueOutside(x, boundsHeight - 1);
-        }
-
-        for (var y = 0; y < boundsHeight; y++)
-        {
-            EnqueueOutside(0, y);
-            EnqueueOutside(boundsWidth - 1, y);
-        }
-
-        for (var index = 0; index < frontier.Count; index++)
-        {
-            var current = frontier[index];
-            var x = current % boundsWidth;
-            var y = current / boundsWidth;
-            EnqueueOutside(x - 1, y);
-            EnqueueOutside(x + 1, y);
-            EnqueueOutside(x, y - 1);
-            EnqueueOutside(x, y + 1);
-        }
-
-        for (var y = 0; y < boundsHeight; y++)
-        {
-            for (var x = 0; x < boundsWidth; x++)
-            {
-                var localIndex = y * boundsWidth + x;
-                var pixelIndex = (minimumY + y) * width + minimumX + x;
-                if (!outside[localIndex] && !opaque[pixelIndex])
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-
-        void EnqueueOutside(int x, int y)
-        {
-            if (x < 0 || x >= boundsWidth || y < 0 || y >= boundsHeight)
-            {
-                return;
-            }
-
-            var localIndex = y * boundsWidth + x;
-            var pixelIndex = (minimumY + y) * width + minimumX + x;
-            if (outside[localIndex] || opaque[pixelIndex])
-            {
-                return;
-            }
-
-            outside[localIndex] = true;
-            frontier.Add(localIndex);
-        }
-    }
-
-    private static List<Vec2> CreateConvexHull(List<int> component, int width, Vec2 pivot)
-    {
-        var points = component.Select(pixel => new Vec2(
-            pixel % width + 0.5f - pivot.X,
-            pixel / width + 0.5f - pivot.Y)).ToList();
-        points.Sort((first, second) =>
-        {
-            var xOrder = first.X.CompareTo(second.X);
-            return xOrder != 0 ? xOrder : first.Y.CompareTo(second.Y);
-        });
-
-        var hull = new List<Vec2>();
-        foreach (var point in points)
-        {
-            while (hull.Count >= 2
-                && CrossProduct(hull[hull.Count - 1] - hull[hull.Count - 2],
-                    point - hull[hull.Count - 1]) <= 0f)
-            {
-                hull.RemoveAt(hull.Count - 1);
-            }
-
-            hull.Add(point);
-        }
-
-        var lowerHullCount = hull.Count;
-        for (var index = points.Count - 2; index >= 0; index--)
-        {
-            var point = points[index];
-            while (hull.Count > lowerHullCount
-                && CrossProduct(hull[hull.Count - 1] - hull[hull.Count - 2],
-                    point - hull[hull.Count - 1]) <= 0f)
-            {
-                hull.RemoveAt(hull.Count - 1);
-            }
-
-            hull.Add(point);
-        }
-
-        if (hull.Count > 1)
-        {
-            hull.RemoveAt(hull.Count - 1);
-        }
-
-        return hull;
-    }
-
-    private static float CrossProduct(Vec2 first, Vec2 second)
-    {
-        return first.X * second.Y - first.Y * second.X;
-    }
-
-    private static Vec2[] CreateWallCollisionBand(Vec2[] centerline, float halfWidth)
-    {
-        if (centerline.Length < 2)
-        {
-            return Array.Empty<Vec2>();
-        }
-
-        var closed = (centerline[0] - centerline[centerline.Length - 1]).LengthSquared
-            <= 0.000001f;
-        var pointCount = closed ? centerline.Length - 1 : centerline.Length;
-        var outward = OffsetPolyline(centerline, pointCount, halfWidth, closed);
-        var inward = OffsetPolyline(centerline, pointCount, -halfWidth, closed);
-        var band = new Vec2[outward.Length + inward.Length];
-        Array.Copy(outward, band, outward.Length);
-        for (var index = 0; index < inward.Length; index++)
-        {
-            band[outward.Length + index] = inward[inward.Length - index - 1];
-        }
-
-        return band;
-    }
-
-    private static Vec2[] OffsetPolyline(Vec2[] points, int pointCount, float offset, bool closed)
-    {
-        var offsetPoints = new Vec2[pointCount];
-        var maximumMiter = Math.Max(Math.Abs(offset) * 4f, 0.01f);
-        for (var index = 0; index < pointCount; index++)
-        {
-            var previousIndex = closed
-                ? (index - 1 + pointCount) % pointCount
-                : Math.Max(0, index - 1);
-            var nextIndex = closed
-                ? (index + 1) % pointCount
-                : Math.Min(pointCount - 1, index + 1);
-            var previousDirection = index > 0 || closed
-                ? (points[index] - points[previousIndex]).Normalized
-                : (points[1] - points[0]).Normalized;
-            var nextDirection = index < pointCount - 1 || closed
-                ? (points[nextIndex] - points[index]).Normalized
-                : previousDirection;
-            var previousNormal = new Vec2(previousDirection.Y, -previousDirection.X);
-            var nextNormal = new Vec2(nextDirection.Y, -nextDirection.X);
-            if (!closed && index == 0)
-            {
-                offsetPoints[index] = points[index] + nextNormal * offset;
-                continue;
-            }
-
-            if (!closed && index == pointCount - 1)
-            {
-                offsetPoints[index] = points[index] + previousNormal * offset;
-                continue;
-            }
-
-            var miter = (previousNormal + nextNormal).Normalized;
-            if (miter.LengthSquared <= 0.000001f)
-            {
-                miter = nextNormal;
-            }
-
-            var denominator = Math.Max(Vec2.Dot(miter, nextNormal), 0.25f);
-            var miterLength = Math.Max(-maximumMiter, Math.Min(maximumMiter, offset / denominator));
-            offsetPoints[index] = points[index] + miter * miterLength;
-        }
-
-        return offsetPoints;
-    }
-
     private static Vec2 PixelCenter(int index, int width)
     {
         return new Vec2(index % width + 0.5f, index / width + 0.5f);
@@ -885,10 +573,6 @@ internal static class Program
                 .Append(Format(sprite.OpeningWidth))
                 .Append("f, ")
                 .Append(FormatPoints(sprite.Centerline))
-                .Append(", ")
-                .Append(FormatWalls(sprite.InteriorWalls))
-                .Append(", ")
-                .Append(FormatPoints(sprite.CollisionBand))
                 .AppendLine("),");
         }
 
@@ -900,13 +584,6 @@ internal static class Program
         builder.AppendLine("    }");
         builder.AppendLine("}");
         return builder.ToString();
-    }
-
-    private static string FormatWalls(Vec2[][] walls)
-    {
-        return "new Vector2[][] { "
-            + string.Join(", ", walls.Select(FormatPoints))
-            + " }";
     }
 
     private static string FormatPoints(Vec2[] points)
@@ -939,17 +616,13 @@ internal static class Program
             bool hasOpening,
             Vec2 opening,
             float openingWidth,
-            Vec2[] centerline,
-            Vec2[][] interiorWalls,
-            Vec2[] collisionBand)
+            Vec2[] centerline)
         {
             Name = name;
             HasOpening = hasOpening;
             Opening = opening;
             OpeningWidth = openingWidth;
             Centerline = centerline;
-            InteriorWalls = interiorWalls;
-            CollisionBand = collisionBand;
         }
 
         internal string Name { get; }
@@ -957,8 +630,6 @@ internal static class Program
         internal Vec2 Opening { get; }
         internal float OpeningWidth { get; }
         internal Vec2[] Centerline { get; }
-        internal Vec2[][] InteriorWalls { get; }
-        internal Vec2[] CollisionBand { get; }
     }
 
     private readonly struct AlphaRun

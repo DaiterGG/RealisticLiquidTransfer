@@ -156,12 +156,8 @@ public static class LiquidSimulationDiagnosticsRunner
                         throw new InvalidOperationException("Generated coffee or water-bottle boundaries are missing.");
                     }
 
-                    var referenceArea = EstimateArea(
-                        referenceBoundary.WallCenterlinePoints,
-                        referenceBoundary.InteriorWalls);
-                    var bottleArea = EstimateArea(
-                        bottleBoundary.WallCenterlinePoints,
-                        bottleBoundary.InteriorWalls);
+                    var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+                    var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
                     if (referenceArea <= 0d || bottleArea <= 0d)
                     {
                         throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -222,21 +218,11 @@ public static class LiquidSimulationDiagnosticsRunner
                         SyringeFromTop(6f, 87f),
                         SyringeFromTop(6f, 12f)
                     };
-                    var syringeCollisionOutline = new[]
-                    {
-                        SyringeFromTop(2f, 8f),
-                        SyringeFromTop(28f, 8f),
-                        SyringeFromTop(26f, 87f),
-                        SyringeFromTop(4f, 87f),
-                        SyringeFromTop(2f, 8f)
-                    };
-
                     var bottleBounds = GetBounds(bottleBoundary.WallCenterlinePoints);
                     var bottleCenter = (Vector2)root.InverseTransformPoint(
                         bottle.TransformPoint(bottleBounds.center));
-                    var bottleCollisionBounds = GetBounds(bottleBoundary.CollisionPoints);
                     var bottleTop = root.InverseTransformPoint(
-                        bottle.TransformPoint(new Vector2(bottleBounds.center.x, bottleCollisionBounds.yMax))).y;
+                        bottle.TransformPoint(new Vector2(bottleBounds.center.x, bottleBounds.yMax))).y;
                     var syringeBodyBottom = SyringeFromTop(15f, 87f).y;
                     var barrelClearance = 0.1f;
                     var syringePositionY = bottleTop + barrelClearance - syringeBodyBottom * syringeScale;
@@ -248,12 +234,12 @@ public static class LiquidSimulationDiagnosticsRunner
                     var needlePoint = syringe.anchoredPosition
                         + Vector2.Scale(syringeNeedle, new Vector2(syringeScale, syringeScale));
                     var needleOffsetFromBottleCenterX = Mathf.Abs(needlePoint.x - bottleCenter.x);
-                    var syringeBarrelOverlapsBottle = ContainerShapeCollision.Overlaps(
-                        syringeCollisionOutline,
+                    var syringeBarrelOverlapsBottle = ContainerShapeCollision.CenterWallsIntersect(
+                        syringeOutline,
                         syringe.anchoredPosition,
                         syringeScale,
                         0f,
-                        bottleBoundary.CollisionPoints,
+                        bottleBoundary.WallCenterlinePoints,
                         bottle.anchoredPosition,
                         bottleScale,
                         0f);
@@ -266,11 +252,9 @@ public static class LiquidSimulationDiagnosticsRunner
                         root,
                         syringe,
                         syringeOutline,
-                        Array.Empty<Vector2[]>(),
                         CenterBottleSyringeCapacity,
                         bottle,
                         bottleBoundary.WallCenterlinePoints,
-                        bottleBoundary.InteriorWalls,
                         WaterBottleCapacity,
                         0f,
                         WaterBottleCapacity,
@@ -726,12 +710,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new InvalidOperationException("Generated coffee or water-bottle boundaries are missing.");
             }
 
-            var referenceArea = EstimateArea(
-                referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d)
             {
                 throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -921,23 +901,24 @@ public static class LiquidSimulationDiagnosticsRunner
                         $"Funnel collision fixture at opening={blocksAtOpening}, at wall={blocksAtWall}.");
                 }
 
-                var testOutline = new[]
+                var testCenterWall = new[]
                 {
                     new Vector2(-5f, -5f),
                     new Vector2(5f, -5f),
                     new Vector2(5f, 5f),
-                    new Vector2(-5f, 5f)
+                    new Vector2(-5f, 5f),
+                    new Vector2(-5f, -5f)
                 };
                 var hitboxCenter = (funnelWallPoints[0] + funnelWallPoints[1]) * 0.5f;
-                if (!ContainerShapeCollision.OverlapsSegments(
-                        testOutline,
+                if (!ContainerShapeCollision.OverlapsPolylineSegments(
+                        testCenterWall,
                         hitboxCenter,
                         1f,
                         0f,
                         funnelWallPoints,
                         2f)
-                    || ContainerShapeCollision.OverlapsSegments(
-                        testOutline,
+                    || ContainerShapeCollision.OverlapsPolylineSegments(
+                        testCenterWall,
                         hitboxCenter + Vector2.one * 100f,
                         1f,
                         0f,
@@ -998,11 +979,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiver,
                 referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls,
                 250f,
                 source,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 0f,
                 expectedUnits,
@@ -1403,15 +1382,9 @@ public static class LiquidSimulationDiagnosticsRunner
             Plugin.LogSink = WriteLine;
             WriteLine($"Test {testNumber}: scenario '{scenarioName}' started at {DateTime.Now:O}.");
 
-            var referenceArea = EstimateArea(
-                referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
-            var barrelArea = EstimateArea(
-                barrelBoundary.WallCenterlinePoints,
-                barrelBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
+            var barrelArea = EstimateArea(barrelBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d || barrelArea <= 0d)
             {
                 throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -1515,11 +1488,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 firstContainer,
                 firstBoundary.WallCenterlinePoints,
-                firstBoundary.InteriorWalls,
                 firstCapacity,
                 secondContainer,
                 secondBoundary.WallCenterlinePoints,
-                secondBoundary.InteriorWalls,
                 secondCapacity,
                 firstAmount,
                 secondAmount,
@@ -1861,12 +1832,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new InvalidOperationException("Generated coffee or water-bottle boundaries are missing.");
             }
 
-            var referenceArea = EstimateArea(
-                referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d)
             {
                 throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -1957,11 +1924,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 sideBottle,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 movingBottle,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 WaterBottleCapacity,
                 WaterBottleCapacity,
@@ -2324,12 +2289,8 @@ public static class LiquidSimulationDiagnosticsRunner
                     "Generated coffee or water-bottle boundaries are missing.");
             }
 
-            var referenceArea = EstimateArea(
-                referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d)
             {
                 throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -2421,11 +2382,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiver,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 source,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 0f,
                 initialLiquidAmount,
@@ -2505,12 +2464,12 @@ public static class LiquidSimulationDiagnosticsRunner
                         previousPosition,
                         requestedPosition,
                         ContainerShapeCollision.MovementStep,
-                        candidatePosition => ContainerShapeCollision.Overlaps(
-                            bottleBoundary.CollisionPoints,
+                        candidatePosition => ContainerShapeCollision.CenterWallsIntersect(
+                            bottleBoundary.WallCenterlinePoints,
                             candidatePosition,
                             source.localScale.x,
                             source.localEulerAngles.z,
-                            bottleBoundary.CollisionPoints,
+                            bottleBoundary.WallCenterlinePoints,
                             receiver.anchoredPosition,
                             receiver.localScale.x,
                             receiver.localEulerAngles.z),
@@ -2544,12 +2503,12 @@ public static class LiquidSimulationDiagnosticsRunner
                         : frame <= bottleApproachFrames
                             ? "blocked"
                             : "settle";
-                var actualOverlap = ContainerShapeCollision.Overlaps(
-                    bottleBoundary.CollisionPoints,
+                var actualOverlap = ContainerShapeCollision.CenterWallsIntersect(
+                    bottleBoundary.WallCenterlinePoints,
                     source.anchoredPosition,
                     source.localScale.x,
                     source.localEulerAngles.z,
-                    bottleBoundary.CollisionPoints,
+                    bottleBoundary.WallCenterlinePoints,
                     receiver.anchoredPosition,
                     receiver.localScale.x,
                     receiver.localEulerAngles.z);
@@ -2715,12 +2674,12 @@ public static class LiquidSimulationDiagnosticsRunner
                 }
             }
 
-            var finalBottleOverlap = ContainerShapeCollision.Overlaps(
-                bottleBoundary.CollisionPoints,
+            var finalBottleOverlap = ContainerShapeCollision.CenterWallsIntersect(
+                bottleBoundary.WallCenterlinePoints,
                 source.anchoredPosition,
                 source.localScale.x,
                 source.localEulerAngles.z,
-                bottleBoundary.CollisionPoints,
+                bottleBoundary.WallCenterlinePoints,
                 receiver.anchoredPosition,
                 receiver.localScale.x,
                 receiver.localEulerAngles.z);
@@ -2857,12 +2816,8 @@ public static class LiquidSimulationDiagnosticsRunner
                     "waterbottle.png"));
             var receiver = CreateContainer(root, "SelfDrainReceiver", receiverSpriteSize);
             var bottle = CreateContainer(root, "HalfFullInvertedSelfDrainBottle", bottleSpriteSize);
-            var referenceArea = EstimateArea(
-                receiverBoundary.WallCenterlinePoints,
-                receiverBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d)
             {
                 throw new InvalidOperationException(
@@ -2913,11 +2868,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiver,
                 receiverBoundary.WallCenterlinePoints,
-                receiverBoundary.InteriorWalls,
                 ReferenceCapacity,
                 bottle,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 0f,
                 selfDrainSeedAmount,
@@ -3236,11 +3189,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiverContainer,
                 receiverOutline,
-                Array.Empty<Vector2[]>(),
                 receiverCapacity,
                 sourceContainer,
                 sourceOutline,
-                Array.Empty<Vector2[]>(),
                 sourceCapacity,
                 receiverAmount,
                 sourceAmount,
@@ -3518,11 +3469,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 bottle,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 barrel,
                 barrelBoundary.WallCenterlinePoints,
-                barrelBoundary.InteriorWalls,
                 MiniBarrelCapacity,
                 0f,
                 11f,
@@ -3743,11 +3692,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiver,
                 bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls,
                 WaterBottleCapacity,
                 source,
                 barrelBoundary.WallCenterlinePoints,
-                barrelBoundary.InteriorWalls,
                 MiniBarrelCapacity,
                 0f,
                 2f,
@@ -3958,15 +3905,9 @@ public static class LiquidSimulationDiagnosticsRunner
             Plugin.LogSink = WriteLine;
             WriteLine($"Scenario '{scenarioName}' started at {DateTime.Now:O}.");
 
-            var referenceArea = EstimateArea(
-                referenceBoundary.WallCenterlinePoints,
-                referenceBoundary.InteriorWalls);
-            var bottleArea = EstimateArea(
-                bottleBoundary.WallCenterlinePoints,
-                bottleBoundary.InteriorWalls);
-            var barrelArea = EstimateArea(
-                barrelBoundary.WallCenterlinePoints,
-                barrelBoundary.InteriorWalls);
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
+            var barrelArea = EstimateArea(barrelBoundary.WallCenterlinePoints);
             if (referenceArea <= 0d || bottleArea <= 0d || barrelArea <= 0d)
             {
                 throw new InvalidOperationException("Could not calculate gameplay container areas.");
@@ -4094,11 +4035,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 root,
                 receiverContainer,
                 receiverBoundary.WallCenterlinePoints,
-                receiverBoundary.InteriorWalls,
                 receiverCapacity,
                 sourceContainer,
                 sourceBoundary.WallCenterlinePoints,
-                sourceBoundary.InteriorWalls,
                 sourceCapacity,
                 receiverAmount,
                 sourceAmount,
@@ -4362,15 +4301,9 @@ public static class LiquidSimulationDiagnosticsRunner
     }
 
 #endif
-    private static double EstimateArea(Vector2[] outline, Vector2[][] interiorWalls)
+    private static double EstimateArea(Vector2[] centerWall)
     {
-        var area = EstimatePolygonArea(outline);
-        foreach (var wall in interiorWalls)
-        {
-            area -= EstimatePolygonArea(wall);
-        }
-
-        return Math.Max(0d, area);
+        return EstimatePolygonArea(centerWall);
     }
 
     private static float GetFunnelWallClearance(

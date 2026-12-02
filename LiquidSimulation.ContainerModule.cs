@@ -16,18 +16,18 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        if (container.Outline.Length < 3)
+        if (container.CenterWall.Length < 3)
         {
-            Plugin.LogWarning("Initial liquid seeding skipped: container outline is unavailable.");
+            Plugin.LogWarning("Initial liquid seeding skipped: container center wall is unavailable.");
             return;
         }
 
-        var firstPoint = container.ToRootPoint(container.Outline[0]);
+        var firstPoint = container.ToRootPoint(container.CenterWall[0]);
         var minimum = firstPoint;
         var maximum = firstPoint;
-        foreach (var outlinePoint in container.Outline)
+        foreach (var centerWallPoint in container.CenterWall)
         {
-            var point = container.ToRootPoint(outlinePoint);
+            var point = container.ToRootPoint(centerWallPoint);
             minimum = Vector2.Min(minimum, point);
             maximum = Vector2.Max(maximum, point);
         }

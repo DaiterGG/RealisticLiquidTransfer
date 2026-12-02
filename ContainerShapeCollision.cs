@@ -13,22 +13,22 @@ internal static class ContainerShapeCollision
     private static Vector2[] secondPoints = Array.Empty<Vector2>();
 
     internal static bool IsSubContainer(
-        Vector2[] outline,
+        Vector2[] centerWallPoints,
         Vector2 position,
         float scale,
         float angle,
         float openingWidth,
         float otherOpeningWidth)
     {
-        if (outline == null || outline.Length < 2
+        if (centerWallPoints == null || centerWallPoints.Length < 2
             || openingWidth <= 0f || otherOpeningWidth <= 0f
             || Mathf.Abs(openingWidth - otherOpeningWidth) <= SubOpeningEqualEpsilon)
         {
             return false;
         }
 
-        EnsureBuffer(ref firstPoints, outline.Length);
-        TransformPoints(outline, position, scale, angle, firstPoints);
+        EnsureBuffer(ref firstPoints, centerWallPoints.Length);
+        TransformPoints(centerWallPoints, position, scale, angle, firstPoints);
         GetBounds(firstPoints, out var minimum, out var maximum);
         var minimumSide = Mathf.Min(maximum.x - minimum.x, maximum.y - minimum.y);
         return minimumSide <= otherOpeningWidth * SubOpeningFitRatio;
@@ -78,39 +78,37 @@ internal static class ContainerShapeCollision
         return false;
     }
 
-    internal static bool Overlaps(
-        Vector2[] firstOutline,
+    internal static bool CenterWallsIntersect(
+        Vector2[] firstCenterWall,
         Vector2 firstPosition,
         float firstScale,
         float firstAngle,
-        Vector2[] secondOutline,
+        Vector2[] secondCenterWall,
         Vector2 secondPosition,
         float secondScale,
         float secondAngle)
     {
-        if (firstOutline == null || secondOutline == null
-            || firstOutline.Length < 3 || secondOutline.Length < 3)
+        if (firstCenterWall == null || secondCenterWall == null
+            || firstCenterWall.Length < 2 || secondCenterWall.Length < 2)
         {
             return false;
         }
 
-        EnsureBuffer(ref firstPoints, firstOutline.Length);
-        EnsureBuffer(ref secondPoints, secondOutline.Length);
-        TransformPoints(firstOutline, firstPosition, firstScale, firstAngle, firstPoints);
-        TransformPoints(secondOutline, secondPosition, secondScale, secondAngle, secondPoints);
-        if (!BoundsOverlap(firstPoints, secondPoints))
-        {
-            return false;
-        }
+        EnsureBuffer(ref firstPoints, firstCenterWall.Length);
+        EnsureBuffer(ref secondPoints, secondCenterWall.Length);
+        TransformPoints(firstCenterWall, firstPosition, firstScale, firstAngle, firstPoints);
+        TransformPoints(secondCenterWall, secondPosition, secondScale, secondAngle, secondPoints);
 
-        for (var firstIndex = 0; firstIndex < firstPoints.Length; firstIndex++)
+        var firstSegmentCount = GetClosedWallSegmentCount(firstPoints);
+        var secondSegmentCount = GetClosedWallSegmentCount(secondPoints);
+        for (var firstIndex = 0; firstIndex < firstSegmentCount; firstIndex++)
         {
             var firstStart = firstPoints[firstIndex];
-            var firstEnd = firstPoints[(firstIndex + 1) % firstPoints.Length];
-            for (var secondIndex = 0; secondIndex < secondPoints.Length; secondIndex++)
+            var firstEnd = GetClosedWallSegmentEnd(firstPoints, firstIndex);
+            for (var secondIndex = 0; secondIndex < secondSegmentCount; secondIndex++)
             {
                 var secondStart = secondPoints[secondIndex];
-                var secondEnd = secondPoints[(secondIndex + 1) % secondPoints.Length];
+                var secondEnd = GetClosedWallSegmentEnd(secondPoints, secondIndex);
                 if (SegmentsIntersect(firstStart, firstEnd, secondStart, secondEnd))
                 {
                     return true;
@@ -118,30 +116,30 @@ internal static class ContainerShapeCollision
             }
         }
 
-        return IsPointInside(firstPoints[0], secondPoints) || IsPointInside(secondPoints[0], firstPoints);
+        return false;
     }
 
-    internal static bool Near(
-        Vector2[] firstOutline,
+    internal static bool CenterWallsAreNear(
+        Vector2[] firstCenterWall,
         Vector2 firstPosition,
         float firstScale,
         float firstAngle,
-        Vector2[] secondOutline,
+        Vector2[] secondCenterWall,
         Vector2 secondPosition,
         float secondScale,
         float secondAngle,
         float maximumGap)
     {
-        if (firstOutline == null || secondOutline == null
-            || firstOutline.Length < 3 || secondOutline.Length < 3)
+        if (firstCenterWall == null || secondCenterWall == null
+            || firstCenterWall.Length < 2 || secondCenterWall.Length < 2)
         {
             return false;
         }
 
-        EnsureBuffer(ref firstPoints, firstOutline.Length);
-        EnsureBuffer(ref secondPoints, secondOutline.Length);
-        TransformPoints(firstOutline, firstPosition, firstScale, firstAngle, firstPoints);
-        TransformPoints(secondOutline, secondPosition, secondScale, secondAngle, secondPoints);
+        EnsureBuffer(ref firstPoints, firstCenterWall.Length);
+        EnsureBuffer(ref secondPoints, secondCenterWall.Length);
+        TransformPoints(firstCenterWall, firstPosition, firstScale, firstAngle, firstPoints);
+        TransformPoints(secondCenterWall, secondPosition, secondScale, secondAngle, secondPoints);
 
         var gap = Mathf.Max(0f, maximumGap);
         var gapSquared = gap * gap;
@@ -158,21 +156,17 @@ internal static class ContainerShapeCollision
             return false;
         }
 
-        if (IsPointInside(firstPoints[0], secondPoints)
-            || IsPointInside(secondPoints[0], firstPoints))
-        {
-            return true;
-        }
-
         var gapSquaredWithEpsilon = gapSquared + Epsilon;
-        for (var firstIndex = 0; firstIndex < firstPoints.Length; firstIndex++)
+        var firstSegmentCount = GetClosedWallSegmentCount(firstPoints);
+        var secondSegmentCount = GetClosedWallSegmentCount(secondPoints);
+        for (var firstIndex = 0; firstIndex < firstSegmentCount; firstIndex++)
         {
             var firstStart = firstPoints[firstIndex];
-            var firstEnd = firstPoints[(firstIndex + 1) % firstPoints.Length];
-            for (var secondIndex = 0; secondIndex < secondPoints.Length; secondIndex++)
+            var firstEnd = GetClosedWallSegmentEnd(firstPoints, firstIndex);
+            for (var secondIndex = 0; secondIndex < secondSegmentCount; secondIndex++)
             {
                 var secondStart = secondPoints[secondIndex];
-                var secondEnd = secondPoints[(secondIndex + 1) % secondPoints.Length];
+                var secondEnd = GetClosedWallSegmentEnd(secondPoints, secondIndex);
                 if (SegmentsIntersect(firstStart, firstEnd, secondStart, secondEnd)
                     || PointSegmentDistanceSquared(firstStart, secondStart, secondEnd)
                         <= gapSquaredWithEpsilon
@@ -184,67 +178,25 @@ internal static class ContainerShapeCollision
             }
         }
 
-        return false;
-    }
-
-    internal static bool OverlapsSegments(
-        Vector2[] outline,
-        Vector2 position,
-        float scale,
-        float angle,
-        Vector2[] segments,
-        float collisionRadius)
-    {
-        if (outline == null || outline.Length < 3 || segments == null || segments.Length < 2)
-        {
-            return false;
-        }
-
-        EnsureBuffer(ref firstPoints, outline.Length);
-        TransformPoints(outline, position, scale, angle, firstPoints);
-        var collisionRadiusSquared = collisionRadius * collisionRadius;
-        for (var segmentIndex = 0; segmentIndex + 1 < segments.Length; segmentIndex += 2)
-        {
-            var segmentStart = segments[segmentIndex];
-            var segmentEnd = segments[segmentIndex + 1];
-            if (IsPointInside(segmentStart, firstPoints) || IsPointInside(segmentEnd, firstPoints))
-            {
-                return true;
-            }
-
-            for (var pointIndex = 0; pointIndex < firstPoints.Length; pointIndex++)
-            {
-                var edgeStart = firstPoints[pointIndex];
-                var edgeEnd = firstPoints[(pointIndex + 1) % firstPoints.Length];
-                if (SegmentsIntersect(segmentStart, segmentEnd, edgeStart, edgeEnd)
-                    || PointSegmentDistanceSquared(edgeStart, segmentStart, segmentEnd) <= collisionRadiusSquared
-                    || PointSegmentDistanceSquared(edgeEnd, segmentStart, segmentEnd) <= collisionRadiusSquared
-                    || PointSegmentDistanceSquared(segmentStart, edgeStart, edgeEnd) <= collisionRadiusSquared
-                    || PointSegmentDistanceSquared(segmentEnd, edgeStart, edgeEnd) <= collisionRadiusSquared)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return IsPointInside(firstPoints[0], secondPoints)
+            || IsPointInside(secondPoints[0], firstPoints);
     }
 
     internal static bool OverlapsPolylineSegments(
-        Vector2[] outline,
+        Vector2[] centerWall,
         Vector2 position,
         float scale,
         float angle,
         Vector2[] segments,
         float collisionRadius)
     {
-        if (outline == null || outline.Length < 2 || segments == null || segments.Length < 2)
+        if (centerWall == null || centerWall.Length < 2 || segments == null || segments.Length < 2)
         {
             return false;
         }
 
-        EnsureBuffer(ref firstPoints, outline.Length);
-        TransformPoints(outline, position, scale, angle, firstPoints);
+        EnsureBuffer(ref firstPoints, centerWall.Length);
+        TransformPoints(centerWall, position, scale, angle, firstPoints);
         var collisionRadiusSquared = collisionRadius * collisionRadius;
         for (var segmentIndex = 0; segmentIndex + 1 < segments.Length; segmentIndex += 2)
         {
@@ -276,6 +228,16 @@ internal static class ContainerShapeCollision
         }
     }
 
+    private static int GetClosedWallSegmentCount(Vector2[] points)
+    {
+        return points.Length;
+    }
+
+    private static Vector2 GetClosedWallSegmentEnd(Vector2[] points, int segmentIndex)
+    {
+        return points[segmentIndex == points.Length - 1 ? 0 : segmentIndex + 1];
+    }
+
     private static void TransformPoints(
         Vector2[] points,
         Vector2 position,
@@ -289,16 +251,6 @@ internal static class ContainerShapeCollision
             var point = rotation * (points[i] * scale);
             transformed[i] = position + new Vector2(point.x, point.y);
         }
-    }
-
-    private static bool BoundsOverlap(Vector2[] first, Vector2[] second)
-    {
-        GetBounds(first, out var firstMin, out var firstMax);
-        GetBounds(second, out var secondMin, out var secondMax);
-        return firstMin.x <= secondMax.x + Epsilon
-            && firstMax.x + Epsilon >= secondMin.x
-            && firstMin.y <= secondMax.y + Epsilon
-            && firstMax.y + Epsilon >= secondMin.y;
     }
 
     private static void GetBounds(Vector2[] points, out Vector2 minimum, out Vector2 maximum)
