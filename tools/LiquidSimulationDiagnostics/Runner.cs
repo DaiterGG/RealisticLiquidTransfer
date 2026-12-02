@@ -1099,8 +1099,6 @@ public static class LiquidSimulationDiagnosticsRunner
                 {
                     if (containerMovementScenario)
                     {
-                        var previousPosition = source.anchoredPosition;
-                        var previousAngle = source.localEulerAngles.z;
                         var elapsed = frame * UpdateDeltaTime;
                         var currentPosition = movementInitialSourcePosition
                             + new Vector2(
@@ -1109,13 +1107,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         var currentAngle = Mathf.Sin(elapsed * Mathf.PI * 0.15f) * 7f;
                         source.anchoredPosition = currentPosition;
                         source.localRotation = Quaternion.Euler(0f, 0f, currentAngle);
-                        simulation.ApplyContainerPoseChange(
-                            source,
-                            previousPosition,
-                            previousAngle,
-                            currentPosition,
-                            currentAngle,
-                            Vector2.one);
+                        simulation.RefreshContainerGeometry(source);
                     }
 
                     simulation.Tick(UpdateDeltaTime);
@@ -1647,17 +1639,10 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0 && frame <= activeMovementDurationSeconds * GameUpdatesPerSecond)
                 {
-                    var previousPosition = bottle.anchoredPosition;
                     var progress = (float)frame
                         / (activeMovementDurationSeconds * GameUpdatesPerSecond);
                     bottle.anchoredPosition = Vector2.Lerp(startPosition, endPosition, progress);
-                    simulation.ApplyContainerPoseChange(
-                        bottle,
-                        previousPosition,
-                        0f,
-                        bottle.anchoredPosition,
-                        0f,
-                        Vector2.one);
+                    simulation.RefreshContainerGeometry(bottle);
                 }
 
                 if (frame > 0)
@@ -2037,7 +2022,6 @@ public static class LiquidSimulationDiagnosticsRunner
             var approachFrames = GameUpdatesPerSecond / 3;
             var contactFrames = GameUpdatesPerSecond / 10;
             var retreatFrames = GameUpdatesPerSecond / 3;
-            var previousBottleAngle = 0f;
             WriteLine(
                 $"Fixture: stationary upright bottle at ({sideBottle.anchoredPosition.x:F1},"
                 + $"{sideBottle.anchoredPosition.y:F1}) and impacting bottle both start upright "
@@ -2089,14 +2073,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
                     movingBottle.anchoredPosition = currentPosition;
                     movingBottle.localRotation = Quaternion.Euler(0f, 0f, angle);
-                    simulation.ApplyContainerPoseChange(
-                        movingBottle,
-                        previousPosition,
-                        previousBottleAngle,
-                        currentPosition,
-                        angle,
-                        Vector2.one);
-                    previousBottleAngle = angle;
+                    simulation.RefreshContainerGeometry(movingBottle);
                     simulation.Tick(UpdateDeltaTime);
                 }
 
@@ -2552,10 +2529,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
 
                     source.anchoredPosition = lastNonOverlappingPosition;
-                    simulation.TranslateContainerDrops(
-                        source,
-                        lastNonOverlappingPosition - previousPosition,
-                        Vector2.one);
+                    simulation.RefreshContainerGeometry(source);
                 }
 
                 if (frame > 0)
@@ -3320,17 +3294,13 @@ public static class LiquidSimulationDiagnosticsRunner
                     var progress = Mathf.Clamp01((float)frame / movementFrames);
                     if (moveBottleDown)
                     {
-                        var previous = bottle.anchoredPosition;
                         bottle.anchoredPosition = Vector2.Lerp(bottleStart, bottleEnd, progress);
-                        simulation.ApplyContainerPoseChange(
-                            bottle, previous, 0f, bottle.anchoredPosition, 0f, Vector2.one);
+                        simulation.RefreshContainerGeometry(bottle);
                     }
                     else
                     {
-                        var previous = barrel.anchoredPosition;
                         barrel.anchoredPosition = Vector2.Lerp(barrelStart, barrelEnd, progress);
-                        simulation.ApplyContainerPoseChange(
-                            barrel, previous, 0f, barrel.anchoredPosition, 0f, Vector2.one);
+                        simulation.RefreshContainerGeometry(barrel);
                     }
                     simulation.Tick(UpdateDeltaTime);
                 }
@@ -3575,15 +3545,8 @@ public static class LiquidSimulationDiagnosticsRunner
             var sourcePosition = initialDrops[0].Position;
             var bottleZonePoint = (Vector2)root.InverseTransformPoint(
                 bottle.TransformPoint(new Vector2(0f, -70f)));
-            var previousBarrelPosition = barrel.anchoredPosition;
             barrel.anchoredPosition += bottleZonePoint - sourcePosition;
-            simulation.ApplyContainerPoseChange(
-                barrel,
-                previousBarrelPosition,
-                barrel.localEulerAngles.z,
-                barrel.anchoredPosition,
-                barrel.localEulerAngles.z,
-                Vector2.one);
+            simulation.RefreshContainerGeometry(barrel);
 
             var maximumFrameMovement = 0f;
             var maximumVelocity = 0f;
@@ -4235,18 +4198,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 var movementProgress = Mathf.Clamp01((float)frame / movementFrames);
                 if (frame > 0 && frame <= movementFrames)
                 {
-                    var previousPosition = bottle.anchoredPosition;
                     var targetEntryY = Mathf.Lerp(startEntry.y, endEntryY, movementProgress);
                     var currentEntryY = root.InverseTransformPoint(
                         bottle.TransformPoint(bottleEntryLocalPosition)).y;
                     bottle.anchoredPosition += Vector2.up * (targetEntryY - currentEntryY);
-                    simulation.ApplyContainerPoseChange(
-                        bottle,
-                        previousPosition,
-                        bottleRotation,
-                        bottle.anchoredPosition,
-                        bottleRotation,
-                        Vector2.one);
+                    simulation.RefreshContainerGeometry(bottle);
                 }
 
                 if (frame > 0)

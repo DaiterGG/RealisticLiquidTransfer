@@ -105,7 +105,7 @@ internal sealed partial class LiquidSimulation
                 1,
                 MaximumDropVolume);
 
-    private void RefreshContainerGeometry(RectTransform transform = null)
+    internal void RefreshContainerGeometry(RectTransform transform = null)
     {
         foreach (var container in containers)
         {
@@ -260,108 +260,4 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
-    internal void TranslateContainerDrops(
-        RectTransform transform,
-        Vector2 translation,
-        Vector2 movementInfluence)
-    {
-        if (simulationFrozen)
-        {
-            RefreshContainerGeometry(transform);
-            return;
-        }
-
-        translation = Vector2.Scale(
-            translation,
-            new Vector2(
-                Mathf.Clamp01(movementInfluence.x),
-                Mathf.Clamp01(movementInfluence.y)));
-        if (translation.sqrMagnitude <= Mathf.Epsilon)
-        {
-            RefreshContainerGeometry(transform);
-            return;
-        }
-
-        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
-        {
-            if (containers[containerIndex].Transform != transform)
-            {
-                continue;
-            }
-
-            var assignment = (byte)(containerIndex + 1);
-            for (var i = 0; i < count; i++)
-            {
-                if (containerAssignments[i] != assignment)
-                {
-                    continue;
-                }
-
-                positions[i] += translation;
-                previousPositions[i] += translation;
-            }
-
-            graphicsDirty = true;
-            containers[containerIndex].RefreshBoundaries();
-            return;
-        }
-    }
-
-    internal void ApplyContainerPoseChange(
-        RectTransform transform,
-        Vector2 previousPosition,
-        float previousAngle,
-        Vector2 currentPosition,
-        float currentAngle,
-        Vector2 movementInfluence)
-    {
-        if (simulationFrozen)
-        {
-            RefreshContainerGeometry(transform);
-            return;
-        }
-
-        var oldRadians = previousAngle * Mathf.Deg2Rad;
-        var oldCos = Mathf.Cos(oldRadians);
-        var oldSin = Mathf.Sin(oldRadians);
-        var newRadians = currentAngle * Mathf.Deg2Rad;
-        var newCos = Mathf.Cos(newRadians);
-        var newSin = Mathf.Sin(newRadians);
-        var influence = new Vector2(
-            Mathf.Clamp01(movementInfluence.x),
-            Mathf.Clamp01(movementInfluence.y));
-
-        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
-        {
-            if (containers[containerIndex].Transform != transform)
-            {
-                continue;
-            }
-
-            var assignment = (byte)(containerIndex + 1);
-            for (var i = 0; i < count; i++)
-            {
-                if (containerAssignments[i] != assignment)
-                {
-                    continue;
-                }
-
-                var previousOffset = positions[i] - previousPosition;
-                var localOffset = new Vector2(
-                    previousOffset.x * oldCos + previousOffset.y * oldSin,
-                    -previousOffset.x * oldSin + previousOffset.y * oldCos);
-                var currentOffset = new Vector2(
-                    localOffset.x * newCos - localOffset.y * newSin,
-                    localOffset.x * newSin + localOffset.y * newCos);
-                var targetPosition = currentPosition + currentOffset;
-                var appliedDelta = Vector2.Scale(targetPosition - positions[i], influence);
-                positions[i] += appliedDelta;
-                previousPositions[i] += appliedDelta;
-            }
-
-            graphicsDirty = true;
-            containers[containerIndex].RefreshBoundaries();
-            return;
-        }
-    }
 }

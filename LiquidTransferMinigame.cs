@@ -13,9 +13,6 @@ internal sealed class LiquidTransferMinigame : Minigame
     private const float ContainerSeparatedGap = 50f;
     private const string SurfaceShaderEnabledPref =
         "realliquidtransfer.surfaceshaderenabled";
-    private const float RotationMovementInfluence = 1f;
-    private const float TranslationHorizontalInfluence = 1f;
-    private const float TranslationVerticalInfluence = 1f;
     private const float SyringeFreePistonSpeed = 420f;
     private const float SyringeVolumeTransferRate = 24f;
     private const float SyringeIntakeVolumeTransferRate = SyringeVolumeTransferRate * 1.05f;
@@ -2559,8 +2556,6 @@ internal sealed class LiquidTransferMinigame : Minigame
             Mathf.CeilToInt(Mathf.Abs(deltaAngle) / 2f),
             Mathf.CeilToInt(arcDistance / CollisionStep));
         var angleStep = deltaAngle / Mathf.Max(1, steps);
-        var previousPosition = visual.Transform.anchoredPosition;
-        var startingAngle = visual.Transform.localEulerAngles.z;
         var blockedByContainer = false;
         var blockedByFunnel = false;
         for (var step = 0; step < steps; step++)
@@ -2619,13 +2614,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             liquidTransferAudio.ResetFunnelImpactContact();
         }
 
-        liquidSimulation.ApplyContainerPoseChange(
-            visual.Transform,
-            previousPosition,
-            startingAngle,
-            visual.Transform.anchoredPosition,
-            visual.Transform.localEulerAngles.z,
-            Vector2.one * RotationMovementInfluence);
+        liquidSimulation.RefreshContainerGeometry(visual.Transform);
     }
 
     private void MoveContainer(ContainerVisual visual, Vector2 targetPosition)
@@ -2655,12 +2644,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             transform.anchoredPosition = lastNonOverlappingPosition;
         }
 
-        liquidSimulation.TranslateContainerDrops(
-            transform,
-            transform.anchoredPosition - startPosition,
-            new Vector2(
-                TranslationHorizontalInfluence,
-                TranslationVerticalInfluence));
+        liquidSimulation.RefreshContainerGeometry(transform);
 
         if (blockedByContainer)
         {
