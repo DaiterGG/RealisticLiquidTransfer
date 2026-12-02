@@ -239,10 +239,12 @@ public static class LiquidSimulationDiagnosticsRunner
                         syringe.anchoredPosition,
                         syringeScale,
                         0f,
+                        true,
                         bottleBoundary.WallCenterlinePoints,
                         bottle.anchoredPosition,
                         bottleScale,
-                        0f);
+                        0f,
+                        true);
 
                     var water = new[]
                     {
@@ -2469,10 +2471,12 @@ public static class LiquidSimulationDiagnosticsRunner
                             candidatePosition,
                             source.localScale.x,
                             source.localEulerAngles.z,
+                            true,
                             bottleBoundary.WallCenterlinePoints,
                             receiver.anchoredPosition,
                             receiver.localScale.x,
-                            receiver.localEulerAngles.z),
+                            receiver.localEulerAngles.z,
+                            true),
                         out var lastNonOverlappingPosition,
                         out var firstOverlappingPosition);
                     if (overlapEncountered)
@@ -2508,10 +2512,12 @@ public static class LiquidSimulationDiagnosticsRunner
                     source.anchoredPosition,
                     source.localScale.x,
                     source.localEulerAngles.z,
+                    true,
                     bottleBoundary.WallCenterlinePoints,
                     receiver.anchoredPosition,
                     receiver.localScale.x,
-                    receiver.localEulerAngles.z);
+                    receiver.localEulerAngles.z,
+                    true);
                 WriteLine(
                     $"motion frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
                     + $"phase={motionPhase} cursorTarget=({requestedPosition.x:F3},"
@@ -2679,10 +2685,12 @@ public static class LiquidSimulationDiagnosticsRunner
                 source.anchoredPosition,
                 source.localScale.x,
                 source.localEulerAngles.z,
+                true,
                 bottleBoundary.WallCenterlinePoints,
                 receiver.anchoredPosition,
                 receiver.localScale.x,
-                receiver.localEulerAngles.z);
+                receiver.localEulerAngles.z,
+                true);
             WriteLine(
                 $"Downward-impact observations: initial={initialLiquidAmount:F1}ml, "
                 + $"finalSource={finalSourceUnits:F1}ml, "

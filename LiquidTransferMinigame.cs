@@ -3043,26 +3043,19 @@ internal sealed class LiquidTransferMinigame : Minigame
         var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
-        if (ContainerShapeCollision.IsSubContainer(
-                moving.CenterWallPoints,
-                movingTransform.anchoredPosition,
-                movingTransform.localScale.x,
-                movingTransform.localEulerAngles.z,
-                GetOpeningWidth(moving),
-                GetOpeningWidth(other)))
-        {
-            return false;
-        }
+        var movingIsSub = IsSubContainer(moving, other);
 
         return ContainerShapeCollision.CenterWallsIntersect(
             moving.CenterWallPoints,
             movingTransform.anchoredPosition,
             movingTransform.localScale.x,
             movingTransform.localEulerAngles.z,
+            true,
             other.CenterWallPoints,
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
-            otherTransform.localEulerAngles.z);
+            otherTransform.localEulerAngles.z,
+            !movingIsSub);
     }
 
     private static float GetOpeningWidth(ContainerVisual container)
@@ -3072,20 +3065,35 @@ internal sealed class LiquidTransferMinigame : Minigame
             container.RightOpeningPoint) * Mathf.Abs(container.Transform.localScale.x);
     }
 
+    private static bool IsSubContainer(ContainerVisual moving, ContainerVisual other)
+    {
+        var transform = moving.Transform;
+        return ContainerShapeCollision.IsSubContainer(
+            moving.CenterWallPoints,
+            transform.anchoredPosition,
+            transform.localScale.x,
+            transform.localEulerAngles.z,
+            GetOpeningWidth(moving),
+            GetOpeningWidth(other));
+    }
+
     private bool IsSeparated(ContainerVisual moving)
     {
         var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
+        var movingIsSub = IsSubContainer(moving, other);
         return !ContainerShapeCollision.CenterWallsAreNear(
             moving.CenterWallPoints,
             movingTransform.anchoredPosition,
             movingTransform.localScale.x,
             movingTransform.localEulerAngles.z,
+            true,
             other.CenterWallPoints,
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
             otherTransform.localEulerAngles.z,
+            !movingIsSub,
             ContainerSeparatedGap);
     }
     private void StartPivotTracking(Vector2 pointer)
