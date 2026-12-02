@@ -6,7 +6,6 @@ Simulation.liquidCatalog = require("liquid_catalog")
 local DROP_COUNT = 198
 local GRAVITY = 430
 local FIXED_STEP = 1 / 60
-local RESTITUTION = 0.08
 local DENSITY_SWAP_MINIMUM_SPEED = 60
 local DENSITY_SWAP_MAXIMUM_SPEED = 300
 local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
@@ -176,75 +175,6 @@ function Simulation:addDrop(kind, x, y)
     return true
 end
 
-local function resolveCollisions(drops)
-    for first = 1, #drops - 1 do
-        local a = drops[first]
-        for second = first + 1, #drops do
-            local b = drops[second]
-            local dx = b.x - a.x
-            local dy = b.y - a.y
-            local minimumDistance = a.radius + b.radius
-            local distanceSquared = dx * dx + dy * dy
-
-            if distanceSquared < minimumDistance * minimumDistance then
-                local distance
-                local nx, ny
-                if distanceSquared < 0.0001 then
-                    distance = 0
-                    nx, ny = 1, 0
-                else
-                    distance = math.sqrt(distanceSquared)
-                    nx, ny = dx / distance, dy / distance
-                end
-
-                local inverseMassA = 1 / a.density
-                local inverseMassB = 1 / b.density
-                local inverseMassSum = inverseMassA + inverseMassB
-                local overlap = minimumDistance - distance
-                local correction = overlap * 0.82 / inverseMassSum
-                a.x = a.x - nx * correction * inverseMassA
-                a.y = a.y - ny * correction * inverseMassA
-                b.x = b.x + nx * correction * inverseMassB
-                b.y = b.y + ny * correction * inverseMassB
-
-                local relativeVelocityX = b.vx - a.vx
-                local relativeVelocityY = b.vy - a.vy
-                local approachSpeed = relativeVelocityX * nx + relativeVelocityY * ny
-                if approachSpeed < 0 then
-                    local impulse = -(1 + RESTITUTION) * approachSpeed / inverseMassSum
-                    a.vx = a.vx - impulse * inverseMassA * nx
-                    a.vy = a.vy - impulse * inverseMassA * ny
-                    b.vx = b.vx + impulse * inverseMassB * nx
-                    b.vy = b.vy + impulse * inverseMassB * ny
-                end
-            end
-        end
-    end
-end
-
-local function containDrop(drop, bounds)
-    local left = bounds.left + drop.radius
-    local right = bounds.right - drop.radius
-    local top = bounds.top + drop.radius
-    local bottom = bounds.bottom - drop.radius
-
-    if drop.x < left then
-        drop.x = left
-        drop.vx = math.abs(drop.vx) * RESTITUTION
-    elseif drop.x > right then
-        drop.x = right
-        drop.vx = -math.abs(drop.vx) * RESTITUTION
-    end
-
-    if drop.y < top then
-        drop.y = top
-        drop.vy = math.abs(drop.vy) * RESTITUTION
-    elseif drop.y > bottom then
-        drop.y = bottom
-        drop.vy = -math.abs(drop.vy) * RESTITUTION
-    end
-end
-
 local function isDensitySwapActive(drop)
     return drop.densitySwapProgress and drop.densitySwapProgress >= 0
 end
@@ -389,14 +319,6 @@ function Simulation:update(dt)
             drop.vy = drop.vy * 0.998
             drop.x = drop.x + drop.vx * step
             drop.y = drop.y + drop.vy * step
-            containDrop(drop, self.bounds)
-        end
-
-        resolveCollisions(self.drops)
-        resolveCollisions(self.drops)
-
-        for _, drop in ipairs(self.drops) do
-            containDrop(drop, self.bounds)
         end
 
         if not startedSwapThisUpdate then
