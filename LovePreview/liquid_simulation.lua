@@ -6,13 +6,6 @@ Simulation.liquidCatalog = require("liquid_catalog")
 local DROP_COUNT = 198
 local GRAVITY = 430
 local FIXED_STEP = 1 / 60
-local DENSITY_SWAP_MINIMUM_SPEED = 60
-local DENSITY_SWAP_MAXIMUM_SPEED = 300
-local DENSITY_SWAP_FULL_SPEED_DIFFERENCE = 0.5
-local DENSITY_SWAP_COMPARISON_TOLERANCE = 0.005
-local DENSITY_SWAP_CANDIDATE_BUDGET = 96
-local DENSITY_SWAP_REFERENCE_RADIUS = 30
-
 Simulation.defaultDropRadius = 30
 
 local liquidIndexById = {}
@@ -35,8 +28,6 @@ function Simulation.new(bounds, selectedLiquidIndices)
         drops = {},
         accumulator = 0,
         dropRadius = Simulation.defaultDropRadius,
-        densitySwapMinimumSpeed = DENSITY_SWAP_MINIMUM_SPEED,
-        densitySwapMaximumSpeed = DENSITY_SWAP_MAXIMUM_SPEED,
         types = {},
         selectedLiquidIndices = {},
     }, Simulation)
@@ -49,19 +40,6 @@ function Simulation.new(bounds, selectedLiquidIndices)
     end
     self:reset(bounds)
     return self
-end
-
-function Simulation:setDensitySwapSpeeds(minimumSpeed, maximumSpeed)
-    self.densitySwapMinimumSpeed = clamp(
-        minimumSpeed,
-        DENSITY_SWAP_MINIMUM_SPEED,
-        DENSITY_SWAP_MAXIMUM_SPEED
-    )
-    self.densitySwapMaximumSpeed = clamp(
-        maximumSpeed,
-        self.densitySwapMinimumSpeed,
-        DENSITY_SWAP_MAXIMUM_SPEED
-    )
 end
 
 function Simulation:setDropRadius(radius)
@@ -113,7 +91,6 @@ function Simulation:reset(bounds)
     self:setBounds(bounds)
     self.drops = {}
     self.accumulator = 0
-    self.densitySwapScanCursor = 1
 
     local kinds = {}
     local countPerType = math.floor(DROP_COUNT / #self.types)
