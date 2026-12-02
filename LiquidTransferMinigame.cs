@@ -845,7 +845,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             container.CenterWallPoints,
             false,
             GetCenterWallDebugColor(container),
-            2f,
+            5f,
             "CenterWall");
         if (container.HasOpening)
         {
@@ -854,7 +854,7 @@ internal sealed class LiquidTransferMinigame : Minigame
                 container.LeftOpeningPoint,
                 container.RightOpeningPoint,
                 new Color(1f, 0f, 0f, 1f),
-                3f,
+                6f,
                 "Opening",
                 true);
         }
@@ -907,13 +907,14 @@ internal sealed class LiquidTransferMinigame : Minigame
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(1f, thickness);
+        var localThickness = thickness / Mathf.Max(fitScale, 0.001f);
+        rect.sizeDelta = new Vector2(1f, localThickness);
         image.color = color;
         image.raycastTarget = false;
         image.gameObject.SetActive(showContainerWallsToggle.isOn);
         image.transform.SetAsLastSibling();
         containerDebugLines.Add(
-            new ContainerDebugLine(image, container, start, end, thickness, isOpening));
+            new ContainerDebugLine(image, container, start, end, localThickness, isOpening));
     }
 
     private void UpdateContainerDebugLines()
