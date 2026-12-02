@@ -13,6 +13,8 @@ internal sealed class LiquidTransferMinigame : Minigame
     private const float ContainerSeparatedGap = 50f;
     private const string SurfaceShaderEnabledPref =
         "realliquidtransfer.surfaceshaderenabled";
+    private const string ContainerWallsDebugVisiblePref =
+        "realliquidtransfer.containerwallsdebugvisible";
     private const float SyringeFreePistonSpeed = 420f;
     private const float SyringeVolumeTransferRate = 24f;
     private const float SyringeIntakeVolumeTransferRate = SyringeVolumeTransferRate * 1.05f;
@@ -53,6 +55,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Slider funnelGapSlider;
     private Text funnelGapLabel;
     private UnityEngine.UI.Toggle surfaceShaderToggle;
+    private UnityEngine.UI.Toggle showContainerWallsToggle;
     private readonly List<ContainerDebugLine> containerDebugLines =
         new List<ContainerDebugLine>();
 #endif
@@ -399,7 +402,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         InitializeSyringeHandlePositions();
         liquidSimulation.ConfigureForMinigame(SimulationFrozen);
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
-        CreateShaderDebugPanel();
+        CreateDebugOptionsPanel();
         CreateContainerDebugVisuals(receivingContainer);
         CreateContainerDebugVisuals(sourceContainer);
         UpdateContainerDebugLines();
@@ -655,7 +658,7 @@ internal sealed class LiquidTransferMinigame : Minigame
     }
 
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
-    private void CreateShaderDebugPanel()
+    private void CreateDebugOptionsPanel()
     {
         var panel = new GameObject(
                 "LiquidDebugPanel",
@@ -669,7 +672,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(20f, -20f);
-        panelRect.sizeDelta = new Vector2(290f, 86f);
+        panelRect.sizeDelta = new Vector2(290f, 128f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = false;
 
@@ -734,11 +737,72 @@ internal sealed class LiquidTransferMinigame : Minigame
             TextAnchor.MiddleLeft);
         toggleLabel.fontSize = 15;
 
+        var wallsToggleObject = new GameObject(
+            "ShowContainerWallsToggle",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Toggle));
+        showContainerWallsToggle = wallsToggleObject.GetComponent<UnityEngine.UI.Toggle>();
+        var wallsToggleRect = showContainerWallsToggle.GetComponent<RectTransform>();
+        wallsToggleRect.SetParent(panelRect, false);
+        wallsToggleRect.anchorMin = new Vector2(0f, 1f);
+        wallsToggleRect.anchorMax = new Vector2(0f, 1f);
+        wallsToggleRect.pivot = new Vector2(0f, 1f);
+        wallsToggleRect.anchoredPosition = new Vector2(10f, -42f);
+        wallsToggleRect.sizeDelta = new Vector2(24f, 24f);
+
+        var wallsBackground = new GameObject(
+                "WallsCheckboxBackground",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var wallsBackgroundRect = wallsBackground.rectTransform;
+        wallsBackgroundRect.SetParent(wallsToggleRect, false);
+        wallsBackgroundRect.anchorMin = Vector2.zero;
+        wallsBackgroundRect.anchorMax = Vector2.one;
+        wallsBackgroundRect.sizeDelta = Vector2.zero;
+        wallsBackground.color = new Color(0.18f, 0.18f, 0.18f, 1f);
+        wallsBackground.raycastTarget = true;
+
+        var wallsCheckmark = new GameObject(
+                "WallsCheckboxCheckmark",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var wallsCheckmarkRect = wallsCheckmark.rectTransform;
+        wallsCheckmarkRect.SetParent(wallsBackgroundRect, false);
+        wallsCheckmarkRect.anchorMin = Vector2.zero;
+        wallsCheckmarkRect.anchorMax = Vector2.one;
+        wallsCheckmarkRect.offsetMin = new Vector2(4f, 4f);
+        wallsCheckmarkRect.offsetMax = new Vector2(-4f, -4f);
+        wallsCheckmark.color = Color.white;
+        wallsCheckmark.raycastTarget = false;
+        showContainerWallsToggle.targetGraphic = wallsBackground;
+        showContainerWallsToggle.graphic = wallsCheckmark;
+        showContainerWallsToggle.isOn =
+            PlayerPrefs.GetInt(ContainerWallsDebugVisiblePref, 1) != 0;
+        showContainerWallsToggle.onValueChanged.AddListener(showWalls =>
+        {
+            PlayerPrefs.SetInt(ContainerWallsDebugVisiblePref, showWalls ? 1 : 0);
+            PlayerPrefs.Save();
+            SetContainerDebugLinesVisible(showWalls);
+        });
+
+        var wallsToggleLabel = CreateDebugLabel(
+            "ShowContainerWallsToggleLabel",
+            "Show walls & opening",
+            panelRect,
+            new Vector2(42f, -42f),
+            new Vector2(220f, 24f),
+            TextAnchor.MiddleLeft);
+        wallsToggleLabel.fontSize = 15;
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
-            "Center walls: green | Opening: cyan",
+            "Sub walls: yellow | Other walls: blue\nOpening: red",
             panelRect,
-            new Vector2(10f, -39f),
+            new Vector2(10f, -76f),
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
@@ -780,7 +844,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             container,
             container.CenterWallPoints,
             false,
-            new Color(0.2f, 1f, 0.2f, 0.95f),
+            GetCenterWallDebugColor(container),
             2f,
             "CenterWall");
         if (container.HasOpening)
@@ -789,9 +853,10 @@ internal sealed class LiquidTransferMinigame : Minigame
                 container,
                 container.LeftOpeningPoint,
                 container.RightOpeningPoint,
-                Color.cyan,
+                new Color(1f, 0f, 0f, 1f),
                 3f,
-                "Opening");
+                "Opening",
+                true);
         }
     }
 
@@ -817,7 +882,8 @@ internal sealed class LiquidTransferMinigame : Minigame
                 points[(index + 1) % points.Length],
                 color,
                 thickness,
-                $"{lineName}{index}");
+                $"{lineName}{index}",
+                false);
         }
     }
 
@@ -827,7 +893,8 @@ internal sealed class LiquidTransferMinigame : Minigame
         Vector2 end,
         Color color,
         float thickness,
-        string lineName)
+        string lineName,
+        bool isOpening)
     {
         var image = new GameObject(
                 $"{container.Transform.name}{lineName}",
@@ -843,14 +910,28 @@ internal sealed class LiquidTransferMinigame : Minigame
         rect.sizeDelta = new Vector2(1f, thickness);
         image.color = color;
         image.raycastTarget = false;
+        image.gameObject.SetActive(showContainerWallsToggle.isOn);
         image.transform.SetAsLastSibling();
-        containerDebugLines.Add(new ContainerDebugLine(image, container, start, end, thickness));
+        containerDebugLines.Add(
+            new ContainerDebugLine(image, container, start, end, thickness, isOpening));
     }
 
     private void UpdateContainerDebugLines()
     {
+        if (!showContainerWallsToggle.isOn)
+        {
+            return;
+        }
+
+        var receivingWallColor = GetCenterWallDebugColor(receivingContainer);
+        var sourceWallColor = GetCenterWallDebugColor(sourceContainer);
         foreach (var line in containerDebugLines)
         {
+            line.Image.color = line.IsOpening
+                ? new Color(1f, 0f, 0f, 1f)
+                : line.Container == receivingContainer
+                    ? receivingWallColor
+                    : sourceWallColor;
             var start = ToRootPoint(line.Container, line.Start);
             var end = ToRootPoint(line.Container, line.End);
             var direction = end - start;
@@ -864,6 +945,30 @@ internal sealed class LiquidTransferMinigame : Minigame
         }
     }
 
+    private Color GetCenterWallDebugColor(ContainerVisual container)
+    {
+        var other = container == receivingContainer ? sourceContainer : receivingContainer;
+        var transform = container.Transform;
+        var isSubContainer = ContainerShapeCollision.IsSubContainer(
+            container.CenterWallPoints,
+            transform.anchoredPosition,
+            transform.localScale.x,
+            transform.localEulerAngles.z,
+            GetOpeningWidth(container),
+            GetOpeningWidth(other));
+        return isSubContainer
+            ? new Color(1f, 1f, 0f, 1f)
+            : new Color(0.1f, 0.55f, 1f, 0.95f);
+    }
+
+    private void SetContainerDebugLinesVisible(bool visible)
+    {
+        foreach (var line in containerDebugLines)
+        {
+            line.Image.gameObject.SetActive(visible);
+        }
+    }
+
     private sealed class ContainerDebugLine
     {
         internal ContainerDebugLine(
@@ -871,13 +976,15 @@ internal sealed class LiquidTransferMinigame : Minigame
             ContainerVisual container,
             Vector2 start,
             Vector2 end,
-            float thickness)
+            float thickness,
+            bool isOpening)
         {
             Image = image;
             Container = container;
             Start = start;
             End = end;
             Thickness = thickness;
+            IsOpening = isOpening;
         }
 
         internal UnityEngine.UI.Image Image { get; }
@@ -885,6 +992,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         internal Vector2 Start { get; }
         internal Vector2 End { get; }
         internal float Thickness { get; }
+        internal bool IsOpening { get; }
     }
 
     private void CreateFunnelGapDebugSlider()
