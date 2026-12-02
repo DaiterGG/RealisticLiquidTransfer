@@ -53,6 +53,8 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Slider funnelGapSlider;
     private Text funnelGapLabel;
     private UnityEngine.UI.Toggle surfaceShaderToggle;
+    private readonly List<ContainerDebugLine> containerDebugLines =
+        new List<ContainerDebugLine>();
 #endif
     private RectTransform screenRoot;
     private RectTransform overlayRoot;
@@ -399,10 +401,11 @@ internal sealed class LiquidTransferMinigame : Minigame
         InitializeSyringeHandlePositions();
         liquidSimulation.ConfigureForMinigame(SimulationFrozen);
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
-        if (surfaceShaderToggle)
-        {
-            liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderToggle.isOn);
-        }
+        CreateShaderDebugPanel();
+        CreateContainerDebugVisuals(receivingContainer);
+        CreateContainerDebugVisuals(sourceContainer);
+        UpdateContainerDebugLines();
+        liquidSimulation.SetSurfaceShaderEnabled(!surfaceShaderToggle.isOn);
 #endif
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
         liquidTransferAudio.InitializeInflow(currentContainerInflowTotals);
@@ -568,6 +571,9 @@ internal sealed class LiquidTransferMinigame : Minigame
             UpdateFunnelGeometry();
         }
 
+#if LIQUID_TRANSFER_DEBUG_LAUNCH
+        UpdateContainerDebugLines();
+#endif
         liquidSimulation.Tick(Time.unscaledDeltaTime);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
@@ -651,6 +657,256 @@ internal sealed class LiquidTransferMinigame : Minigame
     }
 
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
+    private void CreateShaderDebugPanel()
+    {
+        var panel = new GameObject(
+                "LiquidDebugPanel",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var panelRect = panel.rectTransform;
+        panelRect.SetParent(overlayRoot, false);
+        panelRect.anchorMin = new Vector2(0f, 1f);
+        panelRect.anchorMax = new Vector2(0f, 1f);
+        panelRect.pivot = new Vector2(0f, 1f);
+        panelRect.anchoredPosition = new Vector2(20f, -20f);
+        panelRect.sizeDelta = new Vector2(290f, 86f);
+        panel.color = new Color(0f, 0f, 0f, 0.75f);
+        panel.raycastTarget = false;
+
+        var toggleObject = new GameObject(
+            "SurfaceShaderOffToggle",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Toggle));
+        surfaceShaderToggle = toggleObject.GetComponent<UnityEngine.UI.Toggle>();
+        var toggleRect = surfaceShaderToggle.GetComponent<RectTransform>();
+        toggleRect.SetParent(panelRect, false);
+        toggleRect.anchorMin = new Vector2(0f, 1f);
+        toggleRect.anchorMax = new Vector2(0f, 1f);
+        toggleRect.pivot = new Vector2(0f, 1f);
+        toggleRect.anchoredPosition = new Vector2(10f, -10f);
+        toggleRect.sizeDelta = new Vector2(24f, 24f);
+
+        var background = new GameObject(
+                "CheckboxBackground",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var backgroundRect = background.rectTransform;
+        backgroundRect.SetParent(toggleRect, false);
+        backgroundRect.anchorMin = Vector2.zero;
+        backgroundRect.anchorMax = Vector2.one;
+        backgroundRect.sizeDelta = Vector2.zero;
+        background.color = new Color(0.18f, 0.18f, 0.18f, 1f);
+        background.raycastTarget = true;
+
+        var checkmark = new GameObject(
+                "CheckboxCheckmark",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var checkmarkRect = checkmark.rectTransform;
+        checkmarkRect.SetParent(backgroundRect, false);
+        checkmarkRect.anchorMin = Vector2.zero;
+        checkmarkRect.anchorMax = Vector2.one;
+        checkmarkRect.offsetMin = new Vector2(4f, 4f);
+        checkmarkRect.offsetMax = new Vector2(-4f, -4f);
+        checkmark.color = Color.white;
+        checkmark.raycastTarget = false;
+        surfaceShaderToggle.targetGraphic = background;
+        surfaceShaderToggle.graphic = checkmark;
+        surfaceShaderToggle.isOn = PlayerPrefs.GetInt(SurfaceShaderEnabledPref, 1) == 0;
+        surfaceShaderToggle.onValueChanged.AddListener(shadersOff =>
+        {
+            var shaderEnabled = !shadersOff;
+            PlayerPrefs.SetInt(SurfaceShaderEnabledPref, shaderEnabled ? 1 : 0);
+            PlayerPrefs.Save();
+            liquidSimulation.SetSurfaceShaderEnabled(shaderEnabled);
+        });
+
+        var toggleLabel = CreateDebugLabel(
+            "SurfaceShaderToggleLabel",
+            "Shaders off",
+            panelRect,
+            new Vector2(42f, -10f),
+            new Vector2(220f, 24f),
+            TextAnchor.MiddleLeft);
+        toggleLabel.fontSize = 15;
+
+        var legend = CreateDebugLabel(
+            "ContainerWallDebugLegend",
+            "Walls: green | Interior: yellow\nCollision: red | Opening: cyan",
+            panelRect,
+            new Vector2(10f, -39f),
+            new Vector2(270f, 40f),
+            TextAnchor.MiddleLeft);
+        legend.fontSize = 12;
+    }
+
+    private static UnityEngine.UI.Text CreateDebugLabel(
+        string name,
+        string text,
+        RectTransform parent,
+        Vector2 position,
+        Vector2 size,
+        TextAnchor alignment)
+    {
+        var label = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Text))
+            .GetComponent<UnityEngine.UI.Text>();
+        var rect = label.rectTransform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
+        label.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        label.fontSize = 14;
+        label.alignment = alignment;
+        label.color = Color.white;
+        label.text = text;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private void CreateContainerDebugVisuals(ContainerVisual container)
+    {
+        AddContainerDebugPolyline(
+            container,
+            container.OutlinePoints,
+            false,
+            new Color(0.2f, 1f, 0.2f, 0.95f),
+            2f,
+            "OuterWall");
+        foreach (var interiorWall in container.InteriorWalls)
+        {
+            AddContainerDebugPolyline(
+                container,
+                interiorWall,
+                true,
+                new Color(1f, 0.82f, 0.15f, 0.95f),
+                2f,
+                "InteriorWall");
+        }
+
+        AddContainerDebugPolyline(
+            container,
+            container.CollisionOutlinePoints,
+            true,
+            new Color(1f, 0.2f, 0.2f, 0.9f),
+            1.5f,
+            "CollisionOutline");
+        if (container.HasOpening)
+        {
+            AddContainerDebugLine(
+                container,
+                container.LeftOpeningPoint,
+                container.RightOpeningPoint,
+                Color.cyan,
+                3f,
+                "Opening");
+        }
+    }
+
+    private void AddContainerDebugPolyline(
+        ContainerVisual container,
+        Vector2[] points,
+        bool closed,
+        Color color,
+        float thickness,
+        string lineName)
+    {
+        if (points == null || points.Length < 2)
+        {
+            return;
+        }
+
+        var segmentCount = closed ? points.Length : points.Length - 1;
+        for (var index = 0; index < segmentCount; index++)
+        {
+            AddContainerDebugLine(
+                container,
+                points[index],
+                points[(index + 1) % points.Length],
+                color,
+                thickness,
+                $"{lineName}{index}");
+        }
+    }
+
+    private void AddContainerDebugLine(
+        ContainerVisual container,
+        Vector2 start,
+        Vector2 end,
+        Color color,
+        float thickness,
+        string lineName)
+    {
+        var image = new GameObject(
+                $"{container.Transform.name}{lineName}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var rect = image.rectTransform;
+        rect.SetParent(screenRoot, false);
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = new Vector2(1f, thickness);
+        image.color = color;
+        image.raycastTarget = false;
+        image.transform.SetAsLastSibling();
+        containerDebugLines.Add(new ContainerDebugLine(image, container, start, end, thickness));
+    }
+
+    private void UpdateContainerDebugLines()
+    {
+        foreach (var line in containerDebugLines)
+        {
+            var start = ToRootPoint(line.Container, line.Start);
+            var end = ToRootPoint(line.Container, line.End);
+            var direction = end - start;
+            var rect = line.Image.rectTransform;
+            rect.anchoredPosition = (start + end) * 0.5f;
+            rect.sizeDelta = new Vector2(direction.magnitude, line.Thickness);
+            rect.localRotation = Quaternion.Euler(
+                0f,
+                0f,
+                Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
+        }
+    }
+
+    private sealed class ContainerDebugLine
+    {
+        internal ContainerDebugLine(
+            UnityEngine.UI.Image image,
+            ContainerVisual container,
+            Vector2 start,
+            Vector2 end,
+            float thickness)
+        {
+            Image = image;
+            Container = container;
+            Start = start;
+            End = end;
+            Thickness = thickness;
+        }
+
+        internal UnityEngine.UI.Image Image { get; }
+        internal ContainerVisual Container { get; }
+        internal Vector2 Start { get; }
+        internal Vector2 End { get; }
+        internal float Thickness { get; }
+    }
+
     private void CreateFunnelGapDebugSlider()
     {
         var panel = new GameObject(
