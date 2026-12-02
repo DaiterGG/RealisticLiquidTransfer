@@ -11,48 +11,6 @@ internal sealed class LiquidTransferMinigame : Minigame
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float PivotSwitchHysteresis = 2f;
     private const float ContainerSeparatedGap = 50f;
-    private const float MinimumContainerImpactThreshold = 1f;
-    private const float MaximumContainerImpactThreshold = 1500f;
-    private const float DefaultContainerImpactThreshold = 900f;
-    private const float DefaultContainerImpactPitchVariation = 10f;
-    private const float MinimumFillAudioSpeed = 0f;
-    private const float MaximumFillAudioSpeed = 1000f;
-    private const float DefaultMaximumFillAudioSpeed = 100f;
-    private const float FillAudioWindowDuration = 1f;
-    private const float FillAudioFadeStartFillPercent = 0.95f;
-    private const float FillAudioEffectStartFillPercent = 0f;
-    private const float DefaultFillAudioSpeedAtFull = 0.5f;
-    private const float MinimumFillAudioSpeedAtFull = 0.1f;
-    private const float MaximumFillAudioSpeedAtFull = 1f;
-    private const float DefaultFillAudioLowPassCutoff = 22000f;
-    private const float DefaultFillAudioLowPassCutoffAtFull = 1200f;
-    private const float MinimumFillAudioLowPassCutoff = 10f;
-    private const float MaximumFillAudioLowPassCutoff = 22000f;
-    private const string FillAudioAddress = "Liquid.DrippingLoop";
-    private const string ContainerImpactThresholdPref =
-        "realliquidtransfer.containerimpactthreshold";
-    private const string ContainerImpactWeakVolumeMultiplierPref =
-        "realliquidtransfer.containerimpactweakvolumemultiplier";
-    private const string ContainerImpactStrongVolumeMultiplierPref =
-        "realliquidtransfer.containerimpactstrongvolumemultiplier";
-    private const string ContainerImpactStrongMinimumVolumePref =
-        "realliquidtransfer.containerimpactstrongminimumvolume";
-    private const string ContainerImpactFullVolumeVelocityPref =
-        "realliquidtransfer.containerimpactfullvolumevelocity";
-    private const string ContainerImpactMasterVolumeMultiplierPref =
-        "realliquidtransfer.containerimpactmastervolumemultiplier";
-    private const string ContainerImpactPitchVariationPref =
-        "realliquidtransfer.containerimpactpitchvariation";
-    private const string MinimumFillAudioSpeedPref =
-        "realliquidtransfer.minimumfillaudiospeed";
-    private const string MaximumFillAudioSpeedPref =
-        "realliquidtransfer.maximumfillaudiospeed";
-    private const string FillAudioVolumeMultiplierPref =
-        "realliquidtransfer.fillaudiovolumemultiplier";
-    private const string FillAudioSpeedAtFullPref =
-        "realliquidtransfer.fillaudiospeedatfull";
-    private const string FillAudioLowPassCutoffAtFullPref =
-        "realliquidtransfer.fillaudiolowpasscutoffatfull";
     private const string SurfaceShaderEnabledPref =
         "realliquidtransfer.surfaceshaderenabled";
     private const float RotationMovementInfluence = 1f;
@@ -70,20 +28,6 @@ internal sealed class LiquidTransferMinigame : Minigame
     private static float referenceCapacity = ReferenceCapacity;
 
     private const bool SimulationFrozen = false;
-
-    private readonly struct FillRateSample
-    {
-        internal FillRateSample(int containerIndex, float time, float amount)
-        {
-            ContainerIndex = containerIndex;
-            Time = time;
-            Amount = amount;
-        }
-
-        internal int ContainerIndex { get; }
-        internal float Time { get; }
-        internal float Amount { get; }
-    }
 
     private readonly WaterContainerItem receivingGameContainer;
     private readonly WaterContainerItem sourceGameContainer;
@@ -121,37 +65,9 @@ internal sealed class LiquidTransferMinigame : Minigame
     private bool originalPreserveAspect;
     private ContainerVisual receivingContainer;
     private ContainerVisual sourceContainer;
-    private AudioSource impactAudioSource;
-    private AudioSource fillAudioSource;
-    private AudioLowPassFilter fillAudioLowPassFilter;
-    private AudioClip fillAudioClip;
-    private readonly List<FillRateSample> fillRateSamples =
-        new List<FillRateSample>();
-    private readonly float[] fillRateWindowAmounts = new float[2];
-    private readonly float[] lastContainerInflowTotals = new float[2];
+    private LiquidTransferAudioController liquidTransferAudio;
     private readonly float[] currentContainerInflowTotals = new float[2];
     private readonly float[] currentContainerLiquidAmounts = new float[2];
-    private ContainerMaterial receivingContainerMaterial;
-    private ContainerMaterial sourceContainerMaterial;
-    private float containerImpactThreshold = DefaultContainerImpactThreshold;
-    private float containerImpactPitchVariation = DefaultContainerImpactPitchVariation;
-    private float containerImpactWeakVolumeMultiplier =
-        ContainerImpactAudioCatalog.DefaultWeakVolumeMultiplier;
-    private float containerImpactStrongVolumeMultiplier =
-        ContainerImpactAudioCatalog.DefaultStrongVolumeMultiplier;
-    private float containerImpactStrongMinimumVolume =
-        ContainerImpactAudioCatalog.DefaultStrongMinimumVolume;
-    private float containerImpactFullVolumeVelocity =
-        ContainerImpactAudioCatalog.DefaultFullVolumeVelocity;
-    private float containerImpactMasterVolumeMultiplier =
-        ContainerImpactAudioCatalog.DefaultMasterVolumeMultiplier;
-    private float minimumFillAudioSpeed = MinimumFillAudioSpeed;
-    private float maximumFillAudioSpeed = DefaultMaximumFillAudioSpeed;
-    private float fillAudioVolumeMultiplier = 1f;
-    private float fillAudioSpeedAtFull = DefaultFillAudioSpeedAtFull;
-    private float fillAudioLowPassCutoffAtFull = DefaultFillAudioLowPassCutoffAtFull;
-    private bool containerImpactContact;
-    private bool funnelImpactContact;
     private RectTransform heldContainer;
     private ContainerVisual heldVisual;
     private Vector2 heldOffset;
@@ -334,92 +250,12 @@ internal sealed class LiquidTransferMinigame : Minigame
         screenRoot.sizeDelta = game.minigameScreen.rect.size;
         screenRoot.SetSiblingIndex(0);
         game.spawnedMiniGame = screenRoot;
-        impactAudioSource = screenRoot.gameObject.AddComponent<AudioSource>();
-        impactAudioSource.playOnAwake = false;
-        impactAudioSource.loop = false;
-        impactAudioSource.spatialBlend = 0f;
-        impactAudioSource.volume = 1f;
-        impactAudioSource.dopplerLevel = 0f;
-        var fillAudioObject = new GameObject("LiquidFillAudioSource");
-        fillAudioObject.transform.SetParent(screenRoot, false);
-        fillAudioSource = fillAudioObject.AddComponent<AudioSource>();
-        fillAudioSource.playOnAwake = false;
-        fillAudioSource.loop = true;
-        fillAudioSource.spatialBlend = 0f;
-        fillAudioSource.volume = 0f;
-        fillAudioSource.dopplerLevel = 0f;
-        fillAudioLowPassFilter = fillAudioObject.AddComponent<AudioLowPassFilter>();
-        fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
-        if (LiquidShaderAssets.TryGetAudioClip(FillAudioAddress, out fillAudioClip))
-        {
-            fillAudioSource.clip = fillAudioClip;
-        }
-        receivingContainerMaterial = ContainerMaterialCatalog.GetMaterial(receivingGameContainer);
-        sourceContainerMaterial = ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
-        containerImpactThreshold = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactThresholdPref,
-                DefaultContainerImpactThreshold),
-            MinimumContainerImpactThreshold,
-            MaximumContainerImpactThreshold);
-        containerImpactPitchVariation = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactPitchVariationPref,
-                DefaultContainerImpactPitchVariation),
-            0f,
-            50f);
-        containerImpactWeakVolumeMultiplier = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactWeakVolumeMultiplierPref,
-                ContainerImpactAudioCatalog.DefaultWeakVolumeMultiplier),
-            0f,
-            2f);
-        containerImpactStrongVolumeMultiplier = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactStrongVolumeMultiplierPref,
-                ContainerImpactAudioCatalog.DefaultStrongVolumeMultiplier),
-            0f,
-            2f);
-        containerImpactStrongMinimumVolume = Mathf.Clamp01(
-            PlayerPrefs.GetFloat(
-                ContainerImpactStrongMinimumVolumePref,
-                ContainerImpactAudioCatalog.DefaultStrongMinimumVolume));
-        containerImpactFullVolumeVelocity = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactFullVolumeVelocityPref,
-                ContainerImpactAudioCatalog.DefaultFullVolumeVelocity),
-            containerImpactThreshold + 1f,
-            ContainerImpactAudioCatalog.MaximumFullVolumeVelocity);
-        containerImpactMasterVolumeMultiplier = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                ContainerImpactMasterVolumeMultiplierPref,
-                ContainerImpactAudioCatalog.DefaultMasterVolumeMultiplier),
-            0f,
-            2f);
-        minimumFillAudioSpeed = Mathf.Clamp(
-            PlayerPrefs.GetFloat(MinimumFillAudioSpeedPref, MinimumFillAudioSpeed),
-            MinimumFillAudioSpeed,
-            MaximumFillAudioSpeed - 1f);
-        maximumFillAudioSpeed = Mathf.Clamp(
-            PlayerPrefs.GetFloat(MaximumFillAudioSpeedPref, DefaultMaximumFillAudioSpeed),
-            minimumFillAudioSpeed + 1f,
-            MaximumFillAudioSpeed);
-        fillAudioVolumeMultiplier = Mathf.Clamp(
-            PlayerPrefs.GetFloat(FillAudioVolumeMultiplierPref, 1f),
-            0f,
-            2f);
-        fillAudioSpeedAtFull = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                FillAudioSpeedAtFullPref,
-                DefaultFillAudioSpeedAtFull),
-            MinimumFillAudioSpeedAtFull,
-            MaximumFillAudioSpeedAtFull);
-        fillAudioLowPassCutoffAtFull = Mathf.Clamp(
-            PlayerPrefs.GetFloat(
-                FillAudioLowPassCutoffAtFullPref,
-                DefaultFillAudioLowPassCutoffAtFull),
-            MinimumFillAudioLowPassCutoff,
-            MaximumFillAudioLowPassCutoff);
+        liquidTransferAudio = new LiquidTransferAudioController(
+            screenRoot,
+            receivingGameContainer,
+            sourceGameContainer,
+            firstOriginalContainerCapacity,
+            secondOriginalContainerCapacity);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
         if (drainOnly)
@@ -571,7 +407,8 @@ internal sealed class LiquidTransferMinigame : Minigame
             liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderToggle.isOn);
         }
 #endif
-        liquidSimulation.GetContainerInflowTotals(lastContainerInflowTotals);
+        liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
+        liquidTransferAudio.InitializeInflow(currentContainerInflowTotals);
         DebugLog.Write(
             $"Minigame started: receiver outline points={receivingContainer.OutlinePoints.Length}, "
             + $"source outline points={sourceContainer.OutlinePoints.Length}, fitScale={fitScale:F3}, "
@@ -737,148 +574,10 @@ internal sealed class LiquidTransferMinigame : Minigame
         liquidSimulation.Tick(Time.unscaledDeltaTime, false, pointerPosition);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
-        UpdateFillAudio(Time.unscaledTime, currentContainerInflowTotals);
-        System.Array.Copy(
+        liquidTransferAudio.UpdateFill(
+            Time.unscaledTime,
             currentContainerInflowTotals,
-            lastContainerInflowTotals,
-            currentContainerInflowTotals.Length);
-    }
-
-    private void UpdateFillAudio(float currentTime, float[] inflowTotals)
-    {
-        for (var containerIndex = 0;
-            containerIndex < currentContainerLiquidAmounts.Length;
-            containerIndex++)
-        {
-            var enteredAmount = inflowTotals[containerIndex]
-                - lastContainerInflowTotals[containerIndex];
-            if (enteredAmount > 0.001f)
-            {
-                fillRateSamples.Add(
-                    new FillRateSample(containerIndex, currentTime, enteredAmount));
-                fillRateWindowAmounts[containerIndex] += enteredAmount;
-            }
-        }
-
-        var cutoffTime = currentTime - FillAudioWindowDuration;
-        while (fillRateSamples.Count > 0 && fillRateSamples[0].Time < cutoffTime)
-        {
-            var sample = fillRateSamples[0];
-            fillRateWindowAmounts[sample.ContainerIndex] -= sample.Amount;
-            fillRateSamples.RemoveAt(0);
-        }
-
-        for (var containerIndex = 0;
-            containerIndex < fillRateWindowAmounts.Length;
-            containerIndex++)
-        {
-            fillRateWindowAmounts[containerIndex] =
-                Mathf.Max(0f, fillRateWindowAmounts[containerIndex]);
-        }
-        if (!fillAudioSource || !fillAudioClip)
-        {
-            return;
-        }
-
-        var volume = Mathf.Max(
-            GetFillAudioVolume(0),
-            GetFillAudioVolume(1));
-        fillAudioSource.volume = volume;
-        if (volume > 0f)
-        {
-            if (!fillAudioSource.isPlaying)
-            {
-                fillAudioSource.Play();
-            }
-
-            var effectProgress = GetFillAudioEffectProgress();
-            fillAudioSource.pitch = Mathf.Lerp(1f, fillAudioSpeedAtFull, effectProgress);
-            fillAudioLowPassFilter.cutoffFrequency = Mathf.Lerp(
-                DefaultFillAudioLowPassCutoff,
-                fillAudioLowPassCutoffAtFull,
-                effectProgress);
-        }
-        else if (fillAudioSource.isPlaying)
-        {
-            fillAudioSource.Stop();
-            fillAudioSource.pitch = 1f;
-            fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
-        }
-    }
-    private float GetFillAudioEffectProgress()
-    {
-        var loudestContainer = -1;
-        var loudestVolume = 0f;
-        for (var containerIndex = 0; containerIndex < fillRateWindowAmounts.Length; containerIndex++)
-        {
-            var containerVolume = GetFillAudioVolume(containerIndex);
-            if (containerVolume > loudestVolume)
-            {
-                loudestContainer = containerIndex;
-                loudestVolume = containerVolume;
-            }
-        }
-
-        if (loudestContainer < 0)
-        {
-            return 0f;
-        }
-
-        var capacity = loudestContainer == 0
-            ? firstOriginalContainerCapacity
-            : secondOriginalContainerCapacity;
-        var fullness = capacity > 0f
-            ? currentContainerLiquidAmounts[loudestContainer] / capacity
-            : 0f;
-        return Mathf.InverseLerp(
-            FillAudioEffectStartFillPercent,
-            1f,
-            fullness);
-    }
-
-    private float GetFillAudioVolume(int containerIndex)
-    {
-        if (fillRateWindowAmounts[containerIndex] <= minimumFillAudioSpeed
-            || IsMiniBarrelContainer(containerIndex))
-        {
-            return 0f;
-        }
-
-        var capacity = containerIndex == 0
-            ? firstOriginalContainerCapacity
-            : secondOriginalContainerCapacity;
-        if (capacity <= 0f)
-        {
-            return 0f;
-        }
-
-        var fullness = Mathf.Clamp01(currentContainerLiquidAmounts[containerIndex] / capacity);
-        var fullnessMultiplier = 1f - Mathf.InverseLerp(
-            FillAudioFadeStartFillPercent,
-            1f,
-            fullness);
-        var fullVolumeSpeed = Mathf.Max(
-            maximumFillAudioSpeed,
-            minimumFillAudioSpeed + 1f);
-        var speedMultiplier = Mathf.InverseLerp(
-            minimumFillAudioSpeed,
-            fullVolumeSpeed,
-            fillRateWindowAmounts[containerIndex]);
-        return Mathf.Clamp01(speedMultiplier * fillAudioVolumeMultiplier)
-            * fullnessMultiplier;
-    }
-
-    private bool IsMiniBarrelContainer(int containerIndex)
-    {
-        var container = containerIndex == 0
-            ? receivingGameContainer
-            : sourceGameContainer;
-        return container
-            && container.TryGetComponent<Item>(out var item)
-            && string.Equals(
-                item.id,
-                "minibarrel",
-                System.StringComparison.OrdinalIgnoreCase);
+            currentContainerLiquidAmounts);
     }
 
     private void CreateFunnelVisuals()
@@ -2886,24 +2585,38 @@ internal sealed class LiquidTransferMinigame : Minigame
 
         if (blockedByContainer)
         {
-            PlayContainerImpact(
-                visual,
+            var other = visual == receivingContainer ? sourceContainer : receivingContainer;
+            var movingMaterial = visual == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            var otherMaterial = other == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            liquidTransferAudio.PlayContainerImpact(
+                movingMaterial,
+                otherMaterial,
+                visual.IsSyringe,
+                other.IsSyringe,
                 arcDistance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
-            PlayFunnelImpact(
-                visual,
-                arcDistance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
+            var movingMaterial = visual == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            liquidTransferAudio.PlayFunnelImpact(
+                movingMaterial,
+                arcDistance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
+                visual.IsSyringe);
         }
 
         if (IsSeparated(visual))
         {
-            containerImpactContact = false;
+            liquidTransferAudio.ResetContainerImpactContact();
         }
         if (IsSeparatedFromFunnel(visual))
         {
-            funnelImpactContact = false;
+            liquidTransferAudio.ResetFunnelImpactContact();
         }
 
         liquidSimulation.ApplyContainerPoseChange(
@@ -2951,24 +2664,38 @@ internal sealed class LiquidTransferMinigame : Minigame
 
         if (blockedByContainer)
         {
-            PlayContainerImpact(
-                visual,
+            var other = visual == receivingContainer ? sourceContainer : receivingContainer;
+            var movingMaterial = visual == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            var otherMaterial = other == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            liquidTransferAudio.PlayContainerImpact(
+                movingMaterial,
+                otherMaterial,
+                visual.IsSyringe,
+                other.IsSyringe,
                 distance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
-            PlayFunnelImpact(
-                visual,
-                distance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
+            var movingMaterial = visual == receivingContainer
+                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
+                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+            liquidTransferAudio.PlayFunnelImpact(
+                movingMaterial,
+                distance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
+                visual.IsSyringe);
         }
 
         if (IsSeparated(visual))
         {
-            containerImpactContact = false;
+            liquidTransferAudio.ResetContainerImpactContact();
         }
         if (IsSeparatedFromFunnel(visual))
         {
-            funnelImpactContact = false;
+            liquidTransferAudio.ResetFunnelImpactContact();
         }
     }
 
@@ -3049,79 +2776,6 @@ internal sealed class LiquidTransferMinigame : Minigame
             otherTransform.localEulerAngles.z,
             ContainerSeparatedGap);
     }
-
-    private void PlayContainerImpact(ContainerVisual moving, float velocity)
-    {
-        if (containerImpactContact)
-        {
-            return;
-        }
-
-        var other = moving == receivingContainer ? sourceContainer : receivingContainer;
-        var movingMaterial = moving == receivingContainer
-            ? receivingContainerMaterial
-            : sourceContainerMaterial;
-        var otherMaterial = other == receivingContainer
-            ? receivingContainerMaterial
-            : sourceContainerMaterial;
-
-        containerImpactContact = true;
-        TryPlayContainerImpact(movingMaterial, otherMaterial, velocity, moving.IsSyringe);
-        TryPlayContainerImpact(otherMaterial, movingMaterial, velocity, other.IsSyringe);
-    }
-
-    private void PlayFunnelImpact(ContainerVisual moving, float velocity)
-    {
-        if (funnelImpactContact)
-        {
-            return;
-        }
-
-        funnelImpactContact = true;
-        var movingMaterial = moving == receivingContainer
-            ? receivingContainerMaterial
-            : sourceContainerMaterial;
-        var funnelMaterial = ContainerMaterialCatalog.GetMaterial(FunnelItem.Id);
-        TryPlayContainerImpact(movingMaterial, funnelMaterial, velocity, moving.IsSyringe);
-        TryPlayContainerImpact(funnelMaterial, movingMaterial, velocity, false);
-    }
-
-    private void TryPlayContainerImpact(
-        ContainerMaterial material,
-        ContainerMaterial otherMaterial,
-        float velocity,
-        bool forceWeak)
-    {
-        if (material == ContainerMaterial.Unknown)
-        {
-            DebugLog.Write(
-                $"Container impact ignored: unknown material, velocity={velocity:F1}px/s.");
-            return;
-        }
-
-        if (otherMaterial == ContainerMaterial.Cardboard
-            && material != ContainerMaterial.Cardboard)
-        {
-            DebugLog.Write(
-                $"Container impact sound suppressed: cardboard muted material={material}, "
-                + $"velocity={velocity:F1}px/s.");
-            return;
-        }
-
-        ContainerImpactAudioCatalog.TryPlay(
-            material,
-            velocity,
-            containerImpactThreshold,
-            containerImpactWeakVolumeMultiplier,
-            containerImpactStrongVolumeMultiplier,
-            containerImpactStrongMinimumVolume,
-            containerImpactFullVolumeVelocity,
-            containerImpactMasterVolumeMultiplier,
-            containerImpactPitchVariation,
-            forceWeak,
-            impactAudioSource);
-    }
-
     private void StartPivotTracking(Vector2 pointer)
     {
         var visual = activeRotationContainer;
