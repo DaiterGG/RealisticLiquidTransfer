@@ -2749,6 +2749,17 @@ internal sealed class LiquidTransferMinigame : Minigame
         var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
+        if (ContainerShapeCollision.IsSubContainer(
+                moving.OutlinePoints,
+                movingTransform.anchoredPosition,
+                movingTransform.localScale.x,
+                movingTransform.localEulerAngles.z,
+                GetOpeningWidth(moving),
+                GetOpeningWidth(other)))
+        {
+            return false;
+        }
+
         return ContainerShapeCollision.Overlaps(
             moving.CollisionOutlinePoints,
             movingTransform.anchoredPosition,
@@ -2758,6 +2769,13 @@ internal sealed class LiquidTransferMinigame : Minigame
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
             otherTransform.localEulerAngles.z);
+    }
+
+    private static float GetOpeningWidth(ContainerVisual container)
+    {
+        return Vector2.Distance(
+            container.LeftOpeningPoint,
+            container.RightOpeningPoint) * Mathf.Abs(container.Transform.localScale.x);
     }
 
     private bool IsSeparated(ContainerVisual moving)

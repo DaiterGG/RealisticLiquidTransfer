@@ -6,9 +6,33 @@ namespace RealisticLiquidTransfer;
 internal static class ContainerShapeCollision
 {
     private const float Epsilon = 0.001f;
+    private const float SubOpeningEqualEpsilon = 0.01f;
+    private const float SubOpeningFitRatio = 0.95f;
     internal const float MovementStep = 2f;
     private static Vector2[] firstPoints = Array.Empty<Vector2>();
     private static Vector2[] secondPoints = Array.Empty<Vector2>();
+
+    internal static bool IsSubContainer(
+        Vector2[] outline,
+        Vector2 position,
+        float scale,
+        float angle,
+        float openingWidth,
+        float otherOpeningWidth)
+    {
+        if (outline == null || outline.Length < 2
+            || openingWidth <= 0f || otherOpeningWidth <= 0f
+            || Mathf.Abs(openingWidth - otherOpeningWidth) <= SubOpeningEqualEpsilon)
+        {
+            return false;
+        }
+
+        EnsureBuffer(ref firstPoints, outline.Length);
+        TransformPoints(outline, position, scale, angle, firstPoints);
+        GetBounds(firstPoints, out var minimum, out var maximum);
+        var minimumSide = Mathf.Min(maximum.x - minimum.x, maximum.y - minimum.y);
+        return minimumSide <= otherOpeningWidth * SubOpeningFitRatio;
+    }
 
     internal static bool TryGetLastNonOverlappingPosition(
         Vector2 startPosition,
