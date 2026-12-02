@@ -8,7 +8,9 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
+    private const int BubblesPerGraphic = 16000;
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
+    private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
     private LiquidSurfaceGraphic surfaceGraphic;
     private Texture2D densityTexture;
     private RenderTexture densityRenderTexture;
@@ -29,6 +31,7 @@ internal sealed partial class LiquidSimulation
     private Vector4[] computeDropColors;
     private float[] computeDropOpacities;
     private float[] computeDropMaterialWeights;
+    private float[] bubbleRadii;
     private int[] activeDensityPixelIndices;
     private int activeDensityPixelCount;
     private int densityTextureWidth;
@@ -217,6 +220,27 @@ internal sealed partial class LiquidSimulation
             graphic.enabled = false;
             graphicRect.SetAsFirstSibling();
             individualDropGraphics.Add(graphic);
+        }
+
+        bubbleRadii = new float[MaximumDrops];
+        var bubbleGraphicCount = Mathf.CeilToInt((float)MaximumDrops / BubblesPerGraphic);
+        for (var i = 0; i < bubbleGraphicCount; i++)
+        {
+            var graphic = new GameObject(
+                $"LiquidBubbles{i}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(LiquidBubbleGraphic)).GetComponent<LiquidBubbleGraphic>();
+            var graphicRect = graphic.rectTransform;
+            graphicRect.SetParent(root, false);
+            graphicRect.anchorMin = new Vector2(0.5f, 0.5f);
+            graphicRect.anchorMax = new Vector2(0.5f, 0.5f);
+            graphicRect.pivot = new Vector2(0.5f, 0.5f);
+            graphicRect.sizeDelta = new Vector2(width, height);
+            graphicRect.anchoredPosition = screenCenter;
+            graphic.raycastTarget = false;
+            graphic.SetBubbleMaterial(LiquidShaderAssets.SurfaceMaterial);
+            bubbleGraphics.Add(graphic);
         }
 
         DebugLog.Write(
@@ -738,6 +762,32 @@ internal sealed partial class LiquidSimulation
                 screenCenter);
         }
     }
+
+    private void UpdateBubbleGraphics(float time)
+    {
+        var screenCenter = new Vector2(
+            (minimumScreenX + maximumScreenX) * 0.5f,
+            (minimumScreenY + maximumScreenY) * 0.5f);
+        for (var i = 0; i < count; i++)
+        {
+            bubbleRadii[i] = GetDropRadius(i);
+        }
+
+        for (var i = 0; i < bubbleGraphics.Count; i++)
+        {
+            var first = i * BubblesPerGraphic;
+            var length = Mathf.Clamp(count - first, 0, BubblesPerGraphic);
+            bubbleGraphics[i].SetBubbles(
+                positions,
+                dropIds,
+                bubbleRadii,
+                dropColors,
+                first,
+                length,
+                screenCenter,
+                time);
+        }
+    }
 }
 
 internal sealed class LiquidSurfaceGraphic : MaskableGraphic
@@ -983,7 +1033,7 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
     private void AddVertex(VertexHelper vertexHelper, Vector2 position, Vector4 dropColor)
     {
         var vertex = UIVertex.simpleVert;
-        vertex.color = new Color(dropColor.x, dropColor.y, dropColor.z, 1f) * color;
+        vertex.color = new Color(dropColor.x, dropColor.y, dropColor.z, dropColor.w) * color;
         vertex.position = position;
         vertex.uv0 = new Vector2(0.5f, 0.5f);
         vertexHelper.AddVert(vertex);
@@ -999,5 +1049,149 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
         }
 
         return points;
+    }
+}
+
+internal sealed class LiquidBubbleGraphic : MaskableGraphic
+{
+    private const float BubbleOpacity = 0.35f;
+    private const float BubbleRimWidth = 2.5f;
+    private const float BubbleMinimumDiameter = 3f;
+    private const float BubbleMaximumDiameter = 10f;
+    private const float BubbleRiseSpeed = 0.2f;
+    private const float BubbleSizeFalloff = 2f;
+    private const float BubbleOpacityFalloff = 2f;
+    private Vector2[] positions;
+    private int[] dropIds;
+    private float[] radii;
+    private Vector4[] colors;
+    private Vector2 localOffset;
+    private int start;
+    private int count;
+    private float time;
+    private Material bubbleMaterial;
+
+    internal void SetBubbleMaterial(Material surfaceMaterial)
+    {
+        if (!surfaceMaterial)
+        {
+            enabled = false;
+            return;
+        }
+
+        bubbleMaterial = new Material(surfaceMaterial)
+        {
+            name = "LiquidBubbleMaterial"
+        };
+        bubbleMaterial.SetFloat("_BubbleMode", 1f);
+        bubbleMaterial.SetFloat("_BubbleOpacity", BubbleOpacity);
+        bubbleMaterial.SetFloat("_BubbleRimWidth", BubbleRimWidth);
+        material = bubbleMaterial;
+    }
+
+    internal void SetBubbles(
+        Vector2[] dropPositions,
+        int[] ids,
+        float[] dropRadii,
+        Vector4[] dropColors,
+        int first,
+        int length,
+        Vector2 offset,
+        float currentTime)
+    {
+        positions = dropPositions;
+        dropIds = ids;
+        radii = dropRadii;
+        colors = dropColors;
+        start = first;
+        count = length;
+        localOffset = offset;
+        time = currentTime;
+        SetVerticesDirty();
+    }
+
+    protected override void OnPopulateMesh(VertexHelper vertexHelper)
+    {
+        vertexHelper.Clear();
+        if (positions == null || count <= 0 || !bubbleMaterial)
+        {
+            return;
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            var index = start + drop;
+            var dropColor = colors[index];
+            var phaseOffset = GetSeed(dropIds[index]);
+            var sizeSeed = GetSeed(dropIds[index] ^ 0x5F356495);
+            var phase = Mathf.Repeat(time * BubbleRiseSpeed + phaseOffset, 1f);
+            var distanceFromCenter = Mathf.Abs(phase - 0.5f) * 2f;
+            var sizeScale = 1f / (1f + BubbleSizeFalloff * distanceFromCenter);
+            var opacityScale = 1f / (1f + BubbleOpacityFalloff * distanceFromCenter);
+            var maximumDiameter = Mathf.Min(BubbleMaximumDiameter, radii[index] * 2f);
+            var minimumDiameter = Mathf.Min(BubbleMinimumDiameter, maximumDiameter);
+            var diameter = Mathf.Lerp(minimumDiameter, maximumDiameter, sizeSeed) * sizeScale;
+            var radius = diameter * 0.5f;
+            var travelRadius = Mathf.Max(radii[index] - radius, 0f);
+            var center = positions[index] - localOffset;
+            center.y += (0.5f - phase) * 2f * travelRadius;
+            var alpha = (1f - dropColor.w) * opacityScale;
+            if (alpha <= 0.001f)
+            {
+                continue;
+            }
+
+            AddBubble(vertexHelper, center, radius, dropColor, alpha);
+        }
+    }
+
+    protected override void OnDestroy()
+    {
+        if (bubbleMaterial)
+        {
+            Destroy(bubbleMaterial);
+            bubbleMaterial = null;
+        }
+
+        base.OnDestroy();
+    }
+
+    private void AddBubble(
+        VertexHelper vertexHelper,
+        Vector2 center,
+        float radius,
+        Vector4 bubbleColor,
+        float alpha)
+    {
+        var firstVertex = vertexHelper.currentVertCount;
+        var color = new Color(bubbleColor.x, bubbleColor.y, bubbleColor.z, alpha);
+        AddVertex(vertexHelper, center + new Vector2(-radius, -radius), color, new Vector2(0f, 0f));
+        AddVertex(vertexHelper, center + new Vector2(-radius, radius), color, new Vector2(0f, 1f));
+        AddVertex(vertexHelper, center + new Vector2(radius, radius), color, new Vector2(1f, 1f));
+        AddVertex(vertexHelper, center + new Vector2(radius, -radius), color, new Vector2(1f, 0f));
+        vertexHelper.AddTriangle(firstVertex, firstVertex + 1, firstVertex + 2);
+        vertexHelper.AddTriangle(firstVertex, firstVertex + 2, firstVertex + 3);
+    }
+
+    private void AddVertex(
+        VertexHelper vertexHelper,
+        Vector2 position,
+        Color vertexColor,
+        Vector2 uv)
+    {
+        var vertex = UIVertex.simpleVert;
+        vertex.color = vertexColor * color;
+        vertex.position = position;
+        vertex.uv0 = uv;
+        vertexHelper.AddVert(vertex);
+    }
+
+    private static float GetSeed(int value)
+    {
+        var state = unchecked((uint)value * 747796405u + 2891336453u);
+        var shift = (int)(state >> 28) + 4;
+        state = ((state >> shift) ^ state) * 277803737u;
+        state = (state >> 22) ^ state;
+        return (state & 0x00FFFFFFu) / 16777216f;
     }
 }

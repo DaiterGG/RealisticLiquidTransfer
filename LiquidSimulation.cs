@@ -396,10 +396,15 @@ internal sealed partial class LiquidSimulation
                 {
                     typeIndex = liquidTypeCount++;
                     liquidIds[typeIndex] = liquid.LiquidId;
+                    var liquidColor = LiquidColorCatalog.TryGetColor(
+                        liquid.LiquidId,
+                        out var catalogColor)
+                        ? catalogColor
+                        : liquid.Color;
                     liquidTypeColors[typeIndex] = new Vector4(
-                        liquid.Color.r,
-                        liquid.Color.g,
-                        liquid.Color.b,
+                        liquidColor.r,
+                        liquidColor.g,
+                        liquidColor.b,
                         GetLiquidAlpha(liquid.LiquidId));
                     liquidTypeIsMercury[typeIndex] =
                         LiquidDensityCatalog.MatchesIdentifier(liquid.LiquidId, "mercury");
@@ -1084,6 +1089,10 @@ internal sealed partial class LiquidSimulation
         if (simulationFrozen)
         {
             simulationTime = 0f;
+            if (!headless)
+            {
+                UpdateBubbleGraphics(Time.unscaledTime);
+            }
             if (graphicsDirty)
             {
                 if (!headless)
@@ -1128,6 +1137,10 @@ internal sealed partial class LiquidSimulation
         ReportSimulationDiagnostics(deltaTime);
 #endif
 
+        if (!headless)
+        {
+            UpdateBubbleGraphics(Time.unscaledTime);
+        }
         if (graphicsDirty && !headless)
         {
             var profilingStart = SimulationProfiler.Begin();
