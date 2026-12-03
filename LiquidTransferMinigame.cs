@@ -953,7 +953,7 @@ internal sealed class LiquidTransferMinigame : Minigame
 
         var header = CreateDebugLabel(
             "BubbleDebugHeader",
-            "Lamague sparkle is fixed; normal bubbles are off",
+            "Lumalgae sparkle is fixed; normal bubbles are off",
             panelRect,
             new Vector2(10f, -6f),
             new Vector2(500f, 20f),

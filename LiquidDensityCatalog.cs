@@ -236,7 +236,7 @@ internal static class LiquidOpacityCatalog
             ("alienblood", 1.00f),
             ("disinfectant", 0.28f),
             ("groundwater", 0.20f),
-            ("lumalgae", 0.92f),
+            ("lumalgae", 0.20f),
             ("redsludge", 1.00f),
             ("oil", 0.28f),
             ("sap", 0.72f),

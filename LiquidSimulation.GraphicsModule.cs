@@ -9,7 +9,7 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
-    private const string SpecialBubbleLiquidId = "lamague";
+    private const string SpecialBubbleLiquidId = "lumalgae";
     private const float SpecialBubbleRiseSpeed = 0.2f;
     private const float SpecialBubbleRadius = 3f;
     private const float SpecialBubbleDisappearChance = 0.2f;
