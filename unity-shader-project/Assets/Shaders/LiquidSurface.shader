@@ -11,6 +11,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
         _LiquidCount ("Liquid Count", Float) = 1
+        [HideInInspector] _GpuDebugView ("GPU Debug View", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
@@ -86,6 +87,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float4 _FieldTexelSize;
             float4 _AtlasGrid;
             float _LiquidCount;
+            float _GpuDebugView;
             float _BubbleMode;
             float _BubbleOpacity;
             float _BubbleRimWidth;
@@ -308,6 +310,14 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 }
 
                 float2 uv = saturate(input.uv);
+                float debugPanel = -1.0;
+                if (_GpuDebugView > 0.5)
+                {
+                    float panelPosition = uv.x * 4.0;
+                    debugPanel = min(floor(panelPosition), 3.0);
+                    uv.x = frac(panelPosition);
+                }
+
                 float density = getDensity(uv);
                 float4 densitySample = tex2D(_MainTex, uv);
                 float2 velocity = saturate(
@@ -363,6 +373,41 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     firstWeight,
                     secondWeight);
                 float3 materialFlags = getLiquidMaterialFlags(firstLiquid);
+
+                if (_GpuDebugView > 0.5)
+                {
+                    float opacitySum = tex2D(_OpacityField, uv).r;
+                    float opacityRatio = saturate(
+                        opacitySum / max(densitySample.r, 0.0001));
+                    float3 debugColor;
+                    if (debugPanel < 0.5)
+                    {
+                        debugColor = float3(density, 0.0, 0.0);
+                    }
+                    else if (debugPanel < 1.5)
+                    {
+                        debugColor = float3(0.0, saturate(opacitySum), 0.0);
+                    }
+                    else if (debugPanel < 2.5)
+                    {
+                        debugColor = float3(0.0, 0.0, opacityRatio);
+                    }
+                    else
+                    {
+                        debugColor = liquidColor.a.xxx;
+                    }
+
+                    float4 debugResult = float4(debugColor, step(0.5, density));
+                    #ifdef UNITY_UI_CLIP_RECT
+                    debugResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    #endif
+
+                    #ifdef UNITY_UI_ALPHACLIP
+                    clip(debugResult.a - 0.001);
+                    #endif
+
+                    return debugResult;
+                }
 
                 float leftDensity = getDensity(uv - float2(_FieldTexelSize.x, 0.0));
                 float rightDensity = getDensity(uv + float2(_FieldTexelSize.x, 0.0));

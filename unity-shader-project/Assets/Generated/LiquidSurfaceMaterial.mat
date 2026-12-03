@@ -49,6 +49,7 @@ Material:
     - _BubbleOpacity: 0.35
     - _BubbleRimWidth: 2.5
     - _ColorMask: 15
+    - _GpuDebugView: 0
     - _LiquidCount: 1
     - _MercuryBlackLevel: 1.324608
     - _MercuryCycleCount: 2

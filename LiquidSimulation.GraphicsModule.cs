@@ -187,12 +187,22 @@ internal sealed partial class LiquidSimulation
         }
         if (useComputeRendering && LiquidShaderAssets.SurfaceMaterial)
         {
-            surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
+            var surfaceMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
+#if LIQUID_TRANSFER_DEBUG_LOGGING
+            surfaceMaterial.SetFloat("_GpuDebugView", 1f);
+            bubbleMaterial = null;
+            DebugLog.Write(
+                "GPU debug panels enabled left-to-right: density (red), opacity sum (green), "
+                + "opacity ratio (blue), selected shader alpha (grayscale).");
+#endif
+            surfaceGraphic.SetSurfaceMaterial(surfaceMaterial);
+#if !LIQUID_TRANSFER_DEBUG_LOGGING
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 1f);
             bubbleMaterial.SetFloat("_BubbleOpacity", BubbleOpacity);
             bubbleMaterial.SetFloat("_BubbleRimWidth", BubbleRimWidth);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
+#endif
         }
 
         surfaceGraphic.raycastTarget = false;
