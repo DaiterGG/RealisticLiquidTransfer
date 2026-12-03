@@ -45,15 +45,6 @@ internal static class LiquidDensityCatalog
             ("Chocolate milk", 1.05f),
             ("Clean water", 1.00f),
             ("Water", 1.00f),
-            ("disinfectant", 1.00f),
-            ("sap", 1.05f),
-            ("biochem", 1.02f),
-            ("cereal", 1.10f),
-            ("icetea", 1.00f),
-            ("ringersolution", 1.01f),
-            ("highgradestimulant", 1.00f),
-            ("midgradestimulant", 1.00f),
-            ("lowgradestimulant", 1.00f),
             ("Coffee", 1.00f),
             ("Dirty water", 1.00f),
             ("Energy drink", 1.03f),
@@ -165,14 +156,9 @@ internal static class LiquidTransparencyCatalog
     internal static bool TryGetAlpha(string liquidId, out float alpha)
     {
         alpha = 1f;
-        if (string.IsNullOrWhiteSpace(liquidId))
-        {
-            return false;
-        }
-
-        var normalizedId = LiquidDensityCatalog.NormalizeIdentifier(liquidId);
-        if (!TransparencyPercentByLiquidId.TryGetValue(
-                normalizedId == "cleanwater" ? "water" : normalizedId,
+        if (string.IsNullOrWhiteSpace(liquidId)
+            || !TransparencyPercentByLiquidId.TryGetValue(
+                LiquidDensityCatalog.NormalizeIdentifier(liquidId),
                 out var transparencyPercent))
         {
             return false;
@@ -226,7 +212,6 @@ internal static class LiquidTransparencyCatalog
             ("alcohol", 100),
             ("bleach", 95),
             ("reliefcream", 0),
-            ("coffee", 0),
             ("localanesthetic", 95),
             ("woundglue", 20),
             ("braingrow", 0),

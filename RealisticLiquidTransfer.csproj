@@ -40,7 +40,6 @@
     <Compile Include="LiquidSimulation.GraphicsModule.cs" />
     <Compile Include="LiquidSimulation.Diagnostics.cs" />
     <Compile Include="LiquidDensityCatalog.cs" />
-    <Compile Include="LiquidColorCatalog.cs" />
     <Compile Include="ContainerMaterialCatalog.cs" />
     <Compile Include="ContainerImpactAudioCatalog.cs" />
     <Compile Include="ContainerBoundaryData.cs" />
