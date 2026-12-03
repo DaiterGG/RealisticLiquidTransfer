@@ -438,6 +438,14 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 clip(result.a - 0.001);
                 #endif
 
+                #if !defined(UNITY_COLORSPACE_GAMMA)
+                if (result.a > 0.0001)
+                {
+                    result.rgb = GammaToLinearSpace(result.rgb * result.a)
+                        / result.a;
+                }
+                #endif
+
                 return result;
             }
             ENDCG
