@@ -29,6 +29,8 @@ internal sealed partial class LiquidSimulation
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;
+    private bool hasLoggedCpuAlphaUpload;
+    private bool hasLoggedCpuFieldAlpha;
     private Texture2D densityTexture;
     private RenderTexture densityRenderTexture;
     private Texture2D opacityTexture;
@@ -346,6 +348,12 @@ internal sealed partial class LiquidSimulation
         };
         liquidPaletteTexture.SetPixels(palettePixels);
         liquidPaletteTexture.Apply(false, false);
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            DebugLog.Write(
+                $"CPU palette alpha: type={type}, id='{liquidIds[type]}', "
+                + $"source={liquidTypeColors[type].w:F3}, texture={liquidPaletteTexture.GetPixel(type, 0).a:F3}.");
+        }
     }
 
     private void InitializeCpuRendering()
@@ -712,6 +720,40 @@ internal sealed partial class LiquidSimulation
         liquidWeightsTexture.Apply(false, false);
         liquidTopTexture.SetPixels32(liquidTopPixels);
         liquidTopTexture.Apply(false, false);
+        LogCpuOpacityFieldSample();
+    }
+
+    private void LogCpuOpacityFieldSample()
+    {
+        if (hasLoggedCpuFieldAlpha || activeDensityPixelCount == 0)
+        {
+            return;
+        }
+
+        var samplePixelIndex = activeDensityPixelIndices[0];
+        for (var index = 1; index < activeDensityPixelCount; index++)
+        {
+            var pixelIndex = activeDensityPixelIndices[index];
+            if (densityPixels[pixelIndex].r > densityPixels[samplePixelIndex].r)
+            {
+                samplePixelIndex = pixelIndex;
+            }
+        }
+
+        var density = densityPixels[samplePixelIndex].r;
+        var accumulatedOpacity = opacityPixels[samplePixelIndex].r;
+        var combinedOpacity = accumulatedOpacity / Mathf.Max(density, 0.0001f);
+        var liquidIndex = liquidTopPixels[samplePixelIndex].r;
+        var liquidId = liquidIndex < liquidTypeCount ? liquidIds[liquidIndex] : "<invalid>";
+        var paletteAlpha = liquidIndex < liquidTypeCount
+            ? liquidPaletteTexture.GetPixel(liquidIndex, 0).a
+            : -1f;
+        DebugLog.Write(
+            $"CPU opacity field sample: pixel=({samplePixelIndex % densityTextureWidth},"
+            + $"{samplePixelIndex / densityTextureWidth}), density={density:F4}, "
+            + $"opacitySum={accumulatedOpacity:F4}, ratio={combinedOpacity:F3}, "
+            + $"topLiquid='{liquidId}', paletteAlpha={paletteAlpha:F3}.");
+        hasLoggedCpuFieldAlpha = true;
     }
 
     private void UpdateComputeGraphics()
@@ -736,6 +778,34 @@ internal sealed partial class LiquidSimulation
                 0,
                 0,
                 count * Mathf.Max(1, liquidTypeCount));
+            if (!hasLoggedCpuAlphaUpload)
+            {
+                var minimumAlpha = 1f;
+                var maximumAlpha = 0f;
+                var invalidAlphaCount = 0;
+                for (var i = 0; i < count; i++)
+                {
+                    var alpha = computeDropOpacities[i];
+                    minimumAlpha = Mathf.Min(minimumAlpha, alpha);
+                    maximumAlpha = Mathf.Max(maximumAlpha, alpha);
+                    if (float.IsNaN(alpha) || float.IsInfinity(alpha) || alpha < 0f || alpha > 1f)
+                    {
+                        invalidAlphaCount++;
+                    }
+                }
+
+                var paletteAlphas = new string[liquidTypeCount];
+                for (var type = 0; type < liquidTypeCount; type++)
+                {
+                    paletteAlphas[type] = $"{liquidIds[type]}={liquidTypeColors[type].w:F3}";
+                }
+
+                DebugLog.Write(
+                    $"CPU alpha upload: drops={count}, range=({minimumAlpha:F3},{maximumAlpha:F3}), "
+                    + $"invalid={invalidAlphaCount}, firstDrop={computeDropOpacities[0]:F3}, "
+                    + $"palette=[{string.Join(", ", paletteAlphas)}].");
+                hasLoggedCpuAlphaUpload = true;
+            }
         }
 
         densityComputeShader.SetInt("_DropCount", count);
