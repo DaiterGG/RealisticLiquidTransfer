@@ -26,8 +26,6 @@ internal sealed class LiquidTransferMinigame : Minigame
     private const float ReferenceCapacity = 250f;
     private static float referenceCapacity = ReferenceCapacity;
 
-    private const bool SimulationFrozen = false;
-
     private readonly WaterContainerItem receivingGameContainer;
     private readonly WaterContainerItem sourceGameContainer;
     private readonly string firstOriginalContainerSpriteName;
@@ -400,7 +398,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         }
 
         InitializeSyringeHandlePositions();
-        liquidSimulation.ConfigureForMinigame(SimulationFrozen);
+        liquidSimulation.ConfigureForMinigame(false);
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
         CreateDebugOptionsPanel();
         CreateContainerDebugVisuals(receivingContainer);
@@ -672,7 +670,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(20f, -20f);
-        panelRect.sizeDelta = new Vector2(290f, 128f);
+        panelRect.sizeDelta = new Vector2(290f, 160f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = false;
 
@@ -798,11 +796,70 @@ internal sealed class LiquidTransferMinigame : Minigame
             TextAnchor.MiddleLeft);
         wallsToggleLabel.fontSize = 15;
 
+        var freezeToggleObject = new GameObject(
+            "FreezeLiquidSimulationToggle",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Toggle));
+        var freezeSimulationToggle =
+            freezeToggleObject.GetComponent<UnityEngine.UI.Toggle>();
+        var freezeToggleRect = freezeSimulationToggle.GetComponent<RectTransform>();
+        freezeToggleRect.SetParent(panelRect, false);
+        freezeToggleRect.anchorMin = new Vector2(0f, 1f);
+        freezeToggleRect.anchorMax = new Vector2(0f, 1f);
+        freezeToggleRect.pivot = new Vector2(0f, 1f);
+        freezeToggleRect.anchoredPosition = new Vector2(10f, -74f);
+        freezeToggleRect.sizeDelta = new Vector2(24f, 24f);
+
+        var freezeBackground = new GameObject(
+                "FreezeCheckboxBackground",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var freezeBackgroundRect = freezeBackground.rectTransform;
+        freezeBackgroundRect.SetParent(freezeToggleRect, false);
+        freezeBackgroundRect.anchorMin = Vector2.zero;
+        freezeBackgroundRect.anchorMax = Vector2.one;
+        freezeBackgroundRect.sizeDelta = Vector2.zero;
+        freezeBackground.color = new Color(0.18f, 0.18f, 0.18f, 1f);
+        freezeBackground.raycastTarget = true;
+
+        var freezeCheckmark = new GameObject(
+                "FreezeCheckboxCheckmark",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var freezeCheckmarkRect = freezeCheckmark.rectTransform;
+        freezeCheckmarkRect.SetParent(freezeBackgroundRect, false);
+        freezeCheckmarkRect.anchorMin = Vector2.zero;
+        freezeCheckmarkRect.anchorMax = Vector2.one;
+        freezeCheckmarkRect.offsetMin = new Vector2(4f, 4f);
+        freezeCheckmarkRect.offsetMax = new Vector2(-4f, -4f);
+        freezeCheckmark.color = Color.white;
+        freezeCheckmark.raycastTarget = false;
+        freezeSimulationToggle.targetGraphic = freezeBackground;
+        freezeSimulationToggle.graphic = freezeCheckmark;
+        freezeSimulationToggle.isOn = false;
+        freezeSimulationToggle.onValueChanged.AddListener(frozen =>
+        {
+            liquidSimulation.SetSimulationFrozen(frozen);
+        });
+
+        var freezeToggleLabel = CreateDebugLabel(
+            "FreezeLiquidSimulationToggleLabel",
+            "Freeze liquid movement",
+            panelRect,
+            new Vector2(42f, -74f),
+            new Vector2(220f, 24f),
+            TextAnchor.MiddleLeft);
+        freezeToggleLabel.fontSize = 15;
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",
             panelRect,
-            new Vector2(10f, -76f),
+            new Vector2(10f, -106f),
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
