@@ -1255,7 +1255,7 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
     private void AddVertex(VertexHelper vertexHelper, Vector2 position, Vector4 dropColor)
     {
         var vertex = UIVertex.simpleVert;
-        vertex.color = new Color(dropColor.x, dropColor.y, dropColor.z, 1f) * color;
+        vertex.color = new Color(dropColor.x, dropColor.y, dropColor.z, dropColor.w) * color;
         vertex.position = position;
         vertex.uv0 = new Vector2(0.5f, 0.5f);
         vertexHelper.AddVert(vertex);
