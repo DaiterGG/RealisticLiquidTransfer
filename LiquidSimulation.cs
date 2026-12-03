@@ -853,7 +853,9 @@ internal sealed partial class LiquidSimulation
 
     internal void SetSurfaceShaderEnabled(bool enabled)
     {
-        surfaceShaderEnabled = enabled && LiquidShaderAssets.SurfaceMaterial;
+        surfaceShaderEnabled = enabled
+            && useComputeRendering
+            && LiquidShaderAssets.SurfaceMaterial;
         graphicsDirty = true;
         if (!headless)
         {
