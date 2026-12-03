@@ -777,6 +777,9 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     internal void SetSurfaceMaterial(Material material)
     {
         surfaceMaterial = material;
+        surfaceMaterial.SetFloat(
+            "_GammaSpaceAlphaBlend",
+            QualitySettings.activeColorSpace == ColorSpace.Linear ? 1f : 0f);
         this.material = material;
         ApplySurfaceTextures();
     }

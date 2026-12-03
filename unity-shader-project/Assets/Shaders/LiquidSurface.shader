@@ -11,6 +11,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
         _LiquidCount ("Liquid Count", Float) = 1
+        [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
@@ -86,6 +87,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float4 _FieldTexelSize;
             float4 _AtlasGrid;
             float _LiquidCount;
+            float _GammaSpaceAlphaBlend;
             float _BubbleMode;
             float _BubbleOpacity;
             float _BubbleRimWidth;
@@ -272,6 +274,13 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return saturate(activity / 16.0);
             }
 
+            float3 sRGBToLinearForBlend(float3 gammaColor)
+            {
+                float3 low = gammaColor / 12.92;
+                float3 high = pow((gammaColor + 0.055) / 1.055, 2.4);
+                return lerp(low, high, step(0.04045, gammaColor));
+            }
+
             fixed4 frag(v2f input) : SV_Target
             {
                 if (_BubbleMode > 0.5)
@@ -438,13 +447,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 clip(result.a - 0.001);
                 #endif
 
-                #if !defined(UNITY_COLORSPACE_GAMMA)
-                if (result.a > 0.0001)
+                if (_GammaSpaceAlphaBlend > 0.5 && result.a > 0.0001)
                 {
-                    result.rgb = GammaToLinearSpace(result.rgb * result.a)
+                    result.rgb = sRGBToLinearForBlend(result.rgb * result.a)
                         / result.a;
                 }
-                #endif
 
                 return result;
             }
