@@ -60,6 +60,8 @@ Material:
     - _ColorMask: 15
     - _GammaSpaceAlphaBlend: 0
     - _LiquidCount: 1
+    - _LumalgaeGreenAspect: 1
+    - _LumalgaeOpacity: 0.35
     - _MercuryBlackLevel: 1.324608
     - _MercuryCycleCount: 2
     - _MercuryCycleShape: 0.732331
