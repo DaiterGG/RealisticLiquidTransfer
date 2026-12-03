@@ -112,9 +112,6 @@ number getDensity(vec2 uv)
 
 number getLiquidWeight(number liquidIndex, vec2 fieldUV)
 {
-    if (liquidIndex < 0.0)
-        return 0.0;
-
     number tileIndex = floor(liquidIndex / 3.0);
     number channel = liquidIndex - tileIndex * 3.0;
     number tileX = mod(tileIndex, atlasGrid.x);
@@ -143,9 +140,7 @@ void considerLiquid(
     inout number secondWeight
 )
 {
-    if (liquidIndex < 0.0
-        || liquidIndex == firstLiquid
-        || liquidIndex == secondLiquid)
+    if (liquidIndex == firstLiquid || liquidIndex == secondLiquid)
         return;
 
     number weight = getLiquidWeight(liquidIndex, uv);
@@ -235,31 +230,6 @@ vec4 getLiquidColor(
         selectedColor,
         clamp(selectedOpacity, 0.0, 1.0)
     );
-}
-
-vec3 getMultiLiquidColor(
-    vec2 uv,
-    vec4 liquidIds,
-    out number extraLiquidInfluence
-)
-{
-    number firstWeight = getLiquidWeight(liquidIds.r, uv);
-    number secondWeight = getLiquidWeight(liquidIds.g, uv);
-    number thirdWeight = getLiquidWeight(liquidIds.b, uv);
-    number fourthWeight = getLiquidWeight(liquidIds.a, uv);
-    number totalWeight = firstWeight + secondWeight + thirdWeight + fourthWeight;
-    number extraWeight = thirdWeight + fourthWeight;
-    vec3 weightedColor = getLiquidPalette(liquidIds.r, 0.25).rgb * firstWeight
-        + getLiquidPalette(liquidIds.g, 0.25).rgb * secondWeight
-        + getLiquidPalette(liquidIds.b, 0.25).rgb * thirdWeight
-        + getLiquidPalette(liquidIds.a, 0.25).rgb * fourthWeight;
-
-    extraLiquidInfluence = smoothstep(
-        0.05,
-        0.33,
-        extraWeight / max(totalWeight, 0.0001)
-    );
-    return weightedColor / max(totalWeight, 0.0001);
 }
 
 
@@ -395,15 +365,7 @@ vec4 effect(
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
-        liquidIds.g, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
         liquidIds.b, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
-        liquidIds.a, uv,
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
@@ -411,15 +373,7 @@ vec4 effect(
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
-        leftLiquidIds.g, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
         leftLiquidIds.b, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
-        leftLiquidIds.a, uv,
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
@@ -427,15 +381,7 @@ vec4 effect(
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
-        rightLiquidIds.g, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
         rightLiquidIds.b, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
-        rightLiquidIds.a, uv,
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
@@ -443,15 +389,7 @@ vec4 effect(
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
-        downLiquidIds.g, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
         downLiquidIds.b, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
-        downLiquidIds.a, uv,
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
@@ -459,21 +397,13 @@ vec4 effect(
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     considerLiquid(
-        upLiquidIds.g, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
         upLiquidIds.b, uv,
-        firstLiquid, firstWeight, secondLiquid, secondWeight
-    );
-    considerLiquid(
-        upLiquidIds.a, uv,
         firstLiquid, firstWeight, secondLiquid, secondWeight
     );
     if (firstLiquid < 0.0)
     {
-        firstLiquid = -1.0;
-        secondLiquid = -1.0;
+        firstLiquid = 0.0;
+        secondLiquid = 0.0;
         firstWeight = 0.0;
         secondWeight = 0.0;
     }
@@ -488,17 +418,6 @@ vec4 effect(
         secondLiquid,
         firstWeight,
         secondWeight
-    );
-    number extraLiquidInfluence;
-    vec3 multiLiquidColor = getMultiLiquidColor(
-        uv,
-        liquidIds,
-        extraLiquidInfluence
-    );
-    liquidColor.rgb = mix(
-        liquidColor.rgb,
-        multiLiquidColor,
-        extraLiquidInfluence
     );
     vec3 materialFlags = getLiquidMaterialFlags(firstLiquid);
 

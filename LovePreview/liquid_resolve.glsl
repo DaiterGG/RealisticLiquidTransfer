@@ -35,12 +35,8 @@ vec4 effect(
     vec2 fieldUV = clamp(screenCoords / fieldSize, 0.0, 1.0);
     number firstWeight = 0.0;
     number secondWeight = 0.0;
-    number thirdWeight = 0.0;
-    number fourthWeight = 0.0;
-    number firstLiquid = -1.0;
-    number secondLiquid = -1.0;
-    number thirdLiquid = -1.0;
-    number fourthLiquid = -1.0;
+    number firstLiquid = 0.0;
+    number secondLiquid = 0.0;
 
     for (int index = 0; index < 75; index++)
     {
@@ -50,10 +46,6 @@ vec4 effect(
         number weight = getLiquidWeight(number(index), fieldUV);
         if (weight > firstWeight)
         {
-            fourthWeight = thirdWeight;
-            fourthLiquid = thirdLiquid;
-            thirdWeight = secondWeight;
-            thirdLiquid = secondLiquid;
             secondWeight = firstWeight;
             secondLiquid = firstLiquid;
             firstWeight = weight;
@@ -61,26 +53,10 @@ vec4 effect(
         }
         else if (weight > secondWeight)
         {
-            fourthWeight = thirdWeight;
-            fourthLiquid = thirdLiquid;
-            thirdWeight = secondWeight;
-            thirdLiquid = secondLiquid;
             secondWeight = weight;
             secondLiquid = number(index);
         }
-        else if (weight > thirdWeight)
-        {
-            fourthWeight = thirdWeight;
-            fourthLiquid = thirdLiquid;
-            thirdWeight = weight;
-            thirdLiquid = number(index);
-        }
-        else if (weight > fourthWeight)
-        {
-            fourthWeight = weight;
-            fourthLiquid = number(index);
-        }
     }
 
-    return vec4(firstLiquid, secondLiquid, thirdLiquid, fourthLiquid);
+    return vec4(firstLiquid, 0.0, secondLiquid, 0.0);
 }
