@@ -223,6 +223,32 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return float4(selectedColor, saturate(selectedOpacity));
             }
 
+            float3 debugValueColor(float value)
+            {
+                float scaledValue = saturate(value) * 5.0;
+                if (scaledValue < 1.0)
+                {
+                    return lerp(float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 1.0), scaledValue);
+                }
+
+                if (scaledValue < 2.0)
+                {
+                    return lerp(float3(0.0, 1.0, 1.0), float3(0.0, 1.0, 0.0), scaledValue - 1.0);
+                }
+
+                if (scaledValue < 3.0)
+                {
+                    return lerp(float3(0.0, 1.0, 0.0), float3(1.0, 1.0, 0.0), scaledValue - 2.0);
+                }
+
+                if (scaledValue < 4.0)
+                {
+                    return lerp(float3(1.0, 1.0, 0.0), float3(1.0, 0.0, 0.0), scaledValue - 3.0);
+                }
+
+                return lerp(float3(1.0, 0.0, 0.0), float3(1.0, 0.0, 1.0), scaledValue - 4.0);
+            }
+
             float3 getLiquidMaterialFlags(float liquidIndex)
             {
                 return getLiquidPalette(liquidIndex, 0.75).rgb;
@@ -376,28 +402,32 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (_GpuDebugView > 0.5)
                 {
-                    float opacitySum = tex2D(_OpacityField, uv).r;
-                    float opacityRatio = saturate(
-                        opacitySum / max(densitySample.r, 0.0001));
-                    float3 debugColor;
+                    float paletteAlpha = getLiquidPalette(firstLiquid, 0.25).a;
+                    float opacityRatio = saturate(tex2D(_OpacityField, uv).r
+                        / max(densitySample.r, 0.0001));
+                    float finalSurfaceAlpha = saturate(
+                        input.color.a * liquidColor.a * step(0.5, density));
+                    float debugValue;
                     if (debugPanel < 0.5)
                     {
-                        debugColor = float3(density, 0.0, 0.0);
+                        debugValue = paletteAlpha;
                     }
                     else if (debugPanel < 1.5)
                     {
-                        debugColor = float3(0.0, saturate(opacitySum), 0.0);
+                        debugValue = opacityRatio;
                     }
                     else if (debugPanel < 2.5)
                     {
-                        debugColor = float3(0.0, 0.0, opacityRatio);
+                        debugValue = liquidColor.a;
                     }
                     else
                     {
-                        debugColor = liquidColor.a.xxx;
+                        debugValue = finalSurfaceAlpha;
                     }
 
-                    float4 debugResult = float4(debugColor, step(0.5, density));
+                    float4 debugResult = float4(
+                        debugValueColor(debugValue),
+                        step(0.5, density));
                     #ifdef UNITY_UI_CLIP_RECT
                     debugResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
                     #endif

@@ -192,8 +192,9 @@ internal sealed partial class LiquidSimulation
             surfaceMaterial.SetFloat("_GpuDebugView", 1f);
             bubbleMaterial = null;
             DebugLog.Write(
-                "GPU debug panels enabled left-to-right: density (red), opacity sum (green), "
-                + "opacity ratio (blue), selected shader alpha (grayscale).");
+                "GPU alpha panels left-to-right: palette alpha, opacity/density ratio, "
+                + "selected alpha, final surface alpha. Color maps low-to-high: blue, cyan, "
+                + "green, yellow, red, magenta.");
 #endif
             surfaceGraphic.SetSurfaceMaterial(surfaceMaterial);
 #if !LIQUID_TRANSFER_DEBUG_LOGGING
