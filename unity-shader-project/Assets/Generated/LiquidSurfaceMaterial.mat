@@ -45,8 +45,17 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BubbleAmbientLight: 0.3
+    - _BubbleCoverageSoftness: 0.28
+    - _BubbleDiffuseLight: 0.7
+    - _BubbleLightAngle: -2.176
+    - _BubbleLightElevation: 0.793
     - _BubbleMode: 0
     - _BubbleOpacity: 0.35
+    - _BubbleRimDarkening: 0.55
+    - _BubbleRimEdge: 0.96
+    - _BubbleRimInner: 0.2
+    - _BubbleRimOuter: 0.94
     - _BubbleRimWidth: 2.5
     - _ColorMask: 15
     - _GammaSpaceAlphaBlend: 0

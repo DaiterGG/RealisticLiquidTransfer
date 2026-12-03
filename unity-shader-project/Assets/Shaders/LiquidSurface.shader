@@ -15,6 +15,15 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _BubbleMode ("Bubble Mode", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
+        _BubbleCoverageSoftness ("Bubble Edge Softness", Float) = 0.28
+        _BubbleLightAngle ("Bubble Light Angle", Float) = -2.176
+        _BubbleLightElevation ("Bubble Light Elevation", Float) = 0.793
+        _BubbleAmbientLight ("Bubble Ambient Light", Float) = 0.3
+        _BubbleDiffuseLight ("Bubble Diffuse Light", Float) = 0.7
+        _BubbleRimOuter ("Bubble Rim Start", Float) = 0.94
+        _BubbleRimInner ("Bubble Rim Width End", Float) = 0.2
+        _BubbleRimEdge ("Bubble Rim Edge", Float) = 0.96
+        _BubbleRimDarkening ("Bubble Rim Darkening", Float) = 0.55
         _MercuryMotionStart ("Mercury Motion Start", Float) = 0
         _MercuryMotionRange ("Mercury Motion Range", Float) = 0.7
         _MercuryReflection ("Mercury Reflection", Float) = 0
@@ -91,6 +100,15 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _BubbleMode;
             float _BubbleOpacity;
             float _BubbleRimWidth;
+            float _BubbleCoverageSoftness;
+            float _BubbleLightAngle;
+            float _BubbleLightElevation;
+            float _BubbleAmbientLight;
+            float _BubbleDiffuseLight;
+            float _BubbleRimOuter;
+            float _BubbleRimInner;
+            float _BubbleRimEdge;
+            float _BubbleRimDarkening;
             float _MercuryMotionStart;
             float _MercuryMotionRange;
             float _MercuryReflection;
@@ -287,20 +305,28 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 {
                     float2 position = input.uv * 2.0 - 1.0;
                     float radiusSquared = dot(position, position);
-                    float coverage = 1.0 - smoothstep(0.72, 1.0, radiusSquared);
+                    float coverage = 1.0 - smoothstep(
+                        1.0 - _BubbleCoverageSoftness,
+                        1.0,
+                        radiusSquared);
                     float depth = sqrt(max(1.0 - radiusSquared, 0.0));
                     float3 normal = normalize(float3(-position, depth));
-                    float3 lightDirection = normalize(float3(-0.45, -0.65, 0.8));
-                    float diffuse = 0.3 + 0.7
+                    float3 lightDirection = float3(
+                        cos(_BubbleLightAngle) * cos(_BubbleLightElevation),
+                        sin(_BubbleLightAngle) * cos(_BubbleLightElevation),
+                        sin(_BubbleLightElevation));
+                    float diffuse = _BubbleAmbientLight + _BubbleDiffuseLight
                         * max(dot(normal, lightDirection), 0.0);
-                    float rimStart = lerp(
-                        0.94,
-                        0.2,
-                        saturate(_BubbleRimWidth / 5.0));
-                    float rim = smoothstep(rimStart, 0.96, radiusSquared);
+                    float rimStart = min(
+                        lerp(
+                            _BubbleRimOuter,
+                            _BubbleRimInner,
+                            saturate(_BubbleRimWidth / 5.0)),
+                        _BubbleRimEdge - 0.001);
+                    float rim = smoothstep(rimStart, _BubbleRimEdge, radiusSquared);
                     float3 shadedColor = input.color.rgb
                         * diffuse
-                        * lerp(1.0, 0.55, rim);
+                        * lerp(1.0, 1.0 - _BubbleRimDarkening, rim);
                     float4 bubbleResult = float4(
                         shadedColor,
                         saturate(input.color.a * _BubbleOpacity) * coverage);

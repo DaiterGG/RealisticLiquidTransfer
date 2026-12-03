@@ -54,6 +54,59 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Text funnelGapLabel;
     private UnityEngine.UI.Toggle surfaceShaderToggle;
     private UnityEngine.UI.Toggle showContainerWallsToggle;
+    private static readonly BubbleDebugSliderDefinition[] bubbleDebugSliderDefinitions =
+    {
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.Opacity, "Bubble alpha", 0f, 5f, 0.35f, "0", 100f, "%"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimWidth, "Rim width", 0f, 5f, 2.5f, "0.0", 1f, "x"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.MinimumDiameter, "Smallest size", 1f, 20f, 3f, "0.0", 1f, " px"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.MaximumDiameter, "Largest size", 1f, 40f, 10f, "0.0", 1f, " px"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RiseSpeed, "Rise speed", 0f, 5f, 0.2f, "0.00", 1f, " cyc/s"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.SizeFalloff, "Size fade", 0f, 5f, 2f, "0.0", 1f, "x"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.OpacityFalloff, "Opacity fade", 0f, 5f, 2f, "0.0", 1f, "x"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.DisappearChance, "Skip-cycle chance", 0f, 1f, 0.2f, "0", 100f, "%"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.CoverageSoftness, "Edge softness", 0.01f, 0.95f, 0.28f, "0.00", 1f, ""),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.LightAngle, "Light angle", -180f, 180f, -124.7f, "0", 1f, " deg"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.LightElevation, "Light elevation", 0f, 90f, 45.4f, "0", 1f, " deg"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.AmbientLight, "Ambient light", 0f, 1f, 0.3f, "0", 100f, "%"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.DiffuseLight, "Diffuse strength", 0f, 2f, 0.7f, "0.00", 1f, ""),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimOuter, "Rim start", 0.5f, 0.95f, 0.94f, "0.00", 1f, ""),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimInner, "Rim width end", 0f, 1f, 0.2f, "0.00", 1f, ""),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimEdge, "Rim edge", 0.96f, 1f, 0.96f, "0.00", 1f, ""),
+        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimDarkening, "Rim darkening", 0f, 1f, 0.55f, "0", 100f, "%")
+    };
+
+    private readonly struct BubbleDebugSliderDefinition
+    {
+        internal BubbleDebugSliderDefinition(
+            LiquidSimulation.BubbleDebugParameter parameter,
+            string label,
+            float minimum,
+            float maximum,
+            float defaultValue,
+            string valueFormat,
+            float displayScale,
+            string unit)
+        {
+            Parameter = parameter;
+            Label = label;
+            Minimum = minimum;
+            Maximum = maximum;
+            DefaultValue = defaultValue;
+            ValueFormat = valueFormat;
+            DisplayScale = displayScale;
+            Unit = unit;
+        }
+
+        internal LiquidSimulation.BubbleDebugParameter Parameter { get; }
+        internal string Label { get; }
+        internal float Minimum { get; }
+        internal float Maximum { get; }
+        internal float DefaultValue { get; }
+        internal string ValueFormat { get; }
+        internal float DisplayScale { get; }
+        internal string Unit { get; }
+    }
+
     private readonly List<ContainerDebugLine> containerDebugLines =
         new List<ContainerDebugLine>();
 #endif
@@ -401,6 +454,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         liquidSimulation.ConfigureForMinigame(false);
 #if LIQUID_TRANSFER_DEBUG_LAUNCH
         CreateDebugOptionsPanel();
+        CreateBubbleDebugPanel();
         CreateContainerDebugVisuals(receivingContainer);
         CreateContainerDebugVisuals(sourceContainer);
         UpdateContainerDebugLines();
@@ -422,7 +476,11 @@ internal sealed class LiquidTransferMinigame : Minigame
 
     private static RectTransform CreateOverlayRoot(RectTransform parent)
     {
-        var root = new GameObject("RealisticLiquidTransferOverlay", typeof(RectTransform))
+        var root = new GameObject(
+            "RealisticLiquidTransferOverlay",
+            typeof(RectTransform),
+            typeof(Canvas),
+            typeof(GraphicRaycaster))
             .GetComponent<RectTransform>();
         root.SetParent(parent, false);
         root.anchorMin = Vector2.zero;
@@ -431,6 +489,16 @@ internal sealed class LiquidTransferMinigame : Minigame
         root.anchoredPosition = Vector2.zero;
         root.sizeDelta = Vector2.zero;
         root.SetAsLastSibling();
+        var parentCanvas = parent.GetComponentInParent<Canvas>();
+        var overlayCanvas = root.GetComponent<Canvas>();
+        if (parentCanvas)
+        {
+            overlayCanvas.renderMode = parentCanvas.rootCanvas.renderMode;
+            overlayCanvas.worldCamera = parentCanvas.rootCanvas.worldCamera;
+            overlayCanvas.planeDistance = parentCanvas.rootCanvas.planeDistance;
+        }
+        overlayCanvas.overrideSorting = true;
+        overlayCanvas.sortingOrder = short.MaxValue;
         return root;
     }
 
@@ -863,6 +931,159 @@ internal sealed class LiquidTransferMinigame : Minigame
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
+    }
+
+    private void CreateBubbleDebugPanel()
+    {
+        var panel = new GameObject(
+                "BubbleDebugPanel",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image))
+            .GetComponent<Image>();
+        var panelRect = panel.rectTransform;
+        panelRect.SetParent(overlayRoot, false);
+        panelRect.anchorMin = Vector2.one;
+        panelRect.anchorMax = Vector2.one;
+        panelRect.pivot = Vector2.one;
+        panelRect.anchoredPosition = new Vector2(-24f, -106f);
+        panelRect.sizeDelta = new Vector2(680f, 228f);
+        panel.color = new Color(0f, 0f, 0f, 0.82f);
+        panel.raycastTarget = false;
+
+        var rowsPerColumn = Mathf.CeilToInt(bubbleDebugSliderDefinitions.Length / 2f);
+        for (var index = 0; index < bubbleDebugSliderDefinitions.Length; index++)
+        {
+            var definition = bubbleDebugSliderDefinitions[index];
+            var column = index < rowsPerColumn ? 0 : 1;
+            var row = column == 0 ? index : index - rowsPerColumn;
+            var labelX = 10f + column * 330f;
+            var rowY = -8f - row * 23f;
+
+            var label = CreateDebugLabel(
+                $"BubbleDebug{definition.Parameter}Label",
+                definition.Label,
+                panelRect,
+                new Vector2(labelX, rowY),
+                new Vector2(102f, 20f),
+                TextAnchor.MiddleLeft);
+            label.fontSize = 12;
+
+            var slider = CreateDebugSlider(
+                panelRect,
+                $"BubbleDebug{definition.Parameter}Slider",
+                new Vector2(labelX + 104f, rowY - 1f),
+                new Vector2(138f, 18f),
+                definition.Minimum,
+                definition.Maximum,
+                definition.DefaultValue);
+
+            var valueLabel = CreateDebugLabel(
+                $"BubbleDebug{definition.Parameter}Value",
+                FormatBubbleDebugValue(definition, slider.value),
+                panelRect,
+                new Vector2(labelX + 246f, rowY),
+                new Vector2(72f, 20f),
+                TextAnchor.MiddleLeft);
+            valueLabel.fontSize = 12;
+            slider.onValueChanged.AddListener(value =>
+            {
+                liquidSimulation.SetBubbleDebugParameter(definition.Parameter, value);
+                valueLabel.text = FormatBubbleDebugValue(definition, value);
+            });
+        }
+    }
+
+    private static Slider CreateDebugSlider(
+        RectTransform parent,
+        string name,
+        Vector2 position,
+        Vector2 size,
+        float minimum,
+        float maximum,
+        float initialValue)
+    {
+        var slider = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(Slider))
+            .GetComponent<Slider>();
+        var sliderRect = slider.GetComponent<RectTransform>();
+        sliderRect.SetParent(parent, false);
+        sliderRect.anchorMin = new Vector2(0f, 1f);
+        sliderRect.anchorMax = new Vector2(0f, 1f);
+        sliderRect.pivot = new Vector2(0f, 1f);
+        sliderRect.anchoredPosition = position;
+        sliderRect.sizeDelta = size;
+
+        var background = new GameObject(
+                "Background",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image))
+            .GetComponent<Image>();
+        var backgroundRect = background.rectTransform;
+        backgroundRect.SetParent(sliderRect, false);
+        backgroundRect.anchorMin = Vector2.zero;
+        backgroundRect.anchorMax = Vector2.one;
+        backgroundRect.sizeDelta = Vector2.zero;
+        background.color = new Color(0.16f, 0.2f, 0.23f, 1f);
+        background.raycastTarget = true;
+
+        var fillArea = new GameObject("FillArea", typeof(RectTransform))
+            .GetComponent<RectTransform>();
+        fillArea.SetParent(sliderRect, false);
+        fillArea.anchorMin = Vector2.zero;
+        fillArea.anchorMax = Vector2.one;
+        fillArea.offsetMin = new Vector2(7f, 5f);
+        fillArea.offsetMax = new Vector2(-7f, -5f);
+
+        var fill = new GameObject(
+                "Fill",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image))
+            .GetComponent<Image>();
+        var fillRect = fill.rectTransform;
+        fillRect.SetParent(fillArea, false);
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.sizeDelta = Vector2.zero;
+        fill.color = new Color(0.25f, 0.72f, 1f, 1f);
+        fill.raycastTarget = false;
+
+        var handle = new GameObject(
+                "Handle",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image))
+            .GetComponent<Image>();
+        var handleRect = handle.rectTransform;
+        handleRect.SetParent(sliderRect, false);
+        handleRect.anchorMin = new Vector2(0f, 0f);
+        handleRect.anchorMax = new Vector2(0f, 1f);
+        handleRect.sizeDelta = new Vector2(12f, 0f);
+        handle.color = Color.white;
+        handle.raycastTarget = true;
+
+        slider.fillRect = fillRect;
+        slider.handleRect = handleRect;
+        slider.targetGraphic = background;
+        slider.direction = Slider.Direction.LeftToRight;
+        slider.minValue = minimum;
+        slider.maxValue = maximum;
+        slider.value = initialValue;
+        return slider;
+    }
+
+    private static string FormatBubbleDebugValue(
+        BubbleDebugSliderDefinition definition,
+        float value)
+    {
+        var displayValue = (value * definition.DisplayScale).ToString(
+            definition.ValueFormat,
+            System.Globalization.CultureInfo.InvariantCulture);
+        return displayValue + definition.Unit;
     }
 
     private static UnityEngine.UI.Text CreateDebugLabel(

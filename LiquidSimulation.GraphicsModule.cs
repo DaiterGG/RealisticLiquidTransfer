@@ -9,13 +9,44 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
-    private const float BubbleOpacity = 0.35f;
-    private const float BubbleRimWidth = 2.5f;
-    private const float BubbleMinimumDiameter = 3f;
-    private const float BubbleMaximumDiameter = 10f;
-    private const float BubbleRiseSpeed = 0.2f;
-    private const float BubbleSizeFalloff = 2f;
-    private const float BubbleOpacityFalloff = 2f;
+    private float bubbleOpacity = 0.35f;
+    private float bubbleRimWidth = 2.5f;
+    private float bubbleMinimumDiameter = 3f;
+    private float bubbleMaximumDiameter = 10f;
+    private float bubbleRiseSpeed = 0.2f;
+    private float bubbleSizeFalloff = 2f;
+    private float bubbleOpacityFalloff = 2f;
+    private float bubbleDisappearChance = 0.2f;
+    private float bubbleCoverageSoftness = 0.28f;
+    private float bubbleLightAngle = -124.7f;
+    private float bubbleLightElevation = 45.4f;
+    private float bubbleAmbientLight = 0.3f;
+    private float bubbleDiffuseLight = 0.7f;
+    private float bubbleRimOuter = 0.94f;
+    private float bubbleRimInner = 0.2f;
+    private float bubbleRimEdge = 0.96f;
+    private float bubbleRimDarkening = 0.55f;
+
+    internal enum BubbleDebugParameter
+    {
+        Opacity,
+        RimWidth,
+        MinimumDiameter,
+        MaximumDiameter,
+        RiseSpeed,
+        SizeFalloff,
+        OpacityFalloff,
+        DisappearChance,
+        CoverageSoftness,
+        LightAngle,
+        LightElevation,
+        AmbientLight,
+        DiffuseLight,
+        RimOuter,
+        RimInner,
+        RimEdge,
+        RimDarkening
+    }
 
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
     private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
@@ -64,6 +95,84 @@ internal sealed partial class LiquidSimulation
     private ComputeShader densityComputeShader;
     private bool useComputeRendering;
     private bool graphicsDirty = true;
+
+    internal void SetBubbleDebugParameter(BubbleDebugParameter parameter, float value)
+    {
+        switch (parameter)
+        {
+            case BubbleDebugParameter.Opacity:
+                bubbleOpacity = Mathf.Clamp(value, 0f, 5f);
+                SetBubbleMaterialFloat("_BubbleOpacity", bubbleOpacity);
+                break;
+            case BubbleDebugParameter.RimWidth:
+                bubbleRimWidth = Mathf.Clamp(value, 0f, 5f);
+                SetBubbleMaterialFloat("_BubbleRimWidth", bubbleRimWidth);
+                break;
+            case BubbleDebugParameter.MinimumDiameter:
+                bubbleMinimumDiameter = Mathf.Clamp(value, 1f, 20f);
+                break;
+            case BubbleDebugParameter.MaximumDiameter:
+                bubbleMaximumDiameter = Mathf.Clamp(value, 1f, 40f);
+                break;
+            case BubbleDebugParameter.RiseSpeed:
+                bubbleRiseSpeed = Mathf.Clamp(value, 0f, 5f);
+                break;
+            case BubbleDebugParameter.SizeFalloff:
+                bubbleSizeFalloff = Mathf.Clamp(value, 0f, 5f);
+                break;
+            case BubbleDebugParameter.OpacityFalloff:
+                bubbleOpacityFalloff = Mathf.Clamp(value, 0f, 5f);
+                break;
+            case BubbleDebugParameter.DisappearChance:
+                bubbleDisappearChance = Mathf.Clamp01(value);
+                break;
+            case BubbleDebugParameter.CoverageSoftness:
+                bubbleCoverageSoftness = Mathf.Clamp(value, 0.01f, 0.95f);
+                SetBubbleMaterialFloat("_BubbleCoverageSoftness", bubbleCoverageSoftness);
+                break;
+            case BubbleDebugParameter.LightAngle:
+                bubbleLightAngle = Mathf.Clamp(value, -180f, 180f);
+                SetBubbleMaterialFloat("_BubbleLightAngle", bubbleLightAngle * Mathf.Deg2Rad);
+                break;
+            case BubbleDebugParameter.LightElevation:
+                bubbleLightElevation = Mathf.Clamp(value, 0f, 90f);
+                SetBubbleMaterialFloat("_BubbleLightElevation", bubbleLightElevation * Mathf.Deg2Rad);
+                break;
+            case BubbleDebugParameter.AmbientLight:
+                bubbleAmbientLight = Mathf.Clamp01(value);
+                SetBubbleMaterialFloat("_BubbleAmbientLight", bubbleAmbientLight);
+                break;
+            case BubbleDebugParameter.DiffuseLight:
+                bubbleDiffuseLight = Mathf.Clamp(value, 0f, 2f);
+                SetBubbleMaterialFloat("_BubbleDiffuseLight", bubbleDiffuseLight);
+                break;
+            case BubbleDebugParameter.RimOuter:
+                bubbleRimOuter = Mathf.Clamp(value, 0.5f, 0.95f);
+                SetBubbleMaterialFloat("_BubbleRimOuter", bubbleRimOuter);
+                break;
+            case BubbleDebugParameter.RimInner:
+                bubbleRimInner = Mathf.Clamp01(value);
+                SetBubbleMaterialFloat("_BubbleRimInner", bubbleRimInner);
+                break;
+            case BubbleDebugParameter.RimEdge:
+                bubbleRimEdge = Mathf.Clamp(value, 0.96f, 1f);
+                SetBubbleMaterialFloat("_BubbleRimEdge", bubbleRimEdge);
+                break;
+            case BubbleDebugParameter.RimDarkening:
+                bubbleRimDarkening = Mathf.Clamp01(value);
+                SetBubbleMaterialFloat("_BubbleRimDarkening", bubbleRimDarkening);
+                break;
+        }
+    }
+
+    private void SetBubbleMaterialFloat(string property, float value)
+    {
+        if (bubbleMaterial)
+        {
+            bubbleMaterial.SetFloat(property, value);
+        }
+    }
+
     private void CreateGraphics()
     {
         var width = maximumScreenX - minimumScreenX;
@@ -189,8 +298,17 @@ internal sealed partial class LiquidSimulation
             surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 1f);
-            bubbleMaterial.SetFloat("_BubbleOpacity", BubbleOpacity);
-            bubbleMaterial.SetFloat("_BubbleRimWidth", BubbleRimWidth);
+            bubbleMaterial.SetFloat("_BubbleOpacity", bubbleOpacity);
+            bubbleMaterial.SetFloat("_BubbleRimWidth", bubbleRimWidth);
+            bubbleMaterial.SetFloat("_BubbleCoverageSoftness", bubbleCoverageSoftness);
+            bubbleMaterial.SetFloat("_BubbleLightAngle", bubbleLightAngle * Mathf.Deg2Rad);
+            bubbleMaterial.SetFloat("_BubbleLightElevation", bubbleLightElevation * Mathf.Deg2Rad);
+            bubbleMaterial.SetFloat("_BubbleAmbientLight", bubbleAmbientLight);
+            bubbleMaterial.SetFloat("_BubbleDiffuseLight", bubbleDiffuseLight);
+            bubbleMaterial.SetFloat("_BubbleRimOuter", bubbleRimOuter);
+            bubbleMaterial.SetFloat("_BubbleRimInner", bubbleRimInner);
+            bubbleMaterial.SetFloat("_BubbleRimEdge", bubbleRimEdge);
+            bubbleMaterial.SetFloat("_BubbleRimDarkening", bubbleRimDarkening);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
         }
 
@@ -611,7 +729,7 @@ internal sealed partial class LiquidSimulation
             var dropId = dropIds[drop];
             if (!bubbleMotionStates.TryGetValue(dropId, out var state))
             {
-                state = CreateBubbleMotionState(dropId);
+                state = CreateBubbleMotionState(dropId, time);
                 bubbleMotionStates.Add(dropId, state);
             }
 
@@ -620,13 +738,29 @@ internal sealed partial class LiquidSimulation
                 activeBubbleDropIds.Add(dropId);
             }
 
-            var phase = Mathf.Repeat(time * BubbleRiseSpeed + state.Phase, 1f);
+            var cycleTime = time * bubbleRiseSpeed + state.Phase;
+            var cycle = Mathf.FloorToInt(cycleTime);
+            if (cycle != state.Cycle)
+            {
+                var cycleSeed = unchecked(
+                    (uint)dropId
+                    ^ ((uint)cycle * 0x9E3779B9u)
+                    ^ 0xC2B2AE35u);
+                state = new BubbleMotionState(
+                    state.Phase,
+                    state.Size,
+                    cycle,
+                    HashToUnit(cycleSeed) >= bubbleDisappearChance);
+                bubbleMotionStates[dropId] = state;
+            }
+
+            var phase = Mathf.Repeat(cycleTime, 1f);
             var distanceFromCenter = Mathf.Abs(phase - 0.5f) * 2f;
-            var sizeScale = 1f / (1f + BubbleSizeFalloff * distanceFromCenter);
-            var opacityScale = 1f / (1f + BubbleOpacityFalloff * distanceFromCenter);
+            var sizeScale = 1f / (1f + bubbleSizeFalloff * distanceFromCenter);
+            var opacityScale = 1f / (1f + bubbleOpacityFalloff * distanceFromCenter);
             var dropRadius = GetDropRadius(drop);
-            var maximumDiameter = Mathf.Min(BubbleMaximumDiameter, dropRadius * 2f);
-            var minimumDiameter = Mathf.Min(BubbleMinimumDiameter, maximumDiameter);
+            var maximumDiameter = Mathf.Min(bubbleMaximumDiameter, dropRadius * 2f);
+            var minimumDiameter = Mathf.Min(bubbleMinimumDiameter, maximumDiameter);
             var diameter = (minimumDiameter
                 + (maximumDiameter - minimumDiameter) * state.Size) * sizeScale;
             var bubbleRadius = diameter * 0.5f;
@@ -636,7 +770,9 @@ internal sealed partial class LiquidSimulation
                 0f,
                 (phase - 0.5f) * 2f * travelRadius);
             bubbleRadii[drop] = bubbleRadius;
-            bubbleAlphas[drop] = (1f - dropColors[drop].w) * opacityScale;
+            bubbleAlphas[drop] = state.Visible
+                ? (1f - dropColors[drop].w) * opacityScale
+                : 0f;
         }
 
         var screenCenter = new Vector2(
@@ -676,12 +812,15 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private static BubbleMotionState CreateBubbleMotionState(int dropId)
+    private BubbleMotionState CreateBubbleMotionState(int dropId, float time)
     {
         var seed = unchecked((uint)dropId);
+        var phase = HashToUnit(seed ^ 0x9E3779B9u);
         return new BubbleMotionState(
-            HashToUnit(seed ^ 0x9E3779B9u),
-            HashToUnit(seed ^ 0x85EBCA6Bu));
+            phase,
+            HashToUnit(seed ^ 0x85EBCA6Bu),
+            Mathf.FloorToInt(time * bubbleRiseSpeed + phase),
+            true);
     }
 
     private static float HashToUnit(uint value)
@@ -699,14 +838,18 @@ internal sealed partial class LiquidSimulation
 
     private readonly struct BubbleMotionState
     {
-        internal BubbleMotionState(float phase, float size)
+        internal BubbleMotionState(float phase, float size, int cycle, bool visible)
         {
             Phase = phase;
             Size = size;
+            Cycle = cycle;
+            Visible = visible;
         }
 
         internal float Phase { get; }
         internal float Size { get; }
+        internal int Cycle { get; }
+        internal bool Visible { get; }
     }
 }
 
