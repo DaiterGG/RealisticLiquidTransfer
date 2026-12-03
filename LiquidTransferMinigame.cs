@@ -54,31 +54,18 @@ internal sealed class LiquidTransferMinigame : Minigame
     private Text funnelGapLabel;
     private UnityEngine.UI.Toggle surfaceShaderToggle;
     private UnityEngine.UI.Toggle showContainerWallsToggle;
-    private static readonly BubbleDebugSliderDefinition[] bubbleDebugSliderDefinitions =
+    private static readonly BubbleDebugSliderDefinition[] lumalgaeBubbleSliderDefinitions =
     {
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.Opacity, "Bubble alpha", 0f, 5f, 0.35f, "0", 100f, "%"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimWidth, "Rim width", 0f, 5f, 2.5f, "0.0", 1f, "x"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.MinimumDiameter, "Smallest size", 1f, 20f, 3f, "0.0", 1f, " px"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.MaximumDiameter, "Largest size", 1f, 40f, 10f, "0.0", 1f, " px"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RiseSpeed, "Rise speed", 0f, 5f, 0.2f, "0.00", 1f, " cyc/s"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.SizeFalloff, "Size fade", 0f, 5f, 2f, "0.0", 1f, "x"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.OpacityFalloff, "Opacity fade", 0f, 5f, 2f, "0.0", 1f, "x"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.DisappearChance, "Skip-cycle chance", 0f, 1f, 0.2f, "0", 100f, "%"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.CoverageSoftness, "Edge softness", 0.01f, 0.95f, 0.28f, "0.00", 1f, ""),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.LightAngle, "Light angle", -180f, 180f, -124.7f, "0", 1f, " deg"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.LightElevation, "Light elevation", 0f, 90f, 45.4f, "0", 1f, " deg"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.AmbientLight, "Ambient light", 0f, 1f, 0.3f, "0", 100f, "%"),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.DiffuseLight, "Diffuse strength", 0f, 2f, 0.7f, "0.00", 1f, ""),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimOuter, "Rim start", 0.5f, 0.95f, 0.94f, "0.00", 1f, ""),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimInner, "Rim width end", 0f, 1f, 0.2f, "0.00", 1f, ""),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimEdge, "Rim edge", 0.96f, 1f, 0.96f, "0.00", 1f, ""),
-        new BubbleDebugSliderDefinition(LiquidSimulation.BubbleDebugParameter.RimDarkening, "Rim darkening", 0f, 1f, 0.55f, "0", 100f, "%")
+        new BubbleDebugSliderDefinition(LiquidSimulation.LumalgaeBubbleDebugParameter.Opacity, "Glow opacity", 0f, 1f, 0.35f, "0", 100f, "%"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.LumalgaeBubbleDebugParameter.ShineRadius, "Shine size", 2f, 30f, 8f, "0", 1f, " px"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.LumalgaeBubbleDebugParameter.SwingAmplitude, "Side-to-side", 0f, 30f, 6f, "0", 1f, " px"),
+        new BubbleDebugSliderDefinition(LiquidSimulation.LumalgaeBubbleDebugParameter.GreenAspect, "Green aspect", 0f, 1f, 1f, "0", 100f, "%")
     };
 
     private readonly struct BubbleDebugSliderDefinition
     {
         internal BubbleDebugSliderDefinition(
-            LiquidSimulation.BubbleDebugParameter parameter,
+            LiquidSimulation.LumalgaeBubbleDebugParameter parameter,
             string label,
             float minimum,
             float maximum,
@@ -97,7 +84,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             Unit = unit;
         }
 
-        internal LiquidSimulation.BubbleDebugParameter Parameter { get; }
+        internal LiquidSimulation.LumalgaeBubbleDebugParameter Parameter { get; }
         internal string Label { get; }
         internal float Minimum { get; }
         internal float Maximum { get; }
@@ -947,23 +934,23 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = Vector2.one;
         panelRect.pivot = Vector2.one;
         panelRect.anchoredPosition = new Vector2(-24f, -106f);
-        panelRect.sizeDelta = new Vector2(680f, 254f);
+        panelRect.sizeDelta = new Vector2(680f, 104f);
         panel.color = new Color(0f, 0f, 0f, 0.82f);
         panel.raycastTarget = false;
 
         var header = CreateDebugLabel(
             "BubbleDebugHeader",
-            "Lumalgae sparkle is fixed; normal bubbles are off",
+            "Lumalgae glow controls; normal bubbles are off",
             panelRect,
             new Vector2(10f, -6f),
             new Vector2(500f, 20f),
             TextAnchor.MiddleLeft);
         header.fontSize = 13;
 
-        var rowsPerColumn = Mathf.CeilToInt(bubbleDebugSliderDefinitions.Length / 2f);
-        for (var index = 0; index < bubbleDebugSliderDefinitions.Length; index++)
+        var rowsPerColumn = Mathf.CeilToInt(lumalgaeBubbleSliderDefinitions.Length / 2f);
+        for (var index = 0; index < lumalgaeBubbleSliderDefinitions.Length; index++)
         {
-            var definition = bubbleDebugSliderDefinitions[index];
+            var definition = lumalgaeBubbleSliderDefinitions[index];
             var column = index < rowsPerColumn ? 0 : 1;
             var row = column == 0 ? index : index - rowsPerColumn;
             var labelX = 10f + column * 330f;
@@ -997,7 +984,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             valueLabel.fontSize = 12;
             slider.onValueChanged.AddListener(value =>
             {
-                liquidSimulation.SetBubbleDebugParameter(definition.Parameter, value);
+                liquidSimulation.SetLumalgaeBubbleDebugParameter(definition.Parameter, value);
                 valueLabel.text = FormatBubbleDebugValue(definition, value);
             });
         }

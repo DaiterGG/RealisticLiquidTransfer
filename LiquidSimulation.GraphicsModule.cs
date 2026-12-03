@@ -11,45 +11,18 @@ internal sealed partial class LiquidSimulation
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
     private const float SpecialBubbleRiseSpeed = 0.2f;
-    private const float SpecialBubbleRadius = 3f;
     private const float SpecialBubbleDisappearChance = 0.2f;
-    private float bubbleOpacity = 0.35f;
-    private float bubbleRimWidth = 2.5f;
-    private float bubbleMinimumDiameter = 3f;
-    private float bubbleMaximumDiameter = 10f;
-    private float bubbleRiseSpeed = 0.2f;
-    private float bubbleSizeFalloff = 2f;
-    private float bubbleOpacityFalloff = 2f;
-    private float bubbleDisappearChance = 0.2f;
-    private float bubbleCoverageSoftness = 0.28f;
-    private float bubbleLightAngle = -124.7f;
-    private float bubbleLightElevation = 45.4f;
-    private float bubbleAmbientLight = 0.3f;
-    private float bubbleDiffuseLight = 0.7f;
-    private float bubbleRimOuter = 0.94f;
-    private float bubbleRimInner = 0.2f;
-    private float bubbleRimEdge = 0.96f;
-    private float bubbleRimDarkening = 0.55f;
+    private float lumalgaeBubbleOpacity = 0.35f;
+    private float lumalgaeShineRadius = 8f;
+    private float lumalgaeSwingAmplitude = 6f;
+    private float lumalgaeGreenAspect = 1f;
 
-    internal enum BubbleDebugParameter
+    internal enum LumalgaeBubbleDebugParameter
     {
         Opacity,
-        RimWidth,
-        MinimumDiameter,
-        MaximumDiameter,
-        RiseSpeed,
-        SizeFalloff,
-        OpacityFalloff,
-        DisappearChance,
-        CoverageSoftness,
-        LightAngle,
-        LightElevation,
-        AmbientLight,
-        DiffuseLight,
-        RimOuter,
-        RimInner,
-        RimEdge,
-        RimDarkening
+        ShineRadius,
+        SwingAmplitude,
+        GreenAspect
     }
 
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
@@ -101,71 +74,25 @@ internal sealed partial class LiquidSimulation
     private bool useComputeRendering;
     private bool graphicsDirty = true;
 
-    internal void SetBubbleDebugParameter(BubbleDebugParameter parameter, float value)
+    internal void SetLumalgaeBubbleDebugParameter(
+        LumalgaeBubbleDebugParameter parameter,
+        float value)
     {
         switch (parameter)
         {
-            case BubbleDebugParameter.Opacity:
-                bubbleOpacity = Mathf.Clamp(value, 0f, 5f);
-                SetBubbleMaterialFloat("_BubbleOpacity", bubbleOpacity);
+            case LumalgaeBubbleDebugParameter.Opacity:
+                lumalgaeBubbleOpacity = Mathf.Clamp01(value);
+                SetBubbleMaterialFloat("_LumalgaeOpacity", lumalgaeBubbleOpacity);
                 break;
-            case BubbleDebugParameter.RimWidth:
-                bubbleRimWidth = Mathf.Clamp(value, 0f, 5f);
-                SetBubbleMaterialFloat("_BubbleRimWidth", bubbleRimWidth);
+            case LumalgaeBubbleDebugParameter.ShineRadius:
+                lumalgaeShineRadius = Mathf.Clamp(value, 2f, 30f);
                 break;
-            case BubbleDebugParameter.MinimumDiameter:
-                bubbleMinimumDiameter = Mathf.Clamp(value, 1f, 20f);
+            case LumalgaeBubbleDebugParameter.SwingAmplitude:
+                lumalgaeSwingAmplitude = Mathf.Clamp(value, 0f, 30f);
                 break;
-            case BubbleDebugParameter.MaximumDiameter:
-                bubbleMaximumDiameter = Mathf.Clamp(value, 1f, 40f);
-                break;
-            case BubbleDebugParameter.RiseSpeed:
-                bubbleRiseSpeed = Mathf.Clamp(value, 0f, 5f);
-                break;
-            case BubbleDebugParameter.SizeFalloff:
-                bubbleSizeFalloff = Mathf.Clamp(value, 0f, 5f);
-                break;
-            case BubbleDebugParameter.OpacityFalloff:
-                bubbleOpacityFalloff = Mathf.Clamp(value, 0f, 5f);
-                break;
-            case BubbleDebugParameter.DisappearChance:
-                bubbleDisappearChance = Mathf.Clamp01(value);
-                break;
-            case BubbleDebugParameter.CoverageSoftness:
-                bubbleCoverageSoftness = Mathf.Clamp(value, 0.01f, 0.95f);
-                SetBubbleMaterialFloat("_BubbleCoverageSoftness", bubbleCoverageSoftness);
-                break;
-            case BubbleDebugParameter.LightAngle:
-                bubbleLightAngle = Mathf.Clamp(value, -180f, 180f);
-                SetBubbleMaterialFloat("_BubbleLightAngle", bubbleLightAngle * Mathf.Deg2Rad);
-                break;
-            case BubbleDebugParameter.LightElevation:
-                bubbleLightElevation = Mathf.Clamp(value, 0f, 90f);
-                SetBubbleMaterialFloat("_BubbleLightElevation", bubbleLightElevation * Mathf.Deg2Rad);
-                break;
-            case BubbleDebugParameter.AmbientLight:
-                bubbleAmbientLight = Mathf.Clamp01(value);
-                SetBubbleMaterialFloat("_BubbleAmbientLight", bubbleAmbientLight);
-                break;
-            case BubbleDebugParameter.DiffuseLight:
-                bubbleDiffuseLight = Mathf.Clamp(value, 0f, 2f);
-                SetBubbleMaterialFloat("_BubbleDiffuseLight", bubbleDiffuseLight);
-                break;
-            case BubbleDebugParameter.RimOuter:
-                bubbleRimOuter = Mathf.Clamp(value, 0.5f, 0.95f);
-                SetBubbleMaterialFloat("_BubbleRimOuter", bubbleRimOuter);
-                break;
-            case BubbleDebugParameter.RimInner:
-                bubbleRimInner = Mathf.Clamp01(value);
-                SetBubbleMaterialFloat("_BubbleRimInner", bubbleRimInner);
-                break;
-            case BubbleDebugParameter.RimEdge:
-                bubbleRimEdge = Mathf.Clamp(value, 0.96f, 1f);
-                SetBubbleMaterialFloat("_BubbleRimEdge", bubbleRimEdge);
-                break;
-            case BubbleDebugParameter.RimDarkening:
-                bubbleRimDarkening = Mathf.Clamp01(value);
-                SetBubbleMaterialFloat("_BubbleRimDarkening", bubbleRimDarkening);
+            case LumalgaeBubbleDebugParameter.GreenAspect:
+                lumalgaeGreenAspect = Mathf.Clamp01(value);
+                SetBubbleMaterialFloat("_LumalgaeGreenAspect", lumalgaeGreenAspect);
                 break;
         }
     }
@@ -303,17 +230,8 @@ internal sealed partial class LiquidSimulation
             surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 2f);
-            bubbleMaterial.SetFloat("_BubbleOpacity", bubbleOpacity);
-            bubbleMaterial.SetFloat("_BubbleRimWidth", bubbleRimWidth);
-            bubbleMaterial.SetFloat("_BubbleCoverageSoftness", bubbleCoverageSoftness);
-            bubbleMaterial.SetFloat("_BubbleLightAngle", bubbleLightAngle * Mathf.Deg2Rad);
-            bubbleMaterial.SetFloat("_BubbleLightElevation", bubbleLightElevation * Mathf.Deg2Rad);
-            bubbleMaterial.SetFloat("_BubbleAmbientLight", bubbleAmbientLight);
-            bubbleMaterial.SetFloat("_BubbleDiffuseLight", bubbleDiffuseLight);
-            bubbleMaterial.SetFloat("_BubbleRimOuter", bubbleRimOuter);
-            bubbleMaterial.SetFloat("_BubbleRimInner", bubbleRimInner);
-            bubbleMaterial.SetFloat("_BubbleRimEdge", bubbleRimEdge);
-            bubbleMaterial.SetFloat("_BubbleRimDarkening", bubbleRimDarkening);
+            bubbleMaterial.SetFloat("_LumalgaeOpacity", lumalgaeBubbleOpacity);
+            bubbleMaterial.SetFloat("_LumalgaeGreenAspect", lumalgaeGreenAspect);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
         }
 
@@ -767,12 +685,14 @@ internal sealed partial class LiquidSimulation
 
             var phase = Mathf.Repeat(cycleTime, 1f);
             var dropRadius = GetDropRadius(drop);
-            var travelRadius = Mathf.Max(dropRadius - SpecialBubbleRadius, 0f);
+            var travelRadius = Mathf.Max(dropRadius - lumalgaeShineRadius, 0f);
+            var horizontalSwing = Mathf.Sin(time * Mathf.PI + state.Phase * Mathf.PI * 2f)
+                * lumalgaeSwingAmplitude;
 
             bubblePositions[drop] = positions[drop] + new Vector2(
-                0f,
+                horizontalSwing,
                 (phase - 0.5f) * 2f * travelRadius);
-            bubbleRadii[drop] = SpecialBubbleRadius;
+            bubbleRadii[drop] = lumalgaeShineRadius;
             bubbleAlphas[drop] = state.Visible ? 1f : 0f;
         }
 

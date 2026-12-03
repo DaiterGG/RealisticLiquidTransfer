@@ -24,6 +24,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _BubbleRimInner ("Bubble Rim Width End", Float) = 0.2
         _BubbleRimEdge ("Bubble Rim Edge", Float) = 0.96
         _BubbleRimDarkening ("Bubble Rim Darkening", Float) = 0.55
+        _LumalgaeOpacity ("Lumalgae Glow Opacity", Float) = 0.35
+        _LumalgaeGreenAspect ("Lumalgae Green Aspect", Float) = 1
         _MercuryMotionStart ("Mercury Motion Start", Float) = 0
         _MercuryMotionRange ("Mercury Motion Range", Float) = 0.7
         _MercuryReflection ("Mercury Reflection", Float) = 0
@@ -109,6 +111,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _BubbleRimInner;
             float _BubbleRimEdge;
             float _BubbleRimDarkening;
+            float _LumalgaeOpacity;
+            float _LumalgaeGreenAspect;
             float _MercuryMotionStart;
             float _MercuryMotionRange;
             float _MercuryReflection;
@@ -312,15 +316,21 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float verticalShine = exp(-abs(position.x) * 36.0)
                         * exp(-abs(position.y) * 4.0) * 0.12;
                     float shine = saturate(core + halo + horizontalShine + verticalShine);
-                    float3 haloColor = float3(0.66, 0.94, 0.70);
-                    float3 coreColor = float3(0.96, 1.0, 0.94);
+                    float3 haloColor = lerp(
+                        float3(0.9, 0.9, 0.9),
+                        float3(0.66, 0.94, 0.70),
+                        saturate(_LumalgaeGreenAspect));
+                    float3 coreColor = lerp(
+                        float3(1.0, 1.0, 1.0),
+                        float3(0.96, 1.0, 0.94),
+                        saturate(_LumalgaeGreenAspect));
                     float3 specialColor = lerp(
                         haloColor,
                         coreColor,
                         saturate(core * 1.5));
                     float4 specialResult = float4(
                         specialColor,
-                        shine * input.color.a);
+                        shine * input.color.a * saturate(_LumalgaeOpacity));
 
                     #ifdef UNITY_UI_CLIP_RECT
                     specialResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
