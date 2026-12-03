@@ -10,6 +10,7 @@ local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
 
 Simulation.defaultDropRadius = 30
+Simulation.maxLiquidTypes = 75
 
 local liquidIndexById = {}
 for index, liquid in ipairs(Simulation.liquidCatalog) do
@@ -27,6 +28,9 @@ end
 
 function Simulation.new(bounds, selectedLiquidIndices)
     selectedLiquidIndices = selectedLiquidIndices or Simulation.defaultLiquidIndices
+    if #selectedLiquidIndices > Simulation.maxLiquidTypes then
+        error("At most 75 liquid types are supported")
+    end
     local self = setmetatable({
         bounds = bounds,
         drops = {},
@@ -86,6 +90,10 @@ function Simulation:setTypeLiquid(kind, catalogIndex)
 end
 
 function Simulation:addTypeLiquid(catalogIndex)
+    if #self.types >= Simulation.maxLiquidTypes then
+        return false
+    end
+
     catalogIndex = catalogIndex or (#self.types % #Simulation.liquidCatalog) + 1
     if type(catalogIndex) ~= "number" or catalogIndex % 1 ~= 0 then
         return false

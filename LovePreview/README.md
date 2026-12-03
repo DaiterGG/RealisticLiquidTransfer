@@ -11,10 +11,10 @@ It uses `..\love-11.5-win64\love.exe` when present, or an installed
 `-LoveExecutable "C:\path\to\love.exe"`.
 
 The preview opens on a black background with 198 drops split evenly between
-three liquid types, each at a default radius of 30 px. Liquid colors, opacity,
-and material flags are accumulated per drop, so the surface shader is not
-limited to three liquid identities. Mixed colors are weighted by their field
-contribution, while each drop's density continues to drive the simulation.
+three liquid types, each at a default radius of 30 px. The surface shader
+tracks per-liquid weights and resolves transitions between the two strongest
+liquids, supporting up to 75 liquid slots. Each drop's density continues to
+drive the simulation.
 Each catalog liquid keeps its own color, opacity, and density; droplets collide
 with each other and the tank, and nearby density inversions get a buoyancy-like
 push so denser liquid settles below lighter liquid. The bottom controls adjust
@@ -28,5 +28,6 @@ and **-** to remove the selected slot.
 Uncheck **Surface shader** to see plain drop circles instead. **Space** pauses,
 **Backspace** resets, and **R** reloads `shader.glsl`. That file is a LÖVE port
 of the mod's merged density-field surface shader and automatically reloads
-when saved. `liquid_field.glsl` builds the per-drop density, weighted color,
-opacity, material, and velocity fields used by the surface shader.
+when saved. `liquid_field.glsl` builds the density, opacity, and packed
+per-liquid weight fields; `liquid_resolve.glsl` finds the strongest pair for
+the transition shader.

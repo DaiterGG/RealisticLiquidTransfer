@@ -1,13 +1,15 @@
 
 extern Image densityField;
-extern Image colorField;
 extern Image opacityField;
-extern Image materialField;
+extern Image liquidTopField;
+extern Image liquidWeights;
+extern Image liquidPalette;
 
 extern vec2 tankOrigin;
 extern vec2 tankSize;
 extern vec2 fieldTexelSize;
-extern number borderOpacityInfluence;
+extern vec2 atlasGrid;
+extern number liquidCount;
 
 extern number mercuryMotionStart;
 extern number mercuryMotionRange;
@@ -108,49 +110,90 @@ number getDensity(vec2 uv)
 // LIQUID COLOR
 // ------------------------------------------------------------
 
-vec3 getWeightedColor(vec2 uv)
+number getLiquidWeight(number liquidIndex, vec2 fieldUV)
 {
-    vec4 weightedColor = Texel(colorField, uv);
-    number colorWeight = mix(
-        Texel(densityField, uv).r,
-        Texel(opacityField, uv).r,
-        clamp(borderOpacityInfluence, 0.0, 1.0)
+    if (liquidIndex < 0.0)
+        return 0.0;
+
+    number tileIndex = floor(liquidIndex / 3.0);
+    number channel = liquidIndex - tileIndex * 3.0;
+    number tileX = mod(tileIndex, atlasGrid.x);
+    number tileY = floor(tileIndex / atlasGrid.x);
+    vec2 localUV = clamp(
+        fieldUV,
+        fieldTexelSize * 0.5,
+        vec2(1.0) - fieldTexelSize * 0.5
     );
-    return weightedColor.rgb / max(colorWeight, 0.0001);
+    vec2 atlasUV = (vec2(tileX, tileY) + localUV) / atlasGrid;
+    vec4 packedWeights = Texel(liquidWeights, atlasUV);
+
+    if (channel < 0.5)
+        return packedWeights.r;
+    if (channel < 1.5)
+        return packedWeights.g;
+    return packedWeights.b;
+}
+
+void considerLiquid(
+    number liquidIndex,
+    vec2 uv,
+    inout number firstLiquid,
+    inout number firstWeight,
+    inout number secondLiquid,
+    inout number secondWeight
+)
+{
+    if (liquidIndex < 0.0
+        || liquidIndex == firstLiquid
+        || liquidIndex == secondLiquid)
+        return;
+
+    number weight = getLiquidWeight(liquidIndex, uv);
+    if (weight > firstWeight)
+    {
+        secondLiquid = firstLiquid;
+        secondWeight = firstWeight;
+        firstLiquid = liquidIndex;
+        firstWeight = weight;
+    }
+    else if (weight > secondWeight)
+    {
+        secondLiquid = liquidIndex;
+        secondWeight = weight;
+    }
 }
 
 
-vec4 getLiquidColor(vec2 uv)
+vec4 getLiquidPalette(number liquidIndex, number row)
 {
-    vec3 selectedColor = getWeightedColor(uv);
-    number selectedOpacity = clamp(
+    return Texel(
+        liquidPalette,
+        vec2((liquidIndex + 0.5) / max(liquidCount, 1.0), row)
+    );
+}
+
+vec4 getLiquidColor(
+    vec2 uv,
+    number firstLiquid,
+    number secondLiquid,
+    number firstWeight,
+    number secondWeight
+)
+{
+    vec4 firstPalette = getLiquidPalette(firstLiquid, 0.25);
+    vec4 secondPalette = getLiquidPalette(secondLiquid, 0.25);
+    number combinedOpacity = clamp(
         Texel(opacityField, uv).r
             / max(Texel(densityField, uv).r, 0.0001),
         0.0,
         1.0
     );
-
-    vec3 leftColor = getWeightedColor(uv - vec2(fieldTexelSize.x, 0.0));
-    vec3 rightColor = getWeightedColor(uv + vec2(fieldTexelSize.x, 0.0));
-    vec3 downColor = getWeightedColor(uv - vec2(0.0, fieldTexelSize.y));
-    vec3 upColor = getWeightedColor(uv + vec2(0.0, fieldTexelSize.y));
-    vec3 neighborColor = (
-        leftColor
-        + rightColor
-        + downColor
-        + upColor
-    ) * 0.25;
-    number neighborOpacity = (
-        Texel(opacityField, uv - vec2(fieldTexelSize.x, 0.0)).r
-            / max(Texel(densityField, uv - vec2(fieldTexelSize.x, 0.0)).r, 0.0001)
-        + Texel(opacityField, uv + vec2(fieldTexelSize.x, 0.0)).r
-            / max(Texel(densityField, uv + vec2(fieldTexelSize.x, 0.0)).r, 0.0001)
-        + Texel(opacityField, uv - vec2(0.0, fieldTexelSize.y)).r
-            / max(Texel(densityField, uv - vec2(0.0, fieldTexelSize.y)).r, 0.0001)
-        + Texel(opacityField, uv + vec2(0.0, fieldTexelSize.y)).r
-            / max(Texel(densityField, uv + vec2(0.0, fieldTexelSize.y)).r, 0.0001)
-    ) * 0.25;
-    number borderDistance = clamp(length(selectedColor - neighborColor), 0.0, 1.0);
+    number borderDistance = clamp(
+        (firstWeight - secondWeight)
+            / max(firstWeight + secondWeight, 0.0001),
+        0.0,
+        1.0
+    );
 
     number alphaFalloff = exp(
         -clamp(alphaFalloffExponent, 0.0, 20.0)
@@ -158,16 +201,16 @@ vec4 getLiquidColor(vec2 uv)
     );
 
     number alphaReduction = max(
-        selectedOpacity - neighborOpacity,
+        firstPalette.a - combinedOpacity,
         0.0
     )
         * clamp(neighborAlphaInfluence, 0.0, 5.0)
         * alphaFalloff;
 
-    selectedOpacity -= alphaReduction;
+    number selectedOpacity = firstPalette.a - alphaReduction;
 
     number transparencyGap = max(
-        selectedOpacity + alphaReduction - neighborOpacity,
+        firstPalette.a - secondPalette.a,
         0.0
     );
 
@@ -180,17 +223,13 @@ vec4 getLiquidColor(vec2 uv)
         transparencyGap
             * clamp(neighborAlphaInfluence, 0.0, 5.0)
             * clamp(colorLeakInfluence, 0.0, 5.0)
-            * 0.25
+            * secondWeight / max(firstWeight + secondWeight, 0.0001)
             * colorFalloff,
         0.0,
         1.0
     );
 
-    selectedColor = mix(
-        selectedColor,
-        neighborColor,
-        colorLeak
-    );
+    vec3 selectedColor = mix(firstPalette.rgb, secondPalette.rgb, colorLeak);
 
     return vec4(
         selectedColor,
@@ -198,15 +237,39 @@ vec4 getLiquidColor(vec2 uv)
     );
 }
 
+vec3 getMultiLiquidColor(
+    vec2 uv,
+    vec4 liquidIds,
+    out number extraLiquidInfluence
+)
+{
+    number firstWeight = getLiquidWeight(liquidIds.r, uv);
+    number secondWeight = getLiquidWeight(liquidIds.g, uv);
+    number thirdWeight = getLiquidWeight(liquidIds.b, uv);
+    number fourthWeight = getLiquidWeight(liquidIds.a, uv);
+    number totalWeight = firstWeight + secondWeight + thirdWeight + fourthWeight;
+    number extraWeight = thirdWeight + fourthWeight;
+    vec3 weightedColor = getLiquidPalette(liquidIds.r, 0.25).rgb * firstWeight
+        + getLiquidPalette(liquidIds.g, 0.25).rgb * secondWeight
+        + getLiquidPalette(liquidIds.b, 0.25).rgb * thirdWeight
+        + getLiquidPalette(liquidIds.a, 0.25).rgb * fourthWeight;
+
+    extraLiquidInfluence = smoothstep(
+        0.05,
+        0.33,
+        extraWeight / max(totalWeight, 0.0001)
+    );
+    return weightedColor / max(totalWeight, 0.0001);
+}
+
 
 // ------------------------------------------------------------
 // MATERIAL WEIGHTS
 // ------------------------------------------------------------
 
-vec3 getLiquidMaterialFlags(vec2 uv)
+vec3 getLiquidMaterialFlags(number liquidIndex)
 {
-    vec4 materialWeights = Texel(materialField, uv);
-    return materialWeights.rgb / max(materialWeights.a, 0.0001);
+    return getLiquidPalette(liquidIndex, 0.75).rgb;
 }
 
 
@@ -306,8 +369,138 @@ vec4 effect(
     vec2 velocityDirection = velocity
         / max(velocityLength, 0.0001);
 
-    vec4 liquidColor = getLiquidColor(uv);
-    vec3 materialFlags = getLiquidMaterialFlags(uv);
+    vec4 liquidIds = Texel(liquidTopField, uv);
+    vec4 leftLiquidIds = Texel(
+        liquidTopField,
+        uv - vec2(fieldTexelSize.x, 0.0)
+    );
+    vec4 rightLiquidIds = Texel(
+        liquidTopField,
+        uv + vec2(fieldTexelSize.x, 0.0)
+    );
+    vec4 downLiquidIds = Texel(
+        liquidTopField,
+        uv - vec2(0.0, fieldTexelSize.y)
+    );
+    vec4 upLiquidIds = Texel(
+        liquidTopField,
+        uv + vec2(0.0, fieldTexelSize.y)
+    );
+    number firstLiquid = -1.0;
+    number firstWeight = -1.0;
+    number secondLiquid = -1.0;
+    number secondWeight = -1.0;
+    considerLiquid(
+        liquidIds.r, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        liquidIds.g, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        liquidIds.b, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        liquidIds.a, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        leftLiquidIds.r, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        leftLiquidIds.g, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        leftLiquidIds.b, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        leftLiquidIds.a, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        rightLiquidIds.r, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        rightLiquidIds.g, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        rightLiquidIds.b, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        rightLiquidIds.a, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        downLiquidIds.r, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        downLiquidIds.g, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        downLiquidIds.b, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        downLiquidIds.a, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        upLiquidIds.r, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        upLiquidIds.g, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        upLiquidIds.b, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    considerLiquid(
+        upLiquidIds.a, uv,
+        firstLiquid, firstWeight, secondLiquid, secondWeight
+    );
+    if (firstLiquid < 0.0)
+    {
+        firstLiquid = -1.0;
+        secondLiquid = -1.0;
+        firstWeight = 0.0;
+        secondWeight = 0.0;
+    }
+    else if (secondLiquid < 0.0)
+    {
+        secondLiquid = firstLiquid;
+        secondWeight = 0.0;
+    }
+    vec4 liquidColor = getLiquidColor(
+        uv,
+        firstLiquid,
+        secondLiquid,
+        firstWeight,
+        secondWeight
+    );
+    number extraLiquidInfluence;
+    vec3 multiLiquidColor = getMultiLiquidColor(
+        uv,
+        liquidIds,
+        extraLiquidInfluence
+    );
+    liquidColor.rgb = mix(
+        liquidColor.rgb,
+        multiLiquidColor,
+        extraLiquidInfluence
+    );
+    vec3 materialFlags = getLiquidMaterialFlags(firstLiquid);
 
     number leftDensity = getDensity(uv - vec2(fieldTexelSize.x, 0.0));
     number rightDensity = getDensity(uv + vec2(fieldTexelSize.x, 0.0));
