@@ -2,33 +2,12 @@
 extern Image densityField;
 extern Image colorField;
 extern Image opacityField;
-extern Image lightTexture;
-extern Image mediumTexture;
-extern Image heavyTexture;
+extern Image materialField;
 
 extern vec2 tankOrigin;
 extern vec2 tankSize;
 extern vec2 fieldTexelSize;
-
-extern vec3 lightColor;
-extern vec3 mediumColor;
-extern vec3 heavyColor;
-
-extern number lightMaterial;
-extern number mediumMaterial;
-extern number heavyMaterial;
-
-extern number lightTextureEnabled;
-extern number mediumTextureEnabled;
-extern number heavyTextureEnabled;
-
-extern number lightUnlit;
-extern number mediumUnlit;
-extern number heavyUnlit;
-
-extern number lightVelocityDriven;
-extern number mediumVelocityDriven;
-extern number heavyVelocityDriven;
+extern number borderOpacityInfluence;
 
 extern number mercuryMotionStart;
 extern number mercuryMotionRange;
@@ -45,10 +24,6 @@ extern number mercuryWhiteB;
 extern number mercuryCycleCount;
 extern number mercuryCycleStrength;
 extern number mercuryCycleShape;
-
-extern number lightOpacity;
-extern number mediumOpacity;
-extern number heavyOpacity;
 
 extern number neighborAlphaInfluence;
 extern number colorLeakInfluence;
@@ -133,93 +108,49 @@ number getDensity(vec2 uv)
 // LIQUID COLOR
 // ------------------------------------------------------------
 
+vec3 getWeightedColor(vec2 uv)
+{
+    vec4 weightedColor = Texel(colorField, uv);
+    number colorWeight = mix(
+        Texel(densityField, uv).r,
+        Texel(opacityField, uv).r,
+        clamp(borderOpacityInfluence, 0.0, 1.0)
+    );
+    return weightedColor.rgb / max(colorWeight, 0.0001);
+}
+
+
 vec4 getLiquidColor(vec2 uv)
 {
-    vec3 groupWeights = Texel(colorField, uv).rgb;
-
-    vec3 selectedColor = lightColor;
-    vec3 secondColor = mediumColor;
-
-    number selectedOpacity = lightOpacity;
-    number secondOpacity = mediumOpacity;
-
-    number selectedGroupWeight = groupWeights.r;
-    number secondGroupWeight = max(
-        groupWeights.g,
-        groupWeights.b
-    );
-
-    if (groupWeights.g > groupWeights.r
-        && groupWeights.g >= groupWeights.b)
-    {
-        selectedColor = mediumColor;
-
-        secondColor = groupWeights.r >= groupWeights.b
-            ? lightColor
-            : heavyColor;
-
-        selectedOpacity = mediumOpacity;
-
-        secondOpacity = groupWeights.r >= groupWeights.b
-            ? lightOpacity
-            : heavyOpacity;
-
-        selectedGroupWeight = groupWeights.g;
-
-        secondGroupWeight = max(
-            groupWeights.r,
-            groupWeights.b
-        );
-    }
-    else if (groupWeights.b > groupWeights.r
-        && groupWeights.b > groupWeights.g)
-    {
-        selectedColor = heavyColor;
-
-        secondColor = groupWeights.r >= groupWeights.g
-            ? lightColor
-            : mediumColor;
-
-        selectedOpacity = heavyOpacity;
-
-        secondOpacity = groupWeights.r >= groupWeights.g
-            ? lightOpacity
-            : mediumOpacity;
-
-        selectedGroupWeight = groupWeights.b;
-
-        secondGroupWeight = max(
-            groupWeights.r,
-            groupWeights.g
-        );
-    }
-    else
-    {
-        secondColor = groupWeights.g >= groupWeights.b
-            ? mediumColor
-            : heavyColor;
-
-        secondOpacity = groupWeights.g >= groupWeights.b
-            ? mediumOpacity
-            : heavyOpacity;
-    }
-
-    number combinedOpacity = clamp(
+    vec3 selectedColor = getWeightedColor(uv);
+    number selectedOpacity = clamp(
         Texel(opacityField, uv).r
             / max(Texel(densityField, uv).r, 0.0001),
         0.0,
         1.0
     );
 
-    number borderDistance = clamp(
-        (selectedGroupWeight - secondGroupWeight)
-            / max(
-                selectedGroupWeight + secondGroupWeight,
-                0.0001
-            ),
-        0.0,
-        1.0
-    );
+    vec3 leftColor = getWeightedColor(uv - vec2(fieldTexelSize.x, 0.0));
+    vec3 rightColor = getWeightedColor(uv + vec2(fieldTexelSize.x, 0.0));
+    vec3 downColor = getWeightedColor(uv - vec2(0.0, fieldTexelSize.y));
+    vec3 upColor = getWeightedColor(uv + vec2(0.0, fieldTexelSize.y));
+    vec3 neighborColor = (
+        leftColor
+        + rightColor
+        + downColor
+        + upColor
+    ) * 0.25;
+    number neighborOpacity = (
+        Texel(opacityField, uv - vec2(fieldTexelSize.x, 0.0)).r
+            / max(Texel(densityField, uv - vec2(fieldTexelSize.x, 0.0)).r, 0.0001)
+        + Texel(opacityField, uv + vec2(fieldTexelSize.x, 0.0)).r
+            / max(Texel(densityField, uv + vec2(fieldTexelSize.x, 0.0)).r, 0.0001)
+        + Texel(opacityField, uv - vec2(0.0, fieldTexelSize.y)).r
+            / max(Texel(densityField, uv - vec2(0.0, fieldTexelSize.y)).r, 0.0001)
+        + Texel(opacityField, uv + vec2(0.0, fieldTexelSize.y)).r
+            / max(Texel(densityField, uv + vec2(0.0, fieldTexelSize.y)).r, 0.0001)
+    ) * 0.25;
+    number borderDistance = clamp(length(selectedColor - neighborColor), 0.0, 1.0);
 
     number alphaFalloff = exp(
         -clamp(alphaFalloffExponent, 0.0, 20.0)
@@ -227,7 +158,7 @@ vec4 getLiquidColor(vec2 uv)
     );
 
     number alphaReduction = max(
-        selectedOpacity - combinedOpacity,
+        selectedOpacity - neighborOpacity,
         0.0
     )
         * clamp(neighborAlphaInfluence, 0.0, 5.0)
@@ -236,15 +167,9 @@ vec4 getLiquidColor(vec2 uv)
     selectedOpacity -= alphaReduction;
 
     number transparencyGap = max(
-        selectedOpacity + alphaReduction - secondOpacity,
+        selectedOpacity + alphaReduction - neighborOpacity,
         0.0
     );
-
-    number neighborShare = secondGroupWeight
-        / max(
-            selectedGroupWeight + secondGroupWeight,
-            0.0001
-        );
 
     number colorFalloff = exp(
         -clamp(colorFalloffExponent, 0.0, 20.0)
@@ -255,7 +180,7 @@ vec4 getLiquidColor(vec2 uv)
         transparencyGap
             * clamp(neighborAlphaInfluence, 0.0, 5.0)
             * clamp(colorLeakInfluence, 0.0, 5.0)
-            * neighborShare
+            * 0.25
             * colorFalloff,
         0.0,
         1.0
@@ -263,7 +188,7 @@ vec4 getLiquidColor(vec2 uv)
 
     selectedColor = mix(
         selectedColor,
-        secondColor,
+        neighborColor,
         colorLeak
     );
 
@@ -275,85 +200,13 @@ vec4 getLiquidColor(vec2 uv)
 
 
 // ------------------------------------------------------------
-// MATERIAL GROUPS
+// MATERIAL WEIGHTS
 // ------------------------------------------------------------
 
-number getLiquidGroup(vec2 uv)
+vec3 getLiquidMaterialFlags(vec2 uv)
 {
-    vec3 groupWeights = Texel(colorField, uv).rgb;
-
-    if (groupWeights.g > groupWeights.r
-        && groupWeights.g >= groupWeights.b)
-    {
-        return 1.0;
-    }
-
-    if (groupWeights.b > groupWeights.r
-        && groupWeights.b > groupWeights.g)
-    {
-        return 2.0;
-    }
-
-    return 0.0;
-}
-
-
-number getLiquidMaterial(number group)
-{
-    if (group > 1.5)
-        return heavyMaterial;
-
-    if (group > 0.5)
-        return mediumMaterial;
-
-    return lightMaterial;
-}
-
-
-number getLiquidTextureEnabled(number group)
-{
-    if (group > 1.5)
-        return heavyTextureEnabled;
-
-    if (group > 0.5)
-        return mediumTextureEnabled;
-
-    return lightTextureEnabled;
-}
-
-
-number getLiquidUnlit(number group)
-{
-    if (group > 1.5)
-        return heavyUnlit;
-
-    if (group > 0.5)
-        return mediumUnlit;
-
-    return lightUnlit;
-}
-
-number getLiquidVelocityDriven(number group)
-{
-    if (group > 1.5)
-        return heavyVelocityDriven;
-
-    if (group > 0.5)
-        return mediumVelocityDriven;
-
-    return lightVelocityDriven;
-}
-
-
-vec3 sampleLiquidTexture(number group, vec2 textureUV)
-{
-    if (group > 1.5)
-        return Texel(heavyTexture, textureUV).rgb;
-
-    if (group > 0.5)
-        return Texel(mediumTexture, textureUV).rgb;
-
-    return Texel(lightTexture, textureUV).rgb;
+    vec4 materialWeights = Texel(materialField, uv);
+    return materialWeights.rgb / max(materialWeights.a, 0.0001);
 }
 
 
@@ -452,29 +305,9 @@ vec4 effect(
     number velocityLength = length(velocity);
     vec2 velocityDirection = velocity
         / max(velocityLength, 0.0001);
-    vec2 textureDirection = velocityLength > 0.0001
-        ? velocityDirection
-        : vec2(1.0, 0.0);
-    vec2 textureBaseUV = uv * 12.0;
-    vec2 texturePerpendicular = vec2(
-        -textureDirection.y,
-        textureDirection.x
-    );
-    vec2 materialUV = vec2(
-        dot(textureBaseUV, textureDirection),
-        dot(textureBaseUV, texturePerpendicular)
-    );
 
-    number group = getLiquidGroup(uv);
-    number material = getLiquidMaterial(group);
     vec4 liquidColor = getLiquidColor(uv);
-    vec3 materialTexture = sampleLiquidTexture(group, materialUV);
-    number textureEnabled = getLiquidTextureEnabled(group);
-    liquidColor.rgb = mix(
-        liquidColor.rgb,
-        materialTexture,
-        textureEnabled
-    );
+    vec3 materialFlags = getLiquidMaterialFlags(uv);
 
     number leftDensity = getDensity(uv - vec2(fieldTexelSize.x, 0.0));
     number rightDensity = getDensity(uv + vec2(fieldTexelSize.x, 0.0));
@@ -514,7 +347,7 @@ vec4 effect(
             getMovementActivity(uv),
             velocityLength
         );
-    number movement = getLiquidVelocityDriven(group) > 0.5
+    number movement = materialFlags.z > 0.5
             ? smoothstep(
                 mercuryMotionStart,
                 min(mercuryMotionStart + mercuryMotionRange, 1.0),
@@ -540,11 +373,11 @@ vec4 effect(
         vertexColor.a * liquidColor.a * step(0.5, density)
     );
 
-    if (getLiquidUnlit(group) > 0.5)
+    if (materialFlags.y > 0.5)
     {
-        result.rgb = materialTexture;
+        result.rgb = liquidColor.rgb;
     }
-    else if (material > 0.5)
+    else if (materialFlags.x > 0.5)
     {
         result.rgb = shadeMercury(
             normal,

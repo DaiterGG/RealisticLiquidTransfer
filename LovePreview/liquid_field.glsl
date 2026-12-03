@@ -1,8 +1,11 @@
 extern vec2 center;
 extern vec2 pixelScale;
 extern vec2 velocity;
+extern vec3 dropColor;
+extern vec3 dropMaterial;
+extern Image dropTexture;
 extern number dropOpacity;
-extern number dropGroup;
+extern number dropTextureEnabled;
 extern number dropRadius;
 extern number borderOpacityInfluence;
 extern number fieldMode;
@@ -56,21 +59,15 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
             contribution,
             dropOpacity * contribution,
             clamp(borderOpacityInfluence, 0.0, 1.0));
-        vec3 groupWeights = vec3(0.0);
-        if (dropGroup < 0.5)
-        {
-            groupWeights.r = groupWeight;
-        }
-        else if (dropGroup < 1.5)
-        {
-            groupWeights.g = groupWeight;
-        }
-        else
-        {
-            groupWeights.b = groupWeight;
-        }
-        return vec4(groupWeights, 0.0);
+        vec3 textureColor = Texel(dropTexture, texture_coords).rgb;
+        vec3 color = mix(dropColor, textureColor, clamp(dropTextureEnabled, 0.0, 1.0));
+        return vec4(color * groupWeight, groupWeight);
     }
 
-    return vec4(dropOpacity * contribution, 0.0, 0.0, 0.0);
+    if (fieldMode < 2.5)
+    {
+        return vec4(dropOpacity * contribution, 0.0, 0.0, 0.0);
+    }
+
+    return vec4(dropMaterial * contribution, contribution);
 }

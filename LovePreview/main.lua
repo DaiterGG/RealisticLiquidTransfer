@@ -10,6 +10,7 @@ local simulation
 local densityCanvas
 local colorCanvas
 local opacityCanvas
+local materialCanvas
 local densityCanvasWidth
 local densityCanvasHeight
 local selectedKind = 1
@@ -38,6 +39,7 @@ local spinDropsActive = false
 local spinStates = setmetatable({}, { __mode = "k" })
 local spinAngularSpeed = 1.4
 local activeLiquidDropdownSlot
+local dropdownAddsSpawnType = false
 local liquidDropdownScroll = 1
 local settingsPath = "settings.txt"
 local materialTextureCache = {}
@@ -122,7 +124,9 @@ local function readSliderSettings()
         local key, textValue = line:match("^([%w_]+)=([%d%.]+)$")
         local value = tonumber(textValue)
         if key and value and value == value and value < math.huge then
-            settings[key] = clamp(value, 0, 1)
+            settings[key] = key == "liquid_count"
+                and math.max(1, math.floor(value))
+                or clamp(value, 0, 1)
         end
     end
     return settings
@@ -147,13 +151,12 @@ local function saveSliderSettings()
         bubbleRiseSpeed = bubbleRiseSpeed / 5,
         bubbleSizeFalloff = bubbleSizeFalloff / 5,
         bubbleOpacityFalloff = bubbleOpacityFalloff / 5,
-        liquid_1 = (simulation.selectedLiquidIndices[1] - 1)
-            / (#Simulation.liquidCatalog - 1),
-        liquid_2 = (simulation.selectedLiquidIndices[2] - 1)
-            / (#Simulation.liquidCatalog - 1),
-        liquid_3 = (simulation.selectedLiquidIndices[3] - 1)
-            / (#Simulation.liquidCatalog - 1),
+        liquid_count = #simulation.selectedLiquidIndices,
     }
+    for kind, catalogIndex in ipairs(simulation.selectedLiquidIndices) do
+        settings["liquid_" .. kind] = (catalogIndex - 1)
+            / (#Simulation.liquidCatalog - 1)
+    end
 
     for _, parameter in ipairs(mercuryParameterDefinitions) do
         settings["mercury_" .. parameter.key] =
@@ -169,7 +172,10 @@ local function saveSliderSettings()
 
     local lines = {}
     for _, key in ipairs(keys) do
-        lines[#lines + 1] = key .. "=" .. string.format("%.6f", clamp(settings[key], 0, 1))
+        local value = key == "liquid_count"
+            and settings[key]
+            or clamp(settings[key], 0, 1)
+        lines[#lines + 1] = key .. "=" .. string.format("%.6f", value)
     end
 
     local success, writeError = love.filesystem.write(settingsPath, table.concat(lines, "\n") .. "\n")
@@ -262,22 +268,27 @@ local function ensureLiquidCanvases(bounds)
     local newDensityCanvas = love.graphics.newCanvas(width, height, { format = "rgba16f" })
     local newColorCanvas = love.graphics.newCanvas(width, height, { format = "rgba16f" })
     local newOpacityCanvas = love.graphics.newCanvas(width, height, { format = "rgba16f" })
+    local newMaterialCanvas = love.graphics.newCanvas(width, height, { format = "rgba16f" })
     newDensityCanvas:setFilter("linear", "linear")
     newColorCanvas:setFilter("linear", "linear")
     newOpacityCanvas:setFilter("linear", "linear")
+    newMaterialCanvas:setFilter("linear", "linear")
     newDensityCanvas:setWrap("clamp", "clamp")
     newColorCanvas:setWrap("clamp", "clamp")
     newOpacityCanvas:setWrap("clamp", "clamp")
+    newMaterialCanvas:setWrap("clamp", "clamp")
 
     if densityCanvas then
         densityCanvas:release()
         colorCanvas:release()
         opacityCanvas:release()
+        materialCanvas:release()
     end
 
     densityCanvas = newDensityCanvas
     colorCanvas = newColorCanvas
     opacityCanvas = newOpacityCanvas
+    materialCanvas = newMaterialCanvas
     densityCanvasWidth = width
     densityCanvasHeight = height
 end
@@ -294,10 +305,11 @@ local function renderLiquidFields(bounds)
     love.graphics.setShader(fieldShader)
     love.graphics.setColor(1, 1, 1, 1)
 
-    for mode = 0, 2 do
+    for mode = 0, 3 do
         local target = mode == 0 and densityCanvas
             or mode == 1 and colorCanvas
-            or opacityCanvas
+            or mode == 2 and opacityCanvas
+            or materialCanvas
         love.graphics.setCanvas(target)
         love.graphics.clear(0, 0, 0, 0)
         fieldShader:send("fieldMode", mode)
@@ -315,10 +327,23 @@ local function renderLiquidFields(bounds)
             fieldShader:send("center", { centerX, centerY })
             fieldShader:send("pixelScale", { scaleX, scaleY })
             fieldShader:send("velocity", { velocityX, velocityY })
-            fieldShader:send("dropOpacity", drop.opacity)
-            fieldShader:send("dropGroup", drop.kind - 1)
-            fieldShader:send("borderOpacityInfluence", borderOpacityInfluence)
             fieldShader:send("dropRadius", drop.radius)
+            if mode == 1 then
+                local material = getMaterialOverride(simulation.types[drop.kind])
+                fieldShader:send("dropColor", drop.color)
+                fieldShader:send("dropOpacity", drop.opacity)
+                fieldShader:send("borderOpacityInfluence", borderOpacityInfluence)
+                fieldShader:send("dropTexture", material.texture)
+                fieldShader:send("dropTextureEnabled", material.enabled)
+            elseif mode == 2 then
+                fieldShader:send("dropOpacity", drop.opacity)
+            elseif mode == 3 then
+                local material = getMaterialOverride(simulation.types[drop.kind])
+                fieldShader:send(
+                    "dropMaterial",
+                    { material.metallic, material.unlit, material.velocityDriven }
+                )
+            end
             love.graphics.rectangle(
                 "fill",
                 centerX - extent * scaleX,
@@ -447,6 +472,18 @@ local function liquidDropdownLayout()
         visibleRows = visibleRows,
         listTop = (screenHeight - height) * 0.5 + 42,
     }
+end
+
+local function openLiquidDropdown(slot, addsSpawnType)
+    activeLiquidDropdownSlot = slot
+    dropdownAddsSpawnType = addsSpawnType
+    local popup = liquidDropdownLayout()
+    local selectedIndex = simulation.selectedLiquidIndices[slot]
+    liquidDropdownScroll = clamp(
+        selectedIndex - math.floor(popup.visibleRows * 0.5),
+        1,
+        math.max(1, #Simulation.liquidCatalog - popup.visibleRows + 1)
+    )
 end
 
 local function loadFieldShader()
@@ -610,19 +647,17 @@ local function controlAt(x, y)
         return { kind = "colorLeak", slider = colorLeakSlider }
     end
 
-    for group = 1, 3 do
-        local rowY = layout.groupStartY + (group - 1) * layout.groupStep
-        local selector = {
-            x = layout.liquidSelector.x,
-            y = rowY,
-            width = layout.liquidSelector.width,
-        }
-        if math.abs(y - rowY) <= 11
-            and x >= selector.x - 6
-            and x <= selector.x + selector.width + 6
-        then
-            return { kind = "liquidSelector", group = group }
-        end
+    local rowY = layout.groupStartY
+    local selector = {
+        x = layout.liquidSelector.x,
+        y = rowY,
+        width = layout.liquidSelector.width,
+    }
+    if math.abs(y - rowY) <= 11
+        and x >= selector.x - 6
+        and x <= selector.x + selector.width + 6
+    then
+        return { kind = "liquidSelector", group = selectedKind }
     end
 end
 
@@ -641,8 +676,11 @@ local function drawLiquidDropdown()
     love.graphics.setColor(0.38, 0.56, 0.64, 1)
     love.graphics.rectangle("line", popup.x, popup.y, popup.width, popup.height, 7, 7)
     love.graphics.setColor(1, 1, 1, 1)
+    local dropdownTitle = dropdownAddsSpawnType
+        and "Choose liquid to spawn"
+        or "Choose liquid for Drop " .. activeLiquidDropdownSlot
     love.graphics.print(
-        "Choose liquid for Drop " .. activeLiquidDropdownSlot .. "  |  scroll to browse",
+        dropdownTitle .. "  |  scroll to browse",
         popup.x + 14,
         popup.y + 13
     )
@@ -729,11 +767,15 @@ function love.load()
     bubbleSizeFalloff = (savedSettings.bubbleSizeFalloff or 0.136667) * 5
     bubbleOpacityFalloff = (savedSettings.bubbleOpacityFalloff or 1) * 5
     local selectedLiquidIndices = {}
-    for kind = 1, 3 do
+    local liquidCount = math.max(
+        1,
+        math.floor(savedSettings.liquid_count or #Simulation.defaultLiquidIndices)
+    )
+    for kind = 1, liquidCount do
         local normalizedIndex = savedSettings["liquid_" .. kind]
         selectedLiquidIndices[kind] = normalizedIndex
             and 1 + math.floor(normalizedIndex * (#Simulation.liquidCatalog - 1) + 0.5)
-            or Simulation.defaultLiquidIndices[kind]
+            or Simulation.defaultLiquidIndices[(kind - 1) % #Simulation.defaultLiquidIndices + 1]
     end
     simulation = Simulation.new(tankBounds(), selectedLiquidIndices)
     loadFieldShader()
@@ -808,6 +850,7 @@ function love.draw()
         shader:send("densityField", densityCanvas)
         shader:send("colorField", colorCanvas)
         shader:send("opacityField", opacityCanvas)
+        shader:send("materialField", materialCanvas)
         shader:send("tankOrigin", { bounds.left, bounds.top })
         shader:send(
             "tankSize",
@@ -817,30 +860,7 @@ function love.draw()
             "fieldTexelSize",
             { 1 / densityCanvasWidth, 1 / densityCanvasHeight }
         )
-        shader:send("lightColor", simulation.types[1].color)
-        shader:send("mediumColor", simulation.types[2].color)
-        shader:send("heavyColor", simulation.types[3].color)
-        shader:send("lightOpacity", simulation.types[1].opacity)
-        shader:send("mediumOpacity", simulation.types[2].opacity)
-        shader:send("heavyOpacity", simulation.types[3].opacity)
-        local lightOverride = getMaterialOverride(simulation.types[1])
-        local mediumOverride = getMaterialOverride(simulation.types[2])
-        local heavyOverride = getMaterialOverride(simulation.types[3])
-        shader:send("lightTexture", lightOverride.texture)
-        shader:send("mediumTexture", mediumOverride.texture)
-        shader:send("heavyTexture", heavyOverride.texture)
-        shader:send("lightTextureEnabled", lightOverride.enabled)
-        shader:send("mediumTextureEnabled", mediumOverride.enabled)
-        shader:send("heavyTextureEnabled", heavyOverride.enabled)
-        shader:send("lightUnlit", lightOverride.unlit)
-        shader:send("mediumUnlit", mediumOverride.unlit)
-        shader:send("heavyUnlit", heavyOverride.unlit)
-        shader:send("lightVelocityDriven", lightOverride.velocityDriven)
-        shader:send("mediumVelocityDriven", mediumOverride.velocityDriven)
-        shader:send("heavyVelocityDriven", heavyOverride.velocityDriven)
-        shader:send("lightMaterial", lightOverride.metallic)
-        shader:send("mediumMaterial", mediumOverride.metallic)
-        shader:send("heavyMaterial", heavyOverride.metallic)
+        shader:send("borderOpacityInfluence", borderOpacityInfluence)
         for _, parameter in ipairs(mercuryParameterDefinitions) do
             shader:send(parameter.uniform, mercuryParameters[parameter.key])
         end
@@ -877,32 +897,35 @@ function love.draw()
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.print("Surface shader", 294, 12)
 
-    for kind, liquid in ipairs(types) do
-        local x = 36 + (kind - 1) * 185
-        if selectedKind == kind then
-            love.graphics.setColor(1, 1, 1, 0.18)
-            love.graphics.rectangle("fill", x - 5, 37, 174, 27, 4, 4)
-        end
-        love.graphics.setColor(0.34, 0.4, 0.44, 1)
-        love.graphics.circle("fill", x + 5, 50, 6)
-        love.graphics.setColor(
-            liquid.color[1],
-            liquid.color[2],
-            liquid.color[3],
-            liquid.opacity
-        )
-        love.graphics.circle("fill", x + 5, 50, 5)
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%s  %.2fx  (%d)", liquid.name, liquid.density, counts[kind]),
-            x + 16,
-            42
-        )
-    end
+    local selectedLiquid = types[selectedKind]
+    love.graphics.setColor(0.08, 0.12, 0.14, 0.96)
+    love.graphics.rectangle("fill", 34, 36, 445, 27, 4, 4)
+    love.graphics.setColor(0.38, 0.56, 0.64, 0.9)
+    love.graphics.rectangle("line", 34, 36, 445, 27, 4, 4)
+    love.graphics.setColor(0.34, 0.4, 0.44, 1)
+    love.graphics.circle("fill", 41, 50, 6)
+    love.graphics.setColor(
+        selectedLiquid.color[1],
+        selectedLiquid.color[2],
+        selectedLiquid.color[3],
+        selectedLiquid.opacity
+    )
+    love.graphics.circle("fill", 41, 50, 5)
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print(
+        string.format(
+            "Spawn liquid: %s  |  Density %.2f  |  %d drops  v",
+            selectedLiquid.name,
+            selectedLiquid.density,
+            counts[selectedKind]
+        ),
+        56,
+        42
+    )
 
     love.graphics.setColor(1, 1, 1, 0.9)
     love.graphics.print(
-        "1-3 select  |  click tank adds a drop  |  Space pause  |  Backspace reset  |  R reload shader",
+        "Click liquid box to choose spawn liquid  |  Click tank to spawn  |  1-9 select  |  [ ] cycle  |  +/- add/remove slot",
         34,
         64
     )
@@ -1023,38 +1046,37 @@ function love.draw()
         layout.colorLeak.y - 7
     )
 
-    for kind, liquid in ipairs(types) do
-        local rowY = layout.groupStartY + (kind - 1) * layout.groupStep
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Drop " .. kind, 43, rowY - 7)
-        love.graphics.setColor(0.12, 0.16, 0.18, 1)
-        love.graphics.rectangle(
-            "fill",
-            layout.liquidSelector.x,
-            rowY - 10,
-            layout.liquidSelector.width,
-            20,
-            3,
-            3
-        )
-        love.graphics.setColor(liquid.color[1], liquid.color[2], liquid.color[3], 1)
-        love.graphics.rectangle("fill", layout.liquidSelector.x + 5, rowY - 6, 12, 12, 2, 2)
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(liquid.name, layout.liquidSelector.x + 25, rowY - 7)
-        love.graphics.setColor(0.7, 0.78, 0.82, 1)
-        love.graphics.print("v", layout.liquidSelector.x + layout.liquidSelector.width - 15, rowY - 7)
-        love.graphics.setColor(1, 1, 1, 0.8)
-        love.graphics.print(
-            string.format("Density %.2f", liquid.density),
-            layout.liquidSelector.x + layout.liquidSelector.width + 18,
-            rowY - 7
-        )
-        love.graphics.print(
-            string.format("Alpha %.0f%%", liquid.opacity * 100),
-            layout.liquidSelector.x + layout.liquidSelector.width + 135,
-            rowY - 7
-        )
-    end
+    local liquid = selectedLiquid
+    local rowY = layout.groupStartY
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print("Drop " .. selectedKind, 43, rowY - 7)
+    love.graphics.setColor(0.12, 0.16, 0.18, 1)
+    love.graphics.rectangle(
+        "fill",
+        layout.liquidSelector.x,
+        rowY - 10,
+        layout.liquidSelector.width,
+        20,
+        3,
+        3
+    )
+    love.graphics.setColor(liquid.color[1], liquid.color[2], liquid.color[3], 1)
+    love.graphics.rectangle("fill", layout.liquidSelector.x + 5, rowY - 6, 12, 12, 2, 2)
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print(liquid.name, layout.liquidSelector.x + 25, rowY - 7)
+    love.graphics.setColor(0.7, 0.78, 0.82, 1)
+    love.graphics.print("v", layout.liquidSelector.x + layout.liquidSelector.width - 15, rowY - 7)
+    love.graphics.setColor(1, 1, 1, 0.8)
+    love.graphics.print(
+        string.format("Density %.2f", liquid.density),
+        layout.liquidSelector.x + layout.liquidSelector.width + 18,
+        rowY - 7
+    )
+    love.graphics.print(
+        string.format("Alpha %.0f%%", liquid.opacity * 100),
+        layout.liquidSelector.x + layout.liquidSelector.width + 135,
+        rowY - 7
+    )
     if activeControlTab == "bubble" then
         love.graphics.setColor(0.035, 0.035, 0.035, 0.98)
         love.graphics.rectangle(
@@ -1191,8 +1213,20 @@ end
 function love.keypressed(key)
     if key == "r" then
         reloadShader()
-    elseif key == "1" or key == "2" or key == "3" then
+    elseif tonumber(key) and tonumber(key) >= 1 and tonumber(key) <= #simulation.types then
         selectedKind = tonumber(key)
+    elseif key == "[" then
+        selectedKind = (selectedKind - 2) % #simulation.types + 1
+    elseif key == "]" then
+        selectedKind = selectedKind % #simulation.types + 1
+    elseif key == "=" or key == "+" or key == "kp+" then
+        selectedKind = simulation:addTypeLiquid()
+        saveSliderSettings()
+    elseif key == "-" or key == "kp-" then
+        if simulation:removeTypeLiquid(selectedKind) then
+            selectedKind = math.min(selectedKind, #simulation.types)
+            saveSliderSettings()
+        end
     elseif key == "space" then
         paused = not paused
     elseif key == "backspace" then
@@ -1211,11 +1245,29 @@ function love.mousepressed(x, y, button)
             local row = math.floor((y - firstRow) / popup.rowHeight)
             local catalogIndex = liquidDropdownScroll + row
             if Simulation.liquidCatalog[catalogIndex] then
-                simulation:setTypeLiquid(activeLiquidDropdownSlot, catalogIndex)
+                if dropdownAddsSpawnType then
+                    local existingSlot
+                    for kind, selectedIndex in ipairs(simulation.selectedLiquidIndices) do
+                        if selectedIndex == catalogIndex then
+                            existingSlot = kind
+                            break
+                        end
+                    end
+                    selectedKind = existingSlot
+                        or simulation:addTypeLiquid(catalogIndex)
+                else
+                    simulation:setTypeLiquid(activeLiquidDropdownSlot, catalogIndex)
+                end
                 saveSliderSettings()
             end
         end
         activeLiquidDropdownSlot = nil
+        dropdownAddsSpawnType = false
+        return
+    end
+
+    if button == 1 and x >= 34 and x <= 479 and y >= 36 and y <= 63 then
+        openLiquidDropdown(selectedKind, true)
         return
     end
 
@@ -1259,14 +1311,7 @@ function love.mousepressed(x, y, button)
         if control then
             if control.kind == "liquidSelector" then
                 selectedKind = control.group
-                activeLiquidDropdownSlot = control.group
-                local popup = liquidDropdownLayout()
-                liquidDropdownScroll = clamp(
-                    simulation.selectedLiquidIndices[control.group]
-                        - math.floor(popup.visibleRows * 0.5),
-                    1,
-                    math.max(1, #Simulation.liquidCatalog - popup.visibleRows + 1)
-                )
+                openLiquidDropdown(control.group, false)
                 return
             end
 

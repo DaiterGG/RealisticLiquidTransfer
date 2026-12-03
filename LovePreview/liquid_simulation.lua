@@ -26,6 +26,7 @@ local function clamp(value, minimum, maximum)
 end
 
 function Simulation.new(bounds, selectedLiquidIndices)
+    selectedLiquidIndices = selectedLiquidIndices or Simulation.defaultLiquidIndices
     local self = setmetatable({
         bounds = bounds,
         drops = {},
@@ -34,12 +35,14 @@ function Simulation.new(bounds, selectedLiquidIndices)
         types = {},
         selectedLiquidIndices = {},
     }, Simulation)
-    for kind = 1, 3 do
-        local catalogIndex = selectedLiquidIndices and selectedLiquidIndices[kind]
-            or Simulation.defaultLiquidIndices[kind]
+    for kind, selectedIndex in ipairs(selectedLiquidIndices) do
+        local catalogIndex = selectedIndex
         catalogIndex = math.floor(clamp(catalogIndex, 1, #Simulation.liquidCatalog))
         self.types[kind] = Simulation.liquidCatalog[catalogIndex]
         self.selectedLiquidIndices[kind] = catalogIndex
+    end
+    if #self.types == 0 then
+        error("At least one liquid type is required")
     end
     self:reset(bounds)
     return self
@@ -79,6 +82,47 @@ function Simulation:setTypeLiquid(kind, catalogIndex)
             drop.color = liquid.color
         end
     end
+    return true
+end
+
+function Simulation:addTypeLiquid(catalogIndex)
+    catalogIndex = catalogIndex or (#self.types % #Simulation.liquidCatalog) + 1
+    if type(catalogIndex) ~= "number" or catalogIndex % 1 ~= 0 then
+        return false
+    end
+
+    local liquid = Simulation.liquidCatalog[catalogIndex]
+    if not liquid then
+        return false
+    end
+
+    self.types[#self.types + 1] = liquid
+    self.selectedLiquidIndices[#self.selectedLiquidIndices + 1] = catalogIndex
+    return #self.types
+end
+
+function Simulation:removeTypeLiquid(kind)
+    if type(kind) ~= "number"
+        or kind % 1 ~= 0
+        or kind < 1
+        or kind > #self.types
+        or #self.types <= 1
+    then
+        return false
+    end
+
+    table.remove(self.types, kind)
+    table.remove(self.selectedLiquidIndices, kind)
+    local remainingDrops = {}
+    for _, drop in ipairs(self.drops) do
+        if drop.kind ~= kind then
+            if drop.kind > kind then
+                drop.kind = drop.kind - 1
+            end
+            remainingDrops[#remainingDrops + 1] = drop
+        end
+    end
+    self.drops = remainingDrops
     return true
 end
 
