@@ -834,7 +834,6 @@ internal sealed partial class LiquidSimulation
     {
         Array.Clear(containerInflowTotals, 0, containerInflowTotals.Length);
         SetSurfaceShaderEnabled(true);
-        SetColorTransitionSharpness(0f);
         SetSimulationFrozen(frozen);
     }
 
@@ -865,14 +864,6 @@ internal sealed partial class LiquidSimulation
         DebugLog.Write(
             $"Liquid surface shader {(surfaceShaderEnabled ? "enabled" : "disabled")}; "
             + $"individual drop rendering {(surfaceShaderEnabled ? "disabled" : "enabled")}.");
-    }
-
-    internal void SetColorTransitionSharpness(float sharpness)
-    {
-        if (!headless)
-        {
-            surfaceGraphic.SetColorTransitionSharpness(sharpness);
-        }
     }
 
     internal int TryTransferNearestDrop(

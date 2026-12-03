@@ -1,24 +1,41 @@
 #pragma kernel ClearAccumulation
 #pragma kernel RasterizeDrops
 #pragma kernel ResolveDensity
+#pragma kernel ClearLiquidWeightAccumulation
+#pragma kernel RasterizeLiquidWeights
+#pragma kernel ResolveLiquidWeights
+#pragma kernel ClearLiquidWeightsOutput
+#pragma kernel ResolveLiquidTop
 
-#define VELOCITY_SCALE 4096.0
+#define FIELD_SCALE 4096.0
+#define WEIGHT_SCALE 4096.0
 #define MAX_ENCODED_VELOCITY 800.0
-#define MAX_VELOCITY_RATIO 8.0
 
 StructuredBuffer<float4> _DropData;
 StructuredBuffer<float> _DropRadii;
-StructuredBuffer<float4> _DropColors;
 StructuredBuffer<float> _DropOpacities;
+StructuredBuffer<float> _DropLiquidFractions;
+StructuredBuffer<float4> _LiquidTypeColors;
 RWStructuredBuffer<int4> _Accumulation;
-RWStructuredBuffer<int4> _ColorAccumulation;
+RWStructuredBuffer<int> _OpacityAccumulation;
+RWStructuredBuffer<int4> _LiquidWeightAccumulation;
 RWTexture2D<float4> _DensityOutput;
-RWTexture2D<float4> _ColorOutput;
+RWTexture2D<float4> _OpacityOutput;
+RWTexture2D<float4> _LiquidWeightsOutput;
+Texture2D<float4> _LiquidWeightsInput;
+RWTexture2D<float4> _LiquidTopOutput;
 
 int _TextureWidth;
 int _TextureHeight;
 int _PixelCount;
 int _DropCount;
+int _LiquidTypeCount;
+int _LiquidTileIndex;
+int _LiquidTileX;
+int _LiquidTileY;
+int _AtlasColumns;
+int _AtlasWidth;
+int _AtlasHeight;
 float4 _ScreenBounds;
 float _XScale;
 float _YScale;
@@ -34,7 +51,7 @@ void ClearAccumulation(uint3 dispatchId : SV_DispatchThreadID)
     }
 
     _Accumulation[dispatchId.x] = int4(0, 0, 0, 0);
-    _ColorAccumulation[dispatchId.x] = int4(0, 0, 0, 0);
+    _OpacityAccumulation[dispatchId.x] = 0;
 }
 
 [numthreads(8, 8, 1)]
@@ -50,8 +67,6 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     float2 position = drop.xy;
     float2 velocity = drop.zw;
     float dropRadius = _DropRadii[dropIndex];
-    float4 dropColor = _DropColors[dropIndex];
-
     float supportRadius = dropRadius * 2.2;
     float inverseSupportRadiusSquared = 1.0 / (supportRadius * supportRadius);
     float speed = length(velocity);
@@ -60,11 +75,7 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     float tailLength = hasDirection
         ? dropRadius * 2.5 * saturate(speed / _TailSpeedForMaximumLength)
         : 0.0;
-    float2 velocityRatio = clamp(
-        velocity / MAX_ENCODED_VELOCITY,
-        -MAX_VELOCITY_RATIO,
-        MAX_VELOCITY_RATIO);
-    int2 center = (int2)round((position - _ScreenBounds.xy) * float2(_XScale, _YScale));
+    float2 center = round((position - _ScreenBounds.xy) * float2(_XScale, _YScale));
     float2 radii = (supportRadius + tailLength) * float2(_XScale, _YScale);
     float majorRadius = supportRadius + tailLength * 0.5;
     float inverseMajorRadiusSquared = 1.0 / (majorRadius * majorRadius);
@@ -72,6 +83,10 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     int2 lastPixel = min(
         int2(_TextureWidth - 1, _TextureHeight - 1),
         (int2)ceil(center + radii));
+    float2 velocityRatio = clamp(velocity / MAX_ENCODED_VELOCITY, -1.0, 1.0);
+    float2 encodedVelocity = velocityRatio * 0.5 + 0.5;
+    float movement = saturate(speed / MAX_ENCODED_VELOCITY);
+    int ignored;
 
     for (int tileY = firstPixel.y; tileY <= lastPixel.y; tileY += 8)
     {
@@ -83,7 +98,7 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
                 continue;
             }
 
-            float2 offset = (float2(pixel - center)) / float2(_XScale, _YScale);
+            float2 offset = (float2(pixel) - center) / float2(_XScale, _YScale);
             float normalizedDistanceSquared;
             if (hasDirection)
             {
@@ -97,37 +112,25 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
                 normalizedDistanceSquared = dot(offset, offset) * inverseSupportRadiusSquared;
             }
 
-            float contribution = 0.0;
-            if (normalizedDistanceSquared < 1.0)
-            {
-                float remaining = 1.0 - normalizedDistanceSquared;
-                contribution = _DensityContribution * remaining * remaining;
-            }
-
-            if (contribution <= 0.0)
+            if (normalizedDistanceSquared >= 1.0)
             {
                 continue;
             }
 
-            int densityIncrement = (int)round(contribution * 255.0);
-            int weight = (int)round(contribution * VELOCITY_SCALE);
-            int velocityX = (int)round(velocityRatio.x * contribution * VELOCITY_SCALE);
-            int velocityY = (int)round(velocityRatio.y * contribution * VELOCITY_SCALE);
-            float opacity = _DropOpacities[dropIndex];
-            int colorR = (int)round(dropColor.r * opacity * contribution * VELOCITY_SCALE);
-            int colorG = (int)round(dropColor.g * opacity * contribution * VELOCITY_SCALE);
-            int colorB = (int)round(dropColor.b * opacity * contribution * VELOCITY_SCALE);
-            int colorA = (int)round(opacity * contribution * VELOCITY_SCALE);
+            float remaining = 1.0 - normalizedDistanceSquared;
+            float contribution = _DensityContribution * remaining * remaining;
             uint pixelIndex = (uint)(pixel.y * _TextureWidth + pixel.x);
-            int ignored;
-            InterlockedAdd(_Accumulation[pixelIndex].x, densityIncrement, ignored);
-            InterlockedAdd(_Accumulation[pixelIndex].y, weight, ignored);
-            InterlockedAdd(_Accumulation[pixelIndex].z, velocityX, ignored);
-            InterlockedAdd(_Accumulation[pixelIndex].w, velocityY, ignored);
-            InterlockedAdd(_ColorAccumulation[pixelIndex].x, colorR, ignored);
-            InterlockedAdd(_ColorAccumulation[pixelIndex].y, colorG, ignored);
-            InterlockedAdd(_ColorAccumulation[pixelIndex].z, colorB, ignored);
-            InterlockedAdd(_ColorAccumulation[pixelIndex].w, colorA, ignored);
+            int densityWeight = (int)round(contribution * FIELD_SCALE);
+            int velocityX = (int)round(encodedVelocity.x * contribution * FIELD_SCALE);
+            int velocityY = (int)round(encodedVelocity.y * contribution * FIELD_SCALE);
+            int movementWeight = (int)round(movement * contribution * FIELD_SCALE);
+            int opacityWeight = (int)round(
+                _DropOpacities[dropIndex] * contribution * FIELD_SCALE);
+            InterlockedAdd(_Accumulation[pixelIndex].x, densityWeight, ignored);
+            InterlockedAdd(_Accumulation[pixelIndex].y, velocityX, ignored);
+            InterlockedAdd(_Accumulation[pixelIndex].z, velocityY, ignored);
+            InterlockedAdd(_Accumulation[pixelIndex].w, movementWeight, ignored);
+            InterlockedAdd(_OpacityAccumulation[pixelIndex], opacityWeight, ignored);
         }
     }
 }
@@ -142,19 +145,214 @@ void ResolveDensity(uint3 dispatchId : SV_DispatchThreadID)
 
     uint pixelIndex = dispatchId.y * _TextureWidth + dispatchId.x;
     int4 accumulated = _Accumulation[pixelIndex];
-    float2 encodedVelocity = accumulated.y > 0
-        ? clamp((float2)accumulated.zw / accumulated.y, -1.0, 1.0)
+    _DensityOutput[dispatchId.xy] = (float4)accumulated / FIELD_SCALE;
+    _OpacityOutput[dispatchId.xy] = float4(
+        (float)_OpacityAccumulation[pixelIndex] / FIELD_SCALE,
+        0.0,
+        0.0,
+        0.0);
+}
+
+[numthreads(256, 1, 1)]
+void ClearLiquidWeightAccumulation(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x >= (uint)_PixelCount)
+    {
+        return;
+    }
+
+    _LiquidWeightAccumulation[dispatchId.x] = int4(0, 0, 0, 0);
+}
+
+[numthreads(8, 8, 1)]
+void RasterizeLiquidWeights(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+    uint dropIndex = groupId.x;
+    if (dropIndex >= (uint)_DropCount)
+    {
+        return;
+    }
+
+    float4 drop = _DropData[dropIndex];
+    float2 position = drop.xy;
+    float2 velocity = drop.zw;
+    float dropRadius = _DropRadii[dropIndex];
+    float supportRadius = dropRadius * 2.2;
+    float inverseSupportRadiusSquared = 1.0 / (supportRadius * supportRadius);
+    float speed = length(velocity);
+    bool hasDirection = speed > 0.001;
+    float2 direction = hasDirection ? velocity / speed : 0.0;
+    float tailLength = hasDirection
+        ? dropRadius * 2.5 * saturate(speed / _TailSpeedForMaximumLength)
         : 0.0;
-    _DensityOutput[dispatchId.xy] = float4(
-        min(accumulated.x, 255) / 255.0,
-        round((encodedVelocity * 0.5 + 0.5) * 255.0) / 255.0,
-        accumulated.y > 0 ? 1.0 : 0.0);
-    int4 colorAccumulated = _ColorAccumulation[pixelIndex];
-    float opacityWeight = max((float)colorAccumulated.w, 0.0001);
-    float4 liquidColor = accumulated.y > 0
-        ? float4(
-            saturate((float3)colorAccumulated.xyz / opacityWeight),
-            saturate(opacityWeight / accumulated.y))
-        : float4(0.16, 0.5, 0.95, 1.0);
-    _ColorOutput[dispatchId.xy] = liquidColor;
+    float2 center = round((position - _ScreenBounds.xy) * float2(_XScale, _YScale));
+    float2 radii = (supportRadius + tailLength) * float2(_XScale, _YScale);
+    float majorRadius = supportRadius + tailLength * 0.5;
+    float inverseMajorRadiusSquared = 1.0 / (majorRadius * majorRadius);
+    int2 firstPixel = max(int2(0, 0), (int2)floor(center - radii));
+    int2 lastPixel = min(
+        int2(_TextureWidth - 1, _TextureHeight - 1),
+        (int2)ceil(center + radii));
+    int typeOffset = (int)dropIndex * _LiquidTypeCount;
+    int firstType = _LiquidTileIndex * 3;
+    int ignored;
+
+    for (int tileY = firstPixel.y; tileY <= lastPixel.y; tileY += 8)
+    {
+        for (int tileX = firstPixel.x; tileX <= lastPixel.x; tileX += 8)
+        {
+            int2 pixel = int2(tileX, tileY) + int2(threadId.xy);
+            if (pixel.x > lastPixel.x || pixel.y > lastPixel.y)
+            {
+                continue;
+            }
+
+            float2 offset = (float2(pixel) - center) / float2(_XScale, _YScale);
+            float normalizedDistanceSquared;
+            if (hasDirection)
+            {
+                float along = dot(offset, direction) + tailLength * 0.5;
+                float across = -offset.x * direction.y + offset.y * direction.x;
+                normalizedDistanceSquared = along * along * inverseMajorRadiusSquared
+                    + across * across * inverseSupportRadiusSquared;
+            }
+            else
+            {
+                normalizedDistanceSquared = dot(offset, offset) * inverseSupportRadiusSquared;
+            }
+
+            if (normalizedDistanceSquared >= 1.0)
+            {
+                continue;
+            }
+
+            float remaining = 1.0 - normalizedDistanceSquared;
+            float contribution = _DensityContribution * remaining * remaining;
+            uint pixelIndex = (uint)(pixel.y * _TextureWidth + pixel.x);
+            [unroll]
+            for (int channel = 0; channel < 3; channel++)
+            {
+                int liquidIndex = firstType + channel;
+                if (liquidIndex >= _LiquidTypeCount)
+                {
+                    continue;
+                }
+
+                float fraction = _DropLiquidFractions[typeOffset + liquidIndex];
+                if (fraction <= 0.0)
+                {
+                    continue;
+                }
+
+                float opacity = _LiquidTypeColors[liquidIndex].a;
+                int weight = (int)round(
+                    fraction * opacity * contribution * WEIGHT_SCALE);
+                if (channel == 0)
+                {
+                    InterlockedAdd(_LiquidWeightAccumulation[pixelIndex].x, weight, ignored);
+                }
+                else if (channel == 1)
+                {
+                    InterlockedAdd(_LiquidWeightAccumulation[pixelIndex].y, weight, ignored);
+                }
+                else
+                {
+                    InterlockedAdd(_LiquidWeightAccumulation[pixelIndex].z, weight, ignored);
+                }
+            }
+        }
+    }
+}
+
+[numthreads(8, 8, 1)]
+void ResolveLiquidWeights(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x >= (uint)_TextureWidth || dispatchId.y >= (uint)_TextureHeight)
+    {
+        return;
+    }
+
+    int2 outputPixel = int2(dispatchId.xy) + int2(
+        _LiquidTileX * _TextureWidth,
+        _LiquidTileY * _TextureHeight);
+    int4 accumulated = _LiquidWeightAccumulation[
+        dispatchId.y * _TextureWidth + dispatchId.x];
+    _LiquidWeightsOutput[outputPixel] = (float4)accumulated / WEIGHT_SCALE;
+}
+
+[numthreads(8, 8, 1)]
+void ClearLiquidWeightsOutput(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x >= (uint)_AtlasWidth || dispatchId.y >= (uint)_AtlasHeight)
+    {
+        return;
+    }
+
+    _LiquidWeightsOutput[dispatchId.xy] = float4(0.0, 0.0, 0.0, 0.0);
+}
+
+[numthreads(8, 8, 1)]
+void ResolveLiquidTop(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x >= (uint)_TextureWidth || dispatchId.y >= (uint)_TextureHeight)
+    {
+        return;
+    }
+
+    float firstWeight = 0.0;
+    float secondWeight = 0.0;
+    float firstLiquid = 0.0;
+    float secondLiquid = 0.0;
+    int2 fieldPixel = int2(dispatchId.xy);
+    int tileX = 0;
+    int tileY = 0;
+    int channel = 0;
+    [loop]
+    for (int index = 0; index < 75; index++)
+    {
+        if (index >= _LiquidTypeCount)
+        {
+            break;
+        }
+
+        int2 atlasPixel = fieldPixel + int2(
+            tileX * _TextureWidth,
+            tileY * _TextureHeight);
+        float4 packedWeights = _LiquidWeightsInput.Load(int3(atlasPixel, 0));
+        float weight = channel == 0
+            ? packedWeights.r
+            : channel == 1
+                ? packedWeights.g
+                : packedWeights.b;
+        if (weight > firstWeight)
+        {
+            secondWeight = firstWeight;
+            secondLiquid = firstLiquid;
+            firstWeight = weight;
+            firstLiquid = (float)index;
+        }
+        else if (weight > secondWeight)
+        {
+            secondWeight = weight;
+            secondLiquid = (float)index;
+        }
+
+        channel++;
+        if (channel == 3)
+        {
+            channel = 0;
+            tileX++;
+            if (tileX == _AtlasColumns)
+            {
+                tileX = 0;
+                tileY++;
+            }
+        }
+    }
+
+    _LiquidTopOutput[fieldPixel] = float4(
+        firstLiquid / 255.0,
+        0.0,
+        secondLiquid / 255.0,
+        0.0);
 }

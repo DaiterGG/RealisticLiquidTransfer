@@ -8,46 +8,66 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
+    private const int MaximumShaderLiquidTypes = 75;
+
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
     private LiquidSurfaceGraphic surfaceGraphic;
     private Texture2D densityTexture;
     private RenderTexture densityRenderTexture;
-    private Texture2D densityColorTexture;
-    private RenderTexture densityColorRenderTexture;
-    private Texture2D densityUploadTexture;
-    private Color32[] densityPixels;
-    private Color32[] densityUploadPixels;
-    private Vector3[] densityVelocityFields;
-    private Vector4[] densityWeightedColors;
-    private Color32[] densityColorPixels;
+    private Texture2D opacityTexture;
+    private RenderTexture opacityRenderTexture;
+    private Texture2D liquidTopTexture;
+    private RenderTexture liquidTopRenderTexture;
+    private Texture2D liquidWeightsTexture;
+    private RenderTexture liquidWeightsRenderTexture;
+    private Texture2D liquidPaletteTexture;
+    private Color[] densityPixels;
+    private Color[] opacityPixels;
+    private Color[] liquidWeightPixels;
+    private Color32[] liquidTopPixels;
+    private float[] dropLiquidFractions;
     private Vector4[] computeDropData;
     private float[] computeDropRadii;
-    private Vector4[] computeDropColors;
     private float[] computeDropOpacities;
     private int[] activeDensityPixelIndices;
     private int activeDensityPixelCount;
     private int densityTextureWidth;
     private int densityTextureHeight;
-    private int densityUploadTextureWidth;
-    private int densityUploadTextureHeight;
+    private int liquidAtlasColumns;
+    private int liquidAtlasRows;
+    private int liquidAtlasWidth;
+    private int liquidAtlasHeight;
     private int densityComputePixelCount;
     private int clearAccumulationKernel;
     private int rasterizeDropsKernel;
     private int resolveDensityKernel;
+    private int clearLiquidWeightAccumulationKernel;
+    private int rasterizeLiquidWeightsKernel;
+    private int resolveLiquidWeightsKernel;
+    private int clearLiquidWeightsOutputKernel;
+    private int resolveLiquidTopKernel;
     private ComputeBuffer densityAccumulationBuffer;
-    private ComputeBuffer colorAccumulationBuffer;
+    private ComputeBuffer opacityAccumulationBuffer;
+    private ComputeBuffer liquidWeightAccumulationBuffer;
     private ComputeBuffer computeDropDataBuffer;
     private ComputeBuffer computeDropRadiusBuffer;
-    private ComputeBuffer computeDropColorBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
+    private ComputeBuffer computeDropLiquidFractionsBuffer;
+    private ComputeBuffer liquidTypeColorBuffer;
     private ComputeShader densityComputeShader;
-    private bool supportsPartialTextureCopy;
     private bool useComputeRendering;
     private bool graphicsDirty = true;
     private void CreateGraphics()
     {
         var width = maximumScreenX - minimumScreenX;
         var height = maximumScreenY - minimumScreenY;
+        if (liquidTypeCount > MaximumShaderLiquidTypes)
+        {
+            throw new InvalidOperationException(
+                $"The LovePreview liquid shader supports at most {MaximumShaderLiquidTypes} liquid types; "
+                + $"this transfer contains {liquidTypeCount}.");
+        }
+
         densityTextureWidth = Mathf.Clamp(
             Mathf.CeilToInt(width * DensityTexturePixelsPerUnit),
             128,
@@ -57,60 +77,68 @@ internal sealed partial class LiquidSimulation
             128,
             MaximumDensityTextureDimension);
         densityComputePixelCount = densityTextureWidth * densityTextureHeight;
+        var liquidTileCount = Mathf.Max(1, Mathf.CeilToInt(liquidTypeCount / 3f));
+        liquidAtlasColumns = Mathf.Max(
+            1,
+            Mathf.CeilToInt(Mathf.Sqrt(
+                liquidTileCount * (float)densityTextureHeight / densityTextureWidth)));
+        liquidAtlasRows = Mathf.CeilToInt(liquidTileCount / (float)liquidAtlasColumns);
+        liquidAtlasWidth = densityTextureWidth * liquidAtlasColumns;
+        liquidAtlasHeight = densityTextureHeight * liquidAtlasRows;
+        if (liquidAtlasWidth > SystemInfo.maxTextureSize
+            || liquidAtlasHeight > SystemInfo.maxTextureSize)
+        {
+            throw new InvalidOperationException(
+                $"The liquid-weight atlas ({liquidAtlasWidth}x{liquidAtlasHeight}) exceeds "
+                + $"the device texture limit ({SystemInfo.maxTextureSize}).");
+        }
+
         densityComputeShader = LiquidShaderAssets.DensityComputeShader;
         useComputeRendering = densityComputeShader
             && SystemInfo.supportsComputeShaders
+            && SystemInfo.SupportsRandomWriteOnRenderTextureFormat(RenderTextureFormat.ARGBHalf)
             && SystemInfo.SupportsRandomWriteOnRenderTextureFormat(RenderTextureFormat.ARGB32);
-
         if (useComputeRendering)
         {
-            densityRenderTexture = new RenderTexture(
+            densityRenderTexture = CreateFieldRenderTexture(
                 densityTextureWidth,
                 densityTextureHeight,
-                0,
+                RenderTextureFormat.ARGBHalf,
+                "LiquidDensity");
+            opacityRenderTexture = CreateFieldRenderTexture(
+                densityTextureWidth,
+                densityTextureHeight,
+                RenderTextureFormat.ARGBHalf,
+                "LiquidOpacity");
+            liquidWeightsRenderTexture = CreateFieldRenderTexture(
+                liquidAtlasWidth,
+                liquidAtlasHeight,
+                RenderTextureFormat.ARGBHalf,
+                "LiquidWeights");
+            liquidTopRenderTexture = CreateFieldRenderTexture(
+                densityTextureWidth,
+                densityTextureHeight,
                 RenderTextureFormat.ARGB32,
-                RenderTextureReadWrite.Linear)
+                "LiquidTop");
+            if (liquidTopRenderTexture)
             {
-                name = "LiquidDensity",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                enableRandomWrite = true,
-                useMipMap = false,
-                autoGenerateMips = false
-            };
-            if (!densityRenderTexture.Create())
-            {
-                UnityEngine.Object.Destroy(densityRenderTexture);
-                densityRenderTexture = null;
-                useComputeRendering = false;
+                liquidTopRenderTexture.filterMode = FilterMode.Point;
             }
-            if (useComputeRendering)
+
+            useComputeRendering = densityRenderTexture
+                && opacityRenderTexture
+                && liquidWeightsRenderTexture
+                && liquidTopRenderTexture;
+            if (!useComputeRendering)
             {
-                densityColorRenderTexture = new RenderTexture(
-                    densityTextureWidth,
-                    densityTextureHeight,
-                    0,
-                    RenderTextureFormat.ARGB32,
-                    RenderTextureReadWrite.Linear)
-                {
-                    name = "LiquidColor",
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp,
-                    enableRandomWrite = true,
-                    useMipMap = false,
-                    autoGenerateMips = false
-                };
-                if (!densityColorRenderTexture.Create())
-                {
-                    UnityEngine.Object.Destroy(densityRenderTexture);
-                    densityRenderTexture = null;
-                    UnityEngine.Object.Destroy(densityColorRenderTexture);
-                    densityColorRenderTexture = null;
-                    useComputeRendering = false;
-                }
+                DestroyFieldRenderTexture(ref densityRenderTexture);
+                DestroyFieldRenderTexture(ref opacityRenderTexture);
+                DestroyFieldRenderTexture(ref liquidWeightsRenderTexture);
+                DestroyFieldRenderTexture(ref liquidTopRenderTexture);
             }
         }
 
+        CreateLiquidPaletteTexture();
         if (useComputeRendering)
         {
             InitializeComputeRendering();
@@ -134,20 +162,28 @@ internal sealed partial class LiquidSimulation
         rect.anchoredPosition = new Vector2(
             (minimumScreenX + maximumScreenX) * 0.5f,
             (minimumScreenY + maximumScreenY) * 0.5f);
-        surfaceGraphic.color = new Color(0.16f, 0.5f, 0.95f, 1f);
+        surfaceGraphic.color = Color.white;
         surfaceGraphic.SetDensityTexture(useComputeRendering ? densityRenderTexture : densityTexture);
-        surfaceGraphic.SetLiquidColorTexture(
-            useComputeRendering ? densityColorRenderTexture : densityColorTexture);
-        surfaceGraphic.SetDensityUploadTexture(densityUploadTexture);
+        surfaceGraphic.SetSurfaceTextures(
+            useComputeRendering ? opacityRenderTexture : opacityTexture,
+            useComputeRendering ? liquidTopRenderTexture : liquidTopTexture,
+            useComputeRendering ? liquidWeightsRenderTexture : liquidWeightsTexture,
+            liquidPaletteTexture,
+            new Vector2(width, height),
+            new Vector2(1f / densityTextureWidth, 1f / densityTextureHeight),
+            new Vector2(liquidAtlasColumns, liquidAtlasRows),
+            liquidTypeCount);
         if (useComputeRendering)
         {
             surfaceGraphic.SetComputeBuffers(
                 densityAccumulationBuffer,
+                opacityAccumulationBuffer,
+                liquidWeightAccumulationBuffer,
                 computeDropDataBuffer,
                 computeDropRadiusBuffer,
-                computeDropColorBuffer,
                 computeDropOpacityBuffer,
-                colorAccumulationBuffer);
+                computeDropLiquidFractionsBuffer,
+                liquidTypeColorBuffer);
         }
         if (LiquidShaderAssets.SurfaceMaterial)
         {
@@ -174,7 +210,7 @@ internal sealed partial class LiquidSimulation
             graphicRect.pivot = new Vector2(0.5f, 0.5f);
             graphicRect.sizeDelta = new Vector2(width, height);
             graphicRect.anchoredPosition = screenCenter;
-            graphic.color = new Color(0.16f, 0.5f, 0.95f, 1f);
+            graphic.color = Color.white;
             graphic.raycastTarget = false;
             graphic.enabled = false;
             graphicRect.SetAsFirstSibling();
@@ -182,28 +218,102 @@ internal sealed partial class LiquidSimulation
         }
 
         DebugLog.Write(
-            $"Created liquid density surface ({densityTextureWidth}x{densityTextureHeight}) with material "
+            $"Created LovePreview liquid surface ({densityTextureWidth}x{densityTextureHeight}, "
+            + $"{liquidTypeCount} liquid types) with material "
             + $"'{(LiquidShaderAssets.SurfaceMaterial ? LiquidShaderAssets.SurfaceMaterial.name : "Unity UI default")}', "
             + $"compute rendering={(useComputeRendering ? "enabled" : "unavailable")}.");
     }
 
-    private void InitializeCpuRendering()
+    private static RenderTexture CreateFieldRenderTexture(
+        int width,
+        int height,
+        RenderTextureFormat format,
+        string textureName)
     {
-        densityPixels = new Color32[densityComputePixelCount];
-        densityVelocityFields = new Vector3[densityPixels.Length];
-        densityWeightedColors = new Vector4[densityPixels.Length];
-        densityColorPixels = new Color32[densityPixels.Length];
-        activeDensityPixelIndices = new int[densityPixels.Length];
-        for (var i = 0; i < densityPixels.Length; i++)
+        var texture = new RenderTexture(
+            width,
+            height,
+            0,
+            format,
+            RenderTextureReadWrite.Linear)
         {
-            densityPixels[i] = new Color32(0, 128, 128, 0);
-            densityColorPixels[i] = new Color32(41, 128, 243, 255);
+            name = textureName,
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            enableRandomWrite = true,
+            useMipMap = false,
+            autoGenerateMips = false
+        };
+        if (texture.Create())
+        {
+            return texture;
         }
 
+        UnityEngine.Object.Destroy(texture);
+        return null;
+    }
+
+    private static void DestroyFieldRenderTexture(ref RenderTexture texture)
+    {
+        if (!texture)
+        {
+            return;
+        }
+
+        texture.Release();
+        UnityEngine.Object.Destroy(texture);
+        texture = null;
+    }
+
+    private void CreateLiquidPaletteTexture()
+    {
+        var paletteWidth = Mathf.Max(1, liquidTypeCount);
+        var palettePixels = new Color[paletteWidth * 2];
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            palettePixels[type] = new Color(
+                liquidTypeColors[type].x,
+                liquidTypeColors[type].y,
+                liquidTypeColors[type].z,
+                liquidTypeColors[type].w);
+            var isMercury = string.Equals(
+                liquidIds[type],
+                "mercury",
+                StringComparison.OrdinalIgnoreCase);
+            palettePixels[paletteWidth + type] = new Color(
+                isMercury ? 1f : 0f,
+                0f,
+                isMercury ? 1f : 0f,
+                1f);
+        }
+
+        liquidPaletteTexture = new Texture2D(
+            paletteWidth,
+            2,
+            TextureFormat.RGBA32,
+            false,
+            true)
+        {
+            name = "LiquidPalette",
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        liquidPaletteTexture.SetPixels(palettePixels);
+        liquidPaletteTexture.Apply(false, false);
+    }
+
+    private void InitializeCpuRendering()
+    {
+        densityPixels = new Color[densityComputePixelCount];
+        opacityPixels = new Color[densityComputePixelCount];
+        liquidWeightPixels = new Color[liquidAtlasWidth * liquidAtlasHeight];
+        liquidTopPixels = new Color32[densityComputePixelCount];
+        dropLiquidFractions = new float[MaximumDrops * Mathf.Max(1, liquidTypeCount)];
+        activeDensityPixelIndices = new int[densityPixels.Length];
         densityTexture = new Texture2D(
             densityTextureWidth,
             densityTextureHeight,
-            TextureFormat.RGBA32,
+            TextureFormat.RGBAHalf,
             false,
             true)
         {
@@ -211,23 +321,50 @@ internal sealed partial class LiquidSimulation
             filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp
         };
-        supportsPartialTextureCopy = SystemInfo.copyTextureSupport != CopyTextureSupport.None;
-        densityTexture.SetPixels32(densityPixels);
+        densityTexture.SetPixels(densityPixels);
         densityTexture.Apply(false, false);
 
-        densityColorTexture = new Texture2D(
+        opacityTexture = new Texture2D(
+            densityTextureWidth,
+            densityTextureHeight,
+            TextureFormat.RGBAHalf,
+            false,
+            true)
+        {
+            name = "LiquidOpacity",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        opacityTexture.SetPixels(opacityPixels);
+        opacityTexture.Apply(false, false);
+
+        liquidWeightsTexture = new Texture2D(
+            liquidAtlasWidth,
+            liquidAtlasHeight,
+            TextureFormat.RGBAHalf,
+            false,
+            true)
+        {
+            name = "LiquidWeights",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        liquidWeightsTexture.SetPixels(liquidWeightPixels);
+        liquidWeightsTexture.Apply(false, false);
+
+        liquidTopTexture = new Texture2D(
             densityTextureWidth,
             densityTextureHeight,
             TextureFormat.RGBA32,
             false,
             true)
         {
-            name = "LiquidColor",
-            filterMode = FilterMode.Bilinear,
+            name = "LiquidTop",
+            filterMode = FilterMode.Point,
             wrapMode = TextureWrapMode.Clamp
         };
-        densityColorTexture.SetPixels32(densityColorPixels);
-        densityColorTexture.Apply(false, false);
+        liquidTopTexture.SetPixels32(liquidTopPixels);
+        liquidTopTexture.Apply(false, false);
     }
 
     private void InitializeComputeRendering()
@@ -235,35 +372,107 @@ internal sealed partial class LiquidSimulation
         clearAccumulationKernel = densityComputeShader.FindKernel("ClearAccumulation");
         rasterizeDropsKernel = densityComputeShader.FindKernel("RasterizeDrops");
         resolveDensityKernel = densityComputeShader.FindKernel("ResolveDensity");
+        clearLiquidWeightAccumulationKernel =
+            densityComputeShader.FindKernel("ClearLiquidWeightAccumulation");
+        rasterizeLiquidWeightsKernel =
+            densityComputeShader.FindKernel("RasterizeLiquidWeights");
+        resolveLiquidWeightsKernel =
+            densityComputeShader.FindKernel("ResolveLiquidWeights");
+        clearLiquidWeightsOutputKernel =
+            densityComputeShader.FindKernel("ClearLiquidWeightsOutput");
+        resolveLiquidTopKernel = densityComputeShader.FindKernel("ResolveLiquidTop");
+        var typeBufferLength = Mathf.Max(1, liquidTypeCount);
         densityAccumulationBuffer = new ComputeBuffer(
             densityComputePixelCount,
             sizeof(int) * 4,
             ComputeBufferType.Structured);
-        colorAccumulationBuffer = new ComputeBuffer(
+        opacityAccumulationBuffer = new ComputeBuffer(
+            densityComputePixelCount,
+            sizeof(int),
+            ComputeBufferType.Structured);
+        liquidWeightAccumulationBuffer = new ComputeBuffer(
             densityComputePixelCount,
             sizeof(int) * 4,
             ComputeBufferType.Structured);
         computeDropDataBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
         computeDropRadiusBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
-        computeDropColorBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
         computeDropOpacityBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
+        computeDropLiquidFractionsBuffer = new ComputeBuffer(
+            MaximumDrops * typeBufferLength,
+            sizeof(float),
+            ComputeBufferType.Structured);
+        liquidTypeColorBuffer = new ComputeBuffer(
+            typeBufferLength,
+            sizeof(float) * 4,
+            ComputeBufferType.Structured);
+        if (liquidTypeCount > 0)
+        {
+            liquidTypeColorBuffer.SetData(liquidTypeColors, 0, 0, liquidTypeCount);
+        }
+        else
+        {
+            liquidTypeColorBuffer.SetData(new[] { Vector4.zero });
+        }
+
         computeDropData = new Vector4[MaximumDrops];
         computeDropRadii = new float[MaximumDrops];
-        computeDropColors = new Vector4[MaximumDrops];
         computeDropOpacities = new float[MaximumDrops];
+        dropLiquidFractions = new float[MaximumDrops * typeBufferLength];
 
         densityComputeShader.SetBuffer(clearAccumulationKernel, "_Accumulation", densityAccumulationBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_Accumulation", densityAccumulationBuffer);
-        densityComputeShader.SetBuffer(clearAccumulationKernel, "_ColorAccumulation", colorAccumulationBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_ColorAccumulation", colorAccumulationBuffer);
+        densityComputeShader.SetBuffer(clearAccumulationKernel, "_OpacityAccumulation", opacityAccumulationBuffer);
+        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_OpacityAccumulation", opacityAccumulationBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropData", computeDropDataBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropRadii", computeDropRadiusBuffer);
-        densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropColors", computeDropColorBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropOpacities", computeDropOpacityBuffer);
         densityComputeShader.SetBuffer(resolveDensityKernel, "_Accumulation", densityAccumulationBuffer);
-        densityComputeShader.SetBuffer(resolveDensityKernel, "_ColorAccumulation", colorAccumulationBuffer);
+        densityComputeShader.SetBuffer(resolveDensityKernel, "_OpacityAccumulation", opacityAccumulationBuffer);
         densityComputeShader.SetTexture(resolveDensityKernel, "_DensityOutput", densityRenderTexture);
-        densityComputeShader.SetTexture(resolveDensityKernel, "_ColorOutput", densityColorRenderTexture);
+        densityComputeShader.SetTexture(resolveDensityKernel, "_OpacityOutput", opacityRenderTexture);
+
+        densityComputeShader.SetBuffer(
+            clearLiquidWeightAccumulationKernel,
+            "_LiquidWeightAccumulation",
+            liquidWeightAccumulationBuffer);
+        densityComputeShader.SetBuffer(
+            rasterizeLiquidWeightsKernel,
+            "_LiquidWeightAccumulation",
+            liquidWeightAccumulationBuffer);
+        densityComputeShader.SetBuffer(rasterizeLiquidWeightsKernel, "_DropData", computeDropDataBuffer);
+        densityComputeShader.SetBuffer(rasterizeLiquidWeightsKernel, "_DropRadii", computeDropRadiusBuffer);
+        densityComputeShader.SetBuffer(
+            rasterizeLiquidWeightsKernel,
+            "_DropLiquidFractions",
+            computeDropLiquidFractionsBuffer);
+        densityComputeShader.SetBuffer(
+            rasterizeLiquidWeightsKernel,
+            "_LiquidTypeColors",
+            liquidTypeColorBuffer);
+        densityComputeShader.SetTexture(
+            clearLiquidWeightsOutputKernel,
+            "_LiquidWeightsOutput",
+            liquidWeightsRenderTexture);
+        densityComputeShader.SetTexture(
+            resolveLiquidWeightsKernel,
+            "_LiquidWeightsOutput",
+            liquidWeightsRenderTexture);
+        densityComputeShader.SetBuffer(
+            resolveLiquidWeightsKernel,
+            "_LiquidWeightAccumulation",
+            liquidWeightAccumulationBuffer);
+        densityComputeShader.SetTexture(
+            resolveLiquidTopKernel,
+            "_LiquidWeightsInput",
+            liquidWeightsRenderTexture);
+        densityComputeShader.SetTexture(
+            resolveLiquidTopKernel,
+            "_LiquidTopOutput",
+            liquidTopRenderTexture);
+        densityComputeShader.SetInt("_AtlasColumns", liquidAtlasColumns);
+        densityComputeShader.SetInt("_AtlasWidth", liquidAtlasWidth);
+        densityComputeShader.SetInt("_AtlasHeight", liquidAtlasHeight);
+        densityComputeShader.SetInt("_LiquidTypeCount", liquidTypeCount);
         densityComputeShader.SetInt("_TextureWidth", densityTextureWidth);
         densityComputeShader.SetInt("_TextureHeight", densityTextureHeight);
         densityComputeShader.SetInt("_PixelCount", densityComputePixelCount);
@@ -298,19 +507,19 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        var minimumX = densityTextureWidth;
-        var minimumY = densityTextureHeight;
-        var maximumX = -1;
-        var maximumY = -1;
+        BuildDropLiquidFractions();
         for (var index = 0; index < activeDensityPixelCount; index++)
         {
             var pixelIndex = activeDensityPixelIndices[index];
-            densityPixels[pixelIndex] = new Color32(0, 128, 128, 0);
-            densityVelocityFields[pixelIndex] = Vector3.zero;
-            densityWeightedColors[pixelIndex] = Vector4.zero;
-            densityColorPixels[pixelIndex] = new Color32(41, 128, 243, 255);
-            IncludeDensityPixel(pixelIndex, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
+            densityPixels[pixelIndex] = Color.clear;
+            opacityPixels[pixelIndex] = Color.clear;
+            liquidTopPixels[pixelIndex] = new Color32(0, 0, 0, 0);
+            for (var tile = 0; tile < liquidAtlasRows * liquidAtlasColumns; tile++)
+            {
+                liquidWeightPixels[GetAtlasPixelIndex(pixelIndex, tile)] = Color.clear;
+            }
         }
+
         activeDensityPixelCount = 0;
 
         var xScale = (densityTextureWidth - 1) / (maximumScreenX - minimumScreenX);
@@ -320,12 +529,11 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             var position = positions[drop];
-            var transitioning = false;
             var dropRadius = GetDropRadius(drop);
             var supportRadius = dropRadius * 2.2f;
             var supportRadiusSquared = supportRadius * supportRadius;
             var inverseSupportRadiusSquared = 1f / supportRadiusSquared;
-            var velocity = transitioning ? Vector2.zero : velocities[drop];
+            var velocity = velocities[drop];
             var speed = velocity.magnitude;
             var hasDirection = speed > 0.001f;
             var direction = hasDirection ? velocity / speed : Vector2.zero;
@@ -369,76 +577,106 @@ internal sealed partial class LiquidSimulation
                     }
 
                     var pixelIndex = row + x;
-                    var velocityField = densityVelocityFields[pixelIndex];
-                    if (velocityField.x <= 0f)
+                    var densityField = densityPixels[pixelIndex];
+                    if (densityField.r <= 0f)
                     {
                         activeDensityPixelIndices[activeDensityPixelCount++] = pixelIndex;
-                        IncludeDensityPixel(pixelIndex, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
                     }
 
-                    var density = Mathf.Min(
-                        byte.MaxValue,
-                        densityPixels[pixelIndex].r + Mathf.RoundToInt(contribution * byte.MaxValue));
-                    densityPixels[pixelIndex].r = (byte)density;
+                    var velocityRatio = new Vector2(
+                        Mathf.Clamp(velocity.x / MaximumEncodedVelocity, -1f, 1f),
+                        Mathf.Clamp(velocity.y / MaximumEncodedVelocity, -1f, 1f));
+                    densityField.r += contribution;
+                    densityField.g += (velocityRatio.x * 0.5f + 0.5f) * contribution;
+                    densityField.b += (velocityRatio.y * 0.5f + 0.5f) * contribution;
+                    densityField.a += Mathf.Clamp01(speed / MaximumEncodedVelocity) * contribution;
+                    densityPixels[pixelIndex] = densityField;
 
-                    velocityField.x += contribution;
-                    velocityField.y += velocity.x * contribution;
-                    velocityField.z += velocity.y * contribution;
-                    densityVelocityFields[pixelIndex] = velocityField;
-                    var weightedColor = densityWeightedColors[pixelIndex];
-                    weightedColor.x += dropColors[drop].x * contribution;
-                    weightedColor.y += dropColors[drop].y * contribution;
-                    weightedColor.z += dropColors[drop].z * contribution;
-                    weightedColor.w += contribution;
-                    densityWeightedColors[pixelIndex] = weightedColor;
+                    var opacityField = opacityPixels[pixelIndex];
+                    opacityField.r += dropColors[drop].w * contribution;
+                    opacityPixels[pixelIndex] = opacityField;
+
+                    var typeOffset = drop * Mathf.Max(1, liquidTypeCount);
+                    for (var type = 0; type < liquidTypeCount; type++)
+                    {
+                        var fraction = dropLiquidFractions[typeOffset + type];
+                        if (fraction <= 0f)
+                        {
+                            continue;
+                        }
+
+                        var weight = contribution * fraction * liquidTypeColors[type].w;
+                        var atlasPixel = GetAtlasPixelIndex(pixelIndex, type / 3);
+                        var packedWeights = liquidWeightPixels[atlasPixel];
+                        switch (type % 3)
+                        {
+                            case 0:
+                                packedWeights.r += weight;
+                                break;
+                            case 1:
+                                packedWeights.g += weight;
+                                break;
+                            default:
+                                packedWeights.b += weight;
+                                break;
+                        }
+
+                        liquidWeightPixels[atlasPixel] = packedWeights;
+                    }
                 }
             }
         }
 
         for (var index = 0; index < activeDensityPixelCount; index++)
         {
-            var i = activeDensityPixelIndices[index];
-            var velocityWeight = densityVelocityFields[i].x;
-            var averageVelocityX = Mathf.Clamp(
-                densityVelocityFields[i].y / velocityWeight / MaximumEncodedVelocity,
-                -1f,
-                1f);
-            var averageVelocityY = Mathf.Clamp(
-                densityVelocityFields[i].z / velocityWeight / MaximumEncodedVelocity,
-                -1f,
-                1f);
-            densityPixels[i].g = (byte)Mathf.RoundToInt((averageVelocityX * 0.5f + 0.5f) * byte.MaxValue);
-            densityPixels[i].b = (byte)Mathf.RoundToInt((averageVelocityY * 0.5f + 0.5f) * byte.MaxValue);
-            densityPixels[i].a = byte.MaxValue;
-            var weightedColor = densityWeightedColors[i];
-            if (weightedColor.w > 0.0001f)
+            var pixelIndex = activeDensityPixelIndices[index];
+            var firstWeight = 0f;
+            var secondWeight = 0f;
+            var firstLiquid = 0;
+            var secondLiquid = 0;
+            for (var type = 0; type < liquidTypeCount; type++)
             {
-                densityColorPixels[i] = new Color32(
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.x / weightedColor.w) * byte.MaxValue),
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.y / weightedColor.w) * byte.MaxValue),
-                    (byte)Mathf.RoundToInt(Mathf.Clamp01(weightedColor.z / weightedColor.w) * byte.MaxValue),
-                    byte.MaxValue);
+                var weight = GetLiquidWeight(pixelIndex, type);
+                if (weight > firstWeight)
+                {
+                    secondWeight = firstWeight;
+                    secondLiquid = firstLiquid;
+                    firstWeight = weight;
+                    firstLiquid = type;
+                }
+                else if (weight > secondWeight)
+                {
+                    secondWeight = weight;
+                    secondLiquid = type;
+                }
             }
+
+            liquidTopPixels[pixelIndex] = new Color32(
+                (byte)firstLiquid,
+                0,
+                (byte)secondLiquid,
+                0);
         }
 
-        if (maximumX >= minimumX && maximumY >= minimumY)
-        {
-            UploadDensityRegion(minimumX, minimumY, maximumX, maximumY);
-            UploadLiquidColorRegion(minimumX, minimumY, maximumX, maximumY);
-        }
+        densityTexture.SetPixels(densityPixels);
+        densityTexture.Apply(false, false);
+        opacityTexture.SetPixels(opacityPixels);
+        opacityTexture.Apply(false, false);
+        liquidWeightsTexture.SetPixels(liquidWeightPixels);
+        liquidWeightsTexture.Apply(false, false);
+        liquidTopTexture.SetPixels32(liquidTopPixels);
+        liquidTopTexture.Apply(false, false);
     }
 
     private void UpdateComputeGraphics()
     {
+        BuildDropLiquidFractions();
         for (var i = 0; i < count; i++)
         {
-            var transitioning = false;
             var position = positions[i];
-            var velocity = transitioning ? Vector2.zero : velocities[i];
+            var velocity = velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
             computeDropRadii[i] = GetDropRadius(i);
-            computeDropColors[i] = dropColors[i];
-            computeDropColors[i].w = 1f;
             computeDropOpacities[i] = dropColors[i].w;
         }
 
@@ -446,8 +684,12 @@ internal sealed partial class LiquidSimulation
         {
             computeDropDataBuffer.SetData(computeDropData, 0, 0, count);
             computeDropRadiusBuffer.SetData(computeDropRadii, 0, 0, count);
-            computeDropColorBuffer.SetData(computeDropColors, 0, 0, count);
             computeDropOpacityBuffer.SetData(computeDropOpacities, 0, 0, count);
+            computeDropLiquidFractionsBuffer.SetData(
+                dropLiquidFractions,
+                0,
+                0,
+                count * Mathf.Max(1, liquidTypeCount));
         }
 
         densityComputeShader.SetInt("_DropCount", count);
@@ -462,164 +704,94 @@ internal sealed partial class LiquidSimulation
             (densityTextureWidth + 7) / 8,
             (densityTextureHeight + 7) / 8,
             1);
-    }
-    private void IncludeDensityPixel(
-        int pixelIndex,
-        ref int minimumX,
-        ref int minimumY,
-        ref int maximumX,
-        ref int maximumY)
-    {
-        var x = pixelIndex % densityTextureWidth;
-        var y = pixelIndex / densityTextureWidth;
-        minimumX = Mathf.Min(minimumX, x);
-        minimumY = Mathf.Min(minimumY, y);
-        maximumX = Mathf.Max(maximumX, x);
-        maximumY = Mathf.Max(maximumY, y);
-    }
 
-    private void UploadDensityRegion(int minimumX, int minimumY, int maximumX, int maximumY)
-    {
-        var width = maximumX - minimumX + 1;
-        var height = maximumY - minimumY + 1;
-        var textureArea = densityTextureWidth * densityTextureHeight;
-        if (!supportsPartialTextureCopy || width * height >= textureArea)
+        densityComputeShader.Dispatch(
+            clearLiquidWeightsOutputKernel,
+            (liquidAtlasWidth + 7) / 8,
+            (liquidAtlasHeight + 7) / 8,
+            1);
+        var liquidTileCount = Mathf.CeilToInt(liquidTypeCount / 3f);
+        for (var tile = 0; tile < liquidTileCount; tile++)
         {
-            densityTexture.SetPixels32(densityPixels);
-            densityTexture.Apply(false, false);
-            return;
+            densityComputeShader.SetInt("_LiquidTileIndex", tile);
+            densityComputeShader.SetInt("_LiquidTileX", tile % liquidAtlasColumns);
+            densityComputeShader.SetInt("_LiquidTileY", tile / liquidAtlasColumns);
+            densityComputeShader.Dispatch(
+                clearLiquidWeightAccumulationKernel,
+                (densityComputePixelCount + 255) / 256,
+                1,
+                1);
+            if (count > 0)
+            {
+                densityComputeShader.Dispatch(rasterizeLiquidWeightsKernel, count, 1, 1);
+            }
+
+            densityComputeShader.Dispatch(
+                resolveLiquidWeightsKernel,
+                (densityTextureWidth + 7) / 8,
+                (densityTextureHeight + 7) / 8,
+                1);
         }
 
-        EnsureDensityUploadTexture(width, height);
-        if (densityUploadPixels.Length >= textureArea)
-        {
-            densityTexture.SetPixels32(densityPixels);
-            densityTexture.Apply(false, false);
-            return;
-        }
-
-        for (var y = 0; y < height; y++)
-        {
-            Array.Copy(
-                densityPixels,
-                (minimumY + y) * densityTextureWidth + minimumX,
-                densityUploadPixels,
-                y * densityUploadTextureWidth,
-                width);
-        }
-
-        densityUploadTexture.SetPixels32(densityUploadPixels);
-        densityUploadTexture.Apply(false, false);
-        Graphics.CopyTexture(
-            densityUploadTexture,
-            0,
-            0,
-            0,
-            0,
-            width,
-            height,
-            densityTexture,
-            0,
-            0,
-            minimumX,
-            minimumY);
+        densityComputeShader.Dispatch(
+            resolveLiquidTopKernel,
+            (densityTextureWidth + 7) / 8,
+            (densityTextureHeight + 7) / 8,
+            1);
     }
-
-    private void UploadLiquidColorRegion(
-        int minimumX,
-        int minimumY,
-        int maximumX,
-        int maximumY)
+    private void BuildDropLiquidFractions()
     {
-        UploadColorTextureRegion(
-            densityColorTexture,
-            densityColorPixels,
-            minimumX,
-            minimumY,
-            maximumX,
-            maximumY);
+        var typeStride = Mathf.Max(1, liquidTypeCount);
+        Array.Clear(dropLiquidFractions, 0, count * typeStride);
+        for (var drop = 0; drop < count; drop++)
+        {
+            var offset = drop * typeStride;
+            var totalAmount = 0f;
+            for (var unit = dropUnitHeads[drop]; unit >= 0; unit = unitNext[unit])
+            {
+                for (var component = unitComponentHeads[unit];
+                    component >= 0;
+                    component = componentNext[component])
+                {
+                    var amount = componentAmounts[component];
+                    dropLiquidFractions[offset + componentTypeIndices[component]] += amount;
+                    totalAmount += amount;
+                }
+            }
+
+            if (totalAmount <= 0f)
+            {
+                continue;
+            }
+
+            for (var type = 0; type < liquidTypeCount; type++)
+            {
+                dropLiquidFractions[offset + type] /= totalAmount;
+            }
+        }
     }
 
-    private void UploadColorTextureRegion(
-        Texture2D texture,
-        Color32[] pixels,
-        int minimumX,
-        int minimumY,
-        int maximumX,
-        int maximumY)
+    private int GetAtlasPixelIndex(int fieldPixelIndex, int tileIndex)
     {
-        var width = maximumX - minimumX + 1;
-        var height = maximumY - minimumY + 1;
-        var textureArea = densityTextureWidth * densityTextureHeight;
-        if (!supportsPartialTextureCopy || width * height >= textureArea)
-        {
-            texture.SetPixels32(pixels);
-            texture.Apply(false, false);
-            return;
-        }
-
-        EnsureDensityUploadTexture(width, height);
-        if (densityUploadPixels.Length >= textureArea)
-        {
-            texture.SetPixels32(pixels);
-            texture.Apply(false, false);
-            return;
-        }
-
-        for (var y = 0; y < height; y++)
-        {
-            Array.Copy(
-                pixels,
-                (minimumY + y) * densityTextureWidth + minimumX,
-                densityUploadPixels,
-                y * densityUploadTextureWidth,
-                width);
-        }
-
-        densityUploadTexture.SetPixels32(densityUploadPixels);
-        densityUploadTexture.Apply(false, false);
-        Graphics.CopyTexture(
-            densityUploadTexture,
-            0,
-            0,
-            0,
-            0,
-            width,
-            height,
-            texture,
-            0,
-            0,
-            minimumX,
-            minimumY);
+        var fieldX = fieldPixelIndex % densityTextureWidth;
+        var fieldY = fieldPixelIndex / densityTextureWidth;
+        var atlasX = tileIndex % liquidAtlasColumns * densityTextureWidth + fieldX;
+        var atlasY = tileIndex / liquidAtlasColumns * densityTextureHeight + fieldY;
+        return atlasY * liquidAtlasWidth + atlasX;
     }
 
-    private void EnsureDensityUploadTexture(int width, int height)
+    private float GetLiquidWeight(int fieldPixelIndex, int liquidIndex)
     {
-        if (densityUploadTextureWidth >= width && densityUploadTextureHeight >= height)
+        var packed = liquidWeightPixels[GetAtlasPixelIndex(fieldPixelIndex, liquidIndex / 3)];
+        switch (liquidIndex % 3)
         {
-            return;
+            case 0:
+                return packed.r;
+            case 1:
+                return packed.g;
+            default:
+                return packed.b;
         }
-
-        densityUploadTextureWidth = Mathf.Max(densityUploadTextureWidth, width);
-        densityUploadTextureHeight = Mathf.Max(densityUploadTextureHeight, height);
-        densityUploadPixels = new Color32[densityUploadTextureWidth * densityUploadTextureHeight];
-        if (densityUploadTexture)
-        {
-            UnityEngine.Object.Destroy(densityUploadTexture);
-        }
-
-        densityUploadTexture = new Texture2D(
-            densityUploadTextureWidth,
-            densityUploadTextureHeight,
-            TextureFormat.RGBA32,
-            false,
-            true)
-        {
-            name = "LiquidDensityUpload",
-            filterMode = FilterMode.Point,
-            wrapMode = TextureWrapMode.Clamp
-        };
-        surfaceGraphic.SetDensityUploadTexture(densityUploadTexture);
     }
 
     private void UpdateIndividualDropGraphics()
@@ -646,16 +818,27 @@ internal sealed partial class LiquidSimulation
 internal sealed class LiquidSurfaceGraphic : MaskableGraphic
 {
     private Texture densityTexture;
-    private Texture liquidColorTexture;
-    private Texture2D densityUploadTexture;
+    private Texture opacityTexture;
+    private Texture liquidTopTexture;
+    private Texture liquidWeightsTexture;
+    private Texture2D liquidPaletteTexture;
     private RenderTexture densityRenderTexture;
+    private RenderTexture opacityRenderTexture;
+    private RenderTexture liquidTopRenderTexture;
+    private RenderTexture liquidWeightsRenderTexture;
     private ComputeBuffer densityAccumulationBuffer;
-    private ComputeBuffer colorAccumulationBuffer;
+    private ComputeBuffer opacityAccumulationBuffer;
+    private ComputeBuffer liquidWeightAccumulationBuffer;
     private ComputeBuffer computeDropDataBuffer;
     private ComputeBuffer computeDropRadiusBuffer;
-    private ComputeBuffer computeDropColorBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
+    private ComputeBuffer computeDropLiquidFractionsBuffer;
+    private ComputeBuffer liquidTypeColorBuffer;
     private Material surfaceMaterial;
+    private Vector2 tankSize;
+    private Vector2 fieldTexelSize;
+    private Vector2 atlasGrid;
+    private int liquidCount;
 
     public override Texture mainTexture => densityTexture ? densityTexture : s_WhiteTexture;
 
@@ -663,56 +846,84 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     {
         densityTexture = texture;
         densityRenderTexture = texture as RenderTexture;
+        if (surfaceMaterial)
+        {
+            surfaceMaterial.SetTexture("_MainTex", texture);
+        }
+
         SetVerticesDirty();
     }
 
-    internal void SetLiquidColorTexture(Texture texture)
+    internal void SetSurfaceTextures(
+        Texture opacityField,
+        Texture liquidTopField,
+        Texture liquidWeights,
+        Texture2D liquidPalette,
+        Vector2 surfaceSize,
+        Vector2 texelSize,
+        Vector2 weightAtlasGrid,
+        int typeCount)
     {
-        liquidColorTexture = texture;
-        if (surfaceMaterial)
-        {
-            surfaceMaterial.SetTexture("_LiquidColorTex", texture);
-        }
+        opacityTexture = opacityField;
+        opacityRenderTexture = opacityField as RenderTexture;
+        liquidTopTexture = liquidTopField;
+        liquidTopRenderTexture = liquidTopField as RenderTexture;
+        liquidWeightsTexture = liquidWeights;
+        liquidWeightsRenderTexture = liquidWeights as RenderTexture;
+        liquidPaletteTexture = liquidPalette;
+        tankSize = surfaceSize;
+        fieldTexelSize = texelSize;
+        atlasGrid = weightAtlasGrid;
+        liquidCount = typeCount;
+        ApplySurfaceTextures();
     }
 
     internal void SetSurfaceMaterial(Material material)
     {
         surfaceMaterial = material;
         this.material = material;
-        if (liquidColorTexture)
-        {
-            surfaceMaterial.SetTexture("_LiquidColorTex", liquidColorTexture);
-        }
+        ApplySurfaceTextures();
     }
 
-    internal void SetColorTransitionSharpness(float sharpness)
+    private void ApplySurfaceTextures()
     {
-        if (surfaceMaterial)
+        if (!surfaceMaterial)
         {
-            surfaceMaterial.SetFloat("_ColorTransitionSharpness", sharpness);
-            SetMaterialDirty();
+            return;
         }
-    }
 
-    internal void SetDensityUploadTexture(Texture2D texture)
-    {
-        densityUploadTexture = texture;
+        surfaceMaterial.SetTexture("_MainTex", densityTexture);
+        surfaceMaterial.SetTexture("_OpacityField", opacityTexture);
+        surfaceMaterial.SetTexture("_LiquidTopField", liquidTopTexture);
+        surfaceMaterial.SetTexture("_LiquidWeights", liquidWeightsTexture);
+        surfaceMaterial.SetTexture("_LiquidPalette", liquidPaletteTexture);
+        surfaceMaterial.SetVector("_TankSize", new Vector4(tankSize.x, tankSize.y, 0f, 0f));
+        surfaceMaterial.SetVector(
+            "_FieldTexelSize",
+            new Vector4(fieldTexelSize.x, fieldTexelSize.y, 0f, 0f));
+        surfaceMaterial.SetVector("_AtlasGrid", new Vector4(atlasGrid.x, atlasGrid.y, 0f, 0f));
+        surfaceMaterial.SetFloat("_LiquidCount", liquidCount);
+        SetMaterialDirty();
     }
 
     internal void SetComputeBuffers(
-        ComputeBuffer accumulation,
+        ComputeBuffer densityAccumulation,
+        ComputeBuffer opacityAccumulation,
+        ComputeBuffer liquidWeightAccumulation,
         ComputeBuffer dropData,
         ComputeBuffer dropRadii,
-        ComputeBuffer dropColors,
         ComputeBuffer dropOpacities,
-        ComputeBuffer colorAccumulation)
+        ComputeBuffer dropLiquidFractions,
+        ComputeBuffer liquidTypeColors)
     {
-        densityAccumulationBuffer = accumulation;
+        densityAccumulationBuffer = densityAccumulation;
+        opacityAccumulationBuffer = opacityAccumulation;
+        liquidWeightAccumulationBuffer = liquidWeightAccumulation;
         computeDropDataBuffer = dropData;
         computeDropRadiusBuffer = dropRadii;
-        computeDropColorBuffer = dropColors;
         computeDropOpacityBuffer = dropOpacities;
-        colorAccumulationBuffer = colorAccumulation;
+        computeDropLiquidFractionsBuffer = dropLiquidFractions;
+        liquidTypeColorBuffer = liquidTypeColors;
     }
 
     protected override void OnPopulateMesh(VertexHelper vertexHelper)
@@ -738,47 +949,41 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
 
     protected override void OnDestroy()
     {
-        if (densityRenderTexture)
+        DestroyOwnedTexture(densityTexture, densityRenderTexture);
+        DestroyOwnedTexture(opacityTexture, opacityRenderTexture);
+        DestroyOwnedTexture(liquidTopTexture, liquidTopRenderTexture);
+        DestroyOwnedTexture(liquidWeightsTexture, liquidWeightsRenderTexture);
+        if (liquidPaletteTexture)
         {
-            densityRenderTexture.Release();
-            Destroy(densityRenderTexture);
-            densityRenderTexture = null;
-            densityTexture = null;
-        }
-        else if (densityTexture)
-        {
-            Destroy(densityTexture);
-            densityTexture = null;
+            Destroy(liquidPaletteTexture);
+            liquidPaletteTexture = null;
         }
 
-        if (densityUploadTexture)
-        {
-            Destroy(densityUploadTexture);
-            densityUploadTexture = null;
-        }
-        if (liquidColorTexture is RenderTexture colorRenderTexture)
-        {
-            colorRenderTexture.Release();
-            Destroy(colorRenderTexture);
-        }
-        else if (liquidColorTexture)
-        {
-            Destroy(liquidColorTexture);
-        }
-        liquidColorTexture = null;
+        densityTexture = null;
+        opacityTexture = null;
+        liquidTopTexture = null;
+        liquidWeightsTexture = null;
+        densityRenderTexture = null;
+        opacityRenderTexture = null;
+        liquidTopRenderTexture = null;
+        liquidWeightsRenderTexture = null;
 
         densityAccumulationBuffer?.Release();
         densityAccumulationBuffer = null;
-        colorAccumulationBuffer?.Release();
-        colorAccumulationBuffer = null;
+        opacityAccumulationBuffer?.Release();
+        opacityAccumulationBuffer = null;
+        liquidWeightAccumulationBuffer?.Release();
+        liquidWeightAccumulationBuffer = null;
         computeDropDataBuffer?.Release();
         computeDropDataBuffer = null;
         computeDropRadiusBuffer?.Release();
         computeDropRadiusBuffer = null;
-        computeDropColorBuffer?.Release();
-        computeDropColorBuffer = null;
         computeDropOpacityBuffer?.Release();
         computeDropOpacityBuffer = null;
+        computeDropLiquidFractionsBuffer?.Release();
+        computeDropLiquidFractionsBuffer = null;
+        liquidTypeColorBuffer?.Release();
+        liquidTypeColorBuffer = null;
         if (surfaceMaterial)
         {
             Destroy(surfaceMaterial);
@@ -786,6 +991,19 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         }
 
         base.OnDestroy();
+    }
+
+    private static void DestroyOwnedTexture(Texture texture, RenderTexture renderTexture)
+    {
+        if (renderTexture)
+        {
+            renderTexture.Release();
+            UnityEngine.Object.Destroy(renderTexture);
+        }
+        else if (texture)
+        {
+            UnityEngine.Object.Destroy(texture);
+        }
     }
 }
 

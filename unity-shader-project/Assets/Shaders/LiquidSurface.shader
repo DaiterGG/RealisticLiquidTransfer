@@ -2,18 +2,31 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 {
     Properties
     {
-        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
-        _LiquidColorTex ("Liquid Color Texture", 2D) = "white" {}
-        _Color ("Liquid Color", Color) = (0.16, 0.5, 0.95, 1)
-        _ColorTransitionSharpness ("Color Transition Sharpness", Float) = 2
-
+        [PerRendererData] _MainTex ("Density Field", 2D) = "black" {}
+        _OpacityField ("Opacity Field", 2D) = "black" {}
+        _LiquidTopField ("Top Liquid Field", 2D) = "black" {}
+        _LiquidWeights ("Liquid Weights", 2D) = "black" {}
+        _LiquidPalette ("Liquid Palette", 2D) = "white" {}
+        _TankSize ("Tank Size", Vector) = (1, 1, 0, 0)
+        _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
+        _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
+        _LiquidCount ("Liquid Count", Float) = 1
+        _MercuryMotionStart ("Mercury Motion Start", Float) = 0
+        _MercuryMotionRange ("Mercury Motion Range", Float) = 0.7
+        _MercuryReflection ("Mercury Reflection", Float) = 0
+        _MercuryEdgeReflection ("Mercury Edge Reflection", Float) = 1
+        _MercuryBlackLevel ("Mercury Black Level", Float) = 1.324608
+        _MercuryWhiteLevel ("Mercury White Level", Float) = 0.806284
+        _MercuryCycleCount ("Mercury Cycle Count", Float) = 2
+        _MercuryCycleStrength ("Mercury Cycle Strength", Float) = 0.240838
+        _MercuryCycleShape ("Mercury Cycle Shape", Float) = 0.732331
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
         _StencilOp ("Stencil Operation", Float) = 0
         _StencilWriteMask ("Stencil Write Mask", Float) = 255
         _StencilReadMask ("Stencil Read Mask", Float) = 255
         _ColorMask ("Color Mask", Float) = 15
-        [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use Alpha Clip", Float) = 0
+        [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use UI Alpha Clip", Float) = 0
     }
 
     SubShader
@@ -50,6 +63,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             Tags { "LightMode" = "SRPDefaultUnlit" }
 
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
@@ -59,11 +73,25 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             #include "UnityUI.cginc"
 
             sampler2D _MainTex;
-            sampler2D _LiquidColorTex;
+            sampler2D _OpacityField;
+            sampler2D _LiquidTopField;
+            sampler2D _LiquidWeights;
+            sampler2D _LiquidPalette;
             float4 _MainTex_TexelSize;
-            float4 _Color;
             float4 _ClipRect;
-            float _ColorTransitionSharpness;
+            float4 _TankSize;
+            float4 _FieldTexelSize;
+            float4 _AtlasGrid;
+            float _LiquidCount;
+            float _MercuryMotionStart;
+            float _MercuryMotionRange;
+            float _MercuryReflection;
+            float _MercuryEdgeReflection;
+            float _MercuryBlackLevel;
+            float _MercuryWhiteLevel;
+            float _MercuryCycleCount;
+            float _MercuryCycleStrength;
+            float _MercuryCycleShape;
 
             struct appdata
             {
@@ -86,151 +114,292 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 output.worldPosition = input.vertex;
                 output.vertex = UnityObjectToClipPos(input.vertex);
                 output.uv = input.uv;
-                output.color = input.color * _Color;
+                output.color = input.color;
                 return output;
             }
 
-            void ConsiderLiquidColorBoundary(
-                float2 uv,
-                float2 offset,
-                inout float strongestContrast,
-                inout float4 colorBefore,
-                inout float4 colorAfter)
+            float getDensity(float2 uv)
             {
-                float4 before = tex2D(_LiquidColorTex, uv - offset);
-                float4 after = tex2D(_LiquidColorTex, uv + offset);
-                float3 colorDifference =
-                    after.rgb * after.a - before.rgb * before.a;
-                float contrast = dot(colorDifference, colorDifference);
-                if (contrast > strongestContrast)
+                return saturate(tex2D(_MainTex, uv).r);
+            }
+
+            float getLiquidWeight(float liquidIndex, float2 fieldUV)
+            {
+                float tileIndex = floor(liquidIndex / 3.0);
+                float channel = liquidIndex - tileIndex * 3.0;
+                float tileX = fmod(tileIndex, _AtlasGrid.x);
+                float tileY = floor(tileIndex / _AtlasGrid.x);
+                float2 localUV = clamp(
+                    fieldUV,
+                    _FieldTexelSize.xy * 0.5,
+                    float2(1.0, 1.0) - _FieldTexelSize.xy * 0.5);
+                float2 atlasUV = (float2(tileX, tileY) + localUV) / _AtlasGrid.xy;
+                float4 packedWeights = tex2D(_LiquidWeights, atlasUV);
+
+                if (channel < 0.5)
                 {
-                    strongestContrast = contrast;
-                    colorBefore = before;
-                    colorAfter = after;
+                    return packedWeights.r;
+                }
+
+                if (channel < 1.5)
+                {
+                    return packedWeights.g;
+                }
+
+                return packedWeights.b;
+            }
+
+            void considerLiquid(
+                float liquidIndex,
+                float2 uv,
+                inout float firstLiquid,
+                inout float firstWeight,
+                inout float secondLiquid,
+                inout float secondWeight)
+            {
+                if (liquidIndex < 0.0 || liquidIndex >= _LiquidCount
+                    || liquidIndex == firstLiquid || liquidIndex == secondLiquid)
+                {
+                    return;
+                }
+
+                float weight = getLiquidWeight(liquidIndex, uv);
+                if (weight > firstWeight)
+                {
+                    secondLiquid = firstLiquid;
+                    secondWeight = firstWeight;
+                    firstLiquid = liquidIndex;
+                    firstWeight = weight;
+                }
+                else if (weight > secondWeight)
+                {
+                    secondLiquid = liquidIndex;
+                    secondWeight = weight;
                 }
             }
 
-            float4 SharpenLiquidColorTransition(
-                float2 uv,
-                float2 screenDx,
-                float2 screenDy,
-                float4 centerColor)
+            float4 getLiquidPalette(float liquidIndex, float row)
             {
-                const float boundaryRadiusPixels = 6.0;
-                const float inverseSqrtTwo = 0.70710678;
-                float2 horizontalOffset = screenDx * boundaryRadiusPixels;
-                float2 verticalOffset = screenDy * boundaryRadiusPixels;
-                float2 diagonalOffset = (screenDx + screenDy)
-                    * (boundaryRadiusPixels * inverseSqrtTwo);
-                float2 oppositeDiagonalOffset = (screenDx - screenDy)
-                    * (boundaryRadiusPixels * inverseSqrtTwo);
-                float strongestContrast = 0.0;
-                float4 colorBefore = centerColor;
-                float4 colorAfter = centerColor;
-                ConsiderLiquidColorBoundary(
-                    uv,
-                    horizontalOffset,
-                    strongestContrast,
-                    colorBefore,
-                    colorAfter);
-                ConsiderLiquidColorBoundary(
-                    uv,
-                    verticalOffset,
-                    strongestContrast,
-                    colorBefore,
-                    colorAfter);
-                ConsiderLiquidColorBoundary(
-                    uv,
-                    diagonalOffset,
-                    strongestContrast,
-                    colorBefore,
-                    colorAfter);
-                ConsiderLiquidColorBoundary(
-                    uv,
-                    oppositeDiagonalOffset,
-                    strongestContrast,
-                    colorBefore,
-                    colorAfter);
+                return tex2D(
+                    _LiquidPalette,
+                    float2((liquidIndex + 0.5) / max(_LiquidCount, 1.0), row));
+            }
 
-                if (strongestContrast < 0.0001)
-                {
-                    return centerColor;
-                }
+            float4 getLiquidColor(
+                float2 uv,
+                float firstLiquid,
+                float secondLiquid,
+                float firstWeight,
+                float secondWeight)
+            {
+                float4 firstPalette = getLiquidPalette(firstLiquid, 0.25);
+                float4 secondPalette = getLiquidPalette(secondLiquid, 0.25);
+                float combinedOpacity = saturate(
+                    tex2D(_OpacityField, uv).r
+                    / max(tex2D(_MainTex, uv).r, 0.0001));
+                float borderDistance = saturate(
+                    (firstWeight - secondWeight)
+                    / max(firstWeight + secondWeight, 0.0001));
 
-                float3 beforePremultiplied = colorBefore.rgb * colorBefore.a;
-                float3 afterPremultiplied = colorAfter.rgb * colorAfter.a;
-                float3 colorSpan = afterPremultiplied - beforePremultiplied;
-                float3 centerPremultiplied = centerColor.rgb * centerColor.a;
-                float blend = saturate(
-                    dot(centerPremultiplied - beforePremultiplied, colorSpan)
-                    / strongestContrast);
-                float sharpness = saturate(_ColorTransitionSharpness / 3.0);
-                float transitionWidth = lerp(1.0, 0.08, sharpness);
-                float splineBlend = smoothstep(
-                    0.5 - transitionWidth * 0.5,
-                    0.5 + transitionWidth * 0.5,
-                    blend);
-                float opacity = lerp(colorBefore.a, colorAfter.a, splineBlend);
-                float3 premultipliedColor = lerp(
-                    beforePremultiplied,
-                    afterPremultiplied,
-                    splineBlend);
-                float3 color = opacity > 0.0001
-                    ? premultipliedColor / opacity
-                    : float3(0.0, 0.0, 0.0);
-                return float4(color, opacity);
+                float alphaFalloff = exp(-4.0 * borderDistance);
+                float alphaReduction = max(firstPalette.a - combinedOpacity, 0.0)
+                    * alphaFalloff;
+                float selectedOpacity = firstPalette.a - alphaReduction;
+                float transparencyGap = max(firstPalette.a - secondPalette.a, 0.0);
+                float colorFalloff = exp(-4.0 * borderDistance);
+                float colorLeak = saturate(
+                    transparencyGap
+                    * secondWeight / max(firstWeight + secondWeight, 0.0001)
+                    * colorFalloff);
+                float3 selectedColor = lerp(firstPalette.rgb, secondPalette.rgb, colorLeak);
+                return float4(selectedColor, saturate(selectedOpacity));
+            }
+
+            float3 getLiquidMaterialFlags(float liquidIndex)
+            {
+                return getLiquidPalette(liquidIndex, 0.75).rgb;
+            }
+
+            float3 shadeMercury(float3 normal, float movement, float edge)
+            {
+                float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
+                float reflection = pow(max(dot(normal, lightDirection), 0.0), 14.0);
+                float fresnel = pow(1.0 - saturate(normal.z), 3.0);
+                float cyclePhase = frac(movement * _MercuryCycleCount);
+                float rawCycleBrightness = 0.5 + 0.5 * cos(cyclePhase * 6.2831853);
+                float shapedCycleBrightness = pow(
+                    saturate(rawCycleBrightness),
+                    max(_MercuryCycleShape, 0.01));
+                float cycleBrightness = lerp(
+                    1.0,
+                    shapedCycleBrightness,
+                    saturate(_MercuryCycleStrength));
+                float3 blackColor = float3(0.0, 0.0, 0.0) * _MercuryBlackLevel;
+                float3 whiteColor = float3(1.0, 1.0, 1.0) * _MercuryWhiteLevel;
+                float3 chrome = lerp(blackColor, whiteColor, cycleBrightness);
+                float edgeReflection = max(fresnel, saturate(edge * 0.68));
+                float chromeHighlight = (
+                    max(reflection, fresnel * 0.45) * _MercuryReflection
+                    + edgeReflection * _MercuryEdgeReflection)
+                    * cycleBrightness;
+                return lerp(chrome, whiteColor, chromeHighlight);
+            }
+
+            float getMovementSample(float2 uv)
+            {
+                float4 field = tex2D(_MainTex, uv);
+                return saturate(field.a / max(field.r, 0.0001));
+            }
+
+            float getMovementActivity(float2 uv)
+            {
+                float2 texel = _FieldTexelSize.xy;
+                float activity = 4.0 * getMovementSample(uv);
+                activity += 2.0 * getMovementSample(uv + float2(texel.x, 0.0));
+                activity += 2.0 * getMovementSample(uv - float2(texel.x, 0.0));
+                activity += 2.0 * getMovementSample(uv + float2(0.0, texel.y));
+                activity += 2.0 * getMovementSample(uv - float2(0.0, texel.y));
+                activity += getMovementSample(uv + texel);
+                activity += getMovementSample(uv + float2(texel.x, -texel.y));
+                activity += getMovementSample(uv + float2(-texel.x, texel.y));
+                activity += getMovementSample(uv - texel);
+                return saturate(activity / 16.0);
             }
 
             fixed4 frag(v2f input) : SV_Target
             {
-                float density = tex2D(_MainTex, input.uv).r;
-                float4 sampledLiquidColor = tex2D(_LiquidColorTex, input.uv);
-                float2 screenDx = ddx(input.uv);
-                float2 screenDy = ddy(input.uv);
-                if (_ColorTransitionSharpness > 0.0)
+                float2 uv = saturate(input.uv);
+                float density = getDensity(uv);
+                float4 densitySample = tex2D(_MainTex, uv);
+                float2 velocity = saturate(
+                    densitySample.gb / max(densitySample.r, 0.0001)) * 2.0 - 1.0;
+                float velocityLength = length(velocity);
+                float2 velocityDirection = velocity / max(velocityLength, 0.0001);
+
+                float4 liquidIds = tex2D(_LiquidTopField, uv);
+                float4 leftLiquidIds = tex2D(
+                    _LiquidTopField,
+                    uv - float2(_FieldTexelSize.x, 0.0));
+                float4 rightLiquidIds = tex2D(
+                    _LiquidTopField,
+                    uv + float2(_FieldTexelSize.x, 0.0));
+                float4 downLiquidIds = tex2D(
+                    _LiquidTopField,
+                    uv - float2(0.0, _FieldTexelSize.y));
+                float4 upLiquidIds = tex2D(
+                    _LiquidTopField,
+                    uv + float2(0.0, _FieldTexelSize.y));
+                float firstLiquid = -1.0;
+                float firstWeight = -1.0;
+                float secondLiquid = -1.0;
+                float secondWeight = -1.0;
+                considerLiquid(round(liquidIds.r * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(liquidIds.b * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(leftLiquidIds.r * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(leftLiquidIds.b * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(rightLiquidIds.r * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(rightLiquidIds.b * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(downLiquidIds.r * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(downLiquidIds.b * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(upLiquidIds.r * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+                considerLiquid(round(upLiquidIds.b * 255.0), uv, firstLiquid, firstWeight, secondLiquid, secondWeight);
+
+                if (firstLiquid < 0.0)
                 {
-                    sampledLiquidColor = SharpenLiquidColorTransition(
-                        input.uv,
-                        screenDx,
-                        screenDy,
-                        sampledLiquidColor);
+                    firstLiquid = 0.0;
+                    secondLiquid = 0.0;
+                    firstWeight = 0.0;
+                    secondWeight = 0.0;
+                }
+                else if (secondLiquid < 0.0)
+                {
+                    secondLiquid = firstLiquid;
+                    secondWeight = 0.0;
                 }
 
-                float leftDensity = tex2D(_MainTex, input.uv - float2(_MainTex_TexelSize.x, 0.0)).r;
-                float rightDensity = tex2D(_MainTex, input.uv + float2(_MainTex_TexelSize.x, 0.0)).r;
-                float downDensity = tex2D(_MainTex, input.uv - float2(0.0, _MainTex_TexelSize.y)).r;
-                float upDensity = tex2D(_MainTex, input.uv + float2(0.0, _MainTex_TexelSize.y)).r;
-                float2 gradient = float2(rightDensity - leftDensity, upDensity - downDensity);
-                float3 normal = normalize(float3(-gradient * 5.0, 0.8));
-                float2 encodedVelocity = tex2D(_MainTex, input.uv).gb * 2.0 - 1.0;
-                float velocityMagnitude = saturate(length(encodedVelocity));
-                float2 velocityDirection = encodedVelocity / max(length(encodedVelocity), 0.0001);
-                float trailingEdge = saturate(dot(normal.xy, -velocityDirection)) * velocityMagnitude;
-                float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
-                float diffuse = 0.58 + 0.42 * saturate(dot(normal, lightDirection));
-                float3 halfDirection = normalize(lightDirection + float3(0.0, 0.0, 1.0));
-                float specular = pow(saturate(dot(normal, halfDirection)), 28.0);
-                float alpha = smoothstep(0.44, 0.56, density);
-                float edge = 1.0 - smoothstep(0.55, 0.8, density);
+                float4 liquidColor = getLiquidColor(
+                    uv,
+                    firstLiquid,
+                    secondLiquid,
+                    firstWeight,
+                    secondWeight);
+                float3 materialFlags = getLiquidMaterialFlags(firstLiquid);
 
-                fixed4 color = fixed4(
-                    sampledLiquidColor.rgb,
-                    input.color.a * sampledLiquidColor.a);
-                color.rgb *= diffuse;
-                color.rgb = lerp(color.rgb * 0.62, color.rgb, 1.0 - edge * 0.35);
-                color.rgb = lerp(color.rgb, color.rgb * float3(0.62, 0.78, 0.96), trailingEdge * 0.35);
-                color.rgb += specular * 0.28;
-                color.a *= alpha;
+                float leftDensity = getDensity(uv - float2(_FieldTexelSize.x, 0.0));
+                float rightDensity = getDensity(uv + float2(_FieldTexelSize.x, 0.0));
+                float downDensity = getDensity(uv - float2(0.0, _FieldTexelSize.y));
+                float upDensity = getDensity(uv + float2(0.0, _FieldTexelSize.y));
+                float2 gradient = float2(rightDensity - leftDensity, upDensity - downDensity);
+                float2 pixelLeftUV = uv - float2(1.0 / _TankSize.x, 0.0);
+                float2 pixelRightUV = uv + float2(1.0 / _TankSize.x, 0.0);
+                float2 pixelDownUV = uv - float2(0.0, 1.0 / _TankSize.y);
+                float2 pixelUpUV = uv + float2(0.0, 1.0 / _TankSize.y);
+                float pixelLeftDensity = getDensity(pixelLeftUV);
+                float pixelRightDensity = getDensity(pixelRightUV);
+                float pixelDownDensity = getDensity(pixelDownUV);
+                float pixelUpDensity = getDensity(pixelUpUV);
+                float densityDerivative = max(
+                    max(
+                        abs(pixelRightDensity - pixelLeftDensity),
+                        abs(pixelUpDensity - pixelDownDensity)) * 0.5,
+                    0.0005);
+                float insideDistance = max((density - 0.5) / densityDerivative, 0.0);
+                float2 edgeNormal = -normalize(gradient + float2(0.000001, 0.000001));
+                float domeSlope = saturate(1.0 - insideDistance / 14.0);
+                float2 normalXY = edgeNormal * domeSlope;
+                float3 normal = normalize(float3(
+                    normalXY,
+                    sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
+                float rawMovement = max(getMovementActivity(uv), velocityLength);
+                float movement = materialFlags.z > 0.5
+                    ? smoothstep(
+                        _MercuryMotionStart,
+                        min(_MercuryMotionStart + _MercuryMotionRange, 1.0),
+                        rawMovement)
+                    : 0.0;
+                float edge = 1.0 - smoothstep(0.0, 2.0, insideDistance);
+                float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
+                float specular = pow(
+                    saturate(dot(normal, lightDirection)),
+                    28.0);
+                float trailingEdge = saturate(
+                    dot(normal.xy, -velocityDirection)) * velocityLength;
+                float4 result = float4(
+                    liquidColor.rgb,
+                    input.color.a * liquidColor.a * step(0.5, density));
+
+                if (materialFlags.y > 0.5)
+                {
+                    result.rgb = liquidColor.rgb;
+                }
+                else if (materialFlags.x > 0.5)
+                {
+                    result.rgb = shadeMercury(normal, movement, edge);
+                }
+                else
+                {
+                    float diffuse = 0.58 + 0.42
+                        * saturate(dot(normal, lightDirection));
+                    result.rgb = result.rgb * diffuse + specular * 0.28;
+                    result.rgb = lerp(
+                        result.rgb * 0.62,
+                        result.rgb,
+                        1.0 - edge * 0.35);
+                    result.rgb = lerp(
+                        result.rgb,
+                        result.rgb * float3(0.62, 0.78, 0.96),
+                        trailingEdge * 0.35);
+                }
 
                 #ifdef UNITY_UI_CLIP_RECT
-                color.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                result.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
                 #endif
 
                 #ifdef UNITY_UI_ALPHACLIP
-                clip(color.a - 0.001);
+                clip(result.a - 0.001);
                 #endif
 
-                return color;
+                return result;
             }
             ENDCG
         }

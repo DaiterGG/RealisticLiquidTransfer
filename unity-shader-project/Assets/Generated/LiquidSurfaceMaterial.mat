@@ -23,11 +23,15 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
-    - _LiquidColorTex:
+    - _LiquidPalette:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
-    - _LiquidExtraTex:
+    - _LiquidTopField:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _LiquidWeights:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
@@ -35,13 +39,23 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _OpacityField:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BubbleMode: 0
-    - _BubbleOpacity: 0.35
-    - _BubbleRimWidth: 2.5
     - _ColorMask: 15
-    - _ColorTransitionSharpness: 2
+    - _LiquidCount: 1
+    - _MercuryBlackLevel: 1.324608
+    - _MercuryCycleCount: 2
+    - _MercuryCycleShape: 0.732331
+    - _MercuryCycleStrength: 0.240838
+    - _MercuryEdgeReflection: 1
+    - _MercuryMotionRange: 0.7
+    - _MercuryMotionStart: 0
+    - _MercuryReflection: 0
+    - _MercuryWhiteLevel: 0.806284
     - _Stencil: 0
     - _StencilComp: 8
     - _StencilOp: 0
@@ -49,5 +63,7 @@ Material:
     - _StencilWriteMask: 255
     - _UseUIAlphaClip: 0
     m_Colors:
-    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _AtlasGrid: {r: 1, g: 1, b: 0, a: 0}
+    - _FieldTexelSize: {r: 0.01, g: 0.01, b: 0, a: 0}
+    - _TankSize: {r: 1, g: 1, b: 0, a: 0}
   m_BuildTextureStacks: []
