@@ -301,6 +301,38 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
             fixed4 frag(v2f input) : SV_Target
             {
+                if (_BubbleMode > 1.5)
+                {
+                    float2 position = input.uv * 2.0 - 1.0;
+                    float radiusSquared = dot(position, position);
+                    float core = exp(-radiusSquared * 40.0);
+                    float halo = exp(-radiusSquared * 5.0) * 0.42;
+                    float horizontalShine = exp(-abs(position.y) * 36.0)
+                        * exp(-abs(position.x) * 4.0) * 0.12;
+                    float verticalShine = exp(-abs(position.x) * 36.0)
+                        * exp(-abs(position.y) * 4.0) * 0.12;
+                    float shine = saturate(core + halo + horizontalShine + verticalShine);
+                    float3 haloColor = float3(0.66, 0.94, 0.70);
+                    float3 coreColor = float3(0.96, 1.0, 0.94);
+                    float3 specialColor = lerp(
+                        haloColor,
+                        coreColor,
+                        saturate(core * 1.5));
+                    float4 specialResult = float4(
+                        specialColor,
+                        shine * input.color.a);
+
+                    #ifdef UNITY_UI_CLIP_RECT
+                    specialResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    #endif
+
+                    #ifdef UNITY_UI_ALPHACLIP
+                    clip(specialResult.a - 0.001);
+                    #endif
+
+                    return specialResult;
+                }
+
                 if (_BubbleMode > 0.5)
                 {
                     float2 position = input.uv * 2.0 - 1.0;

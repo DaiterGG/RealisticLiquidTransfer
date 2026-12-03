@@ -9,6 +9,10 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
+    private const string SpecialBubbleLiquidId = "lamague";
+    private const float SpecialBubbleRiseSpeed = 0.2f;
+    private const float SpecialBubbleRadius = 3f;
+    private const float SpecialBubbleDisappearChance = 0.2f;
     private float bubbleOpacity = 0.35f;
     private float bubbleRimWidth = 2.5f;
     private float bubbleMinimumDiameter = 3f;
@@ -60,6 +64,7 @@ internal sealed partial class LiquidSimulation
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;
+    private int specialBubbleTypeIndex = int.MinValue;
     private RenderTexture densityRenderTexture;
     private RenderTexture opacityRenderTexture;
     private RenderTexture liquidTopRenderTexture;
@@ -297,7 +302,7 @@ internal sealed partial class LiquidSimulation
         {
             surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
-            bubbleMaterial.SetFloat("_BubbleMode", 1f);
+            bubbleMaterial.SetFloat("_BubbleMode", 2f);
             bubbleMaterial.SetFloat("_BubbleOpacity", bubbleOpacity);
             bubbleMaterial.SetFloat("_BubbleRimWidth", bubbleRimWidth);
             bubbleMaterial.SetFloat("_BubbleCoverageSoftness", bubbleCoverageSoftness);
@@ -724,8 +729,15 @@ internal sealed partial class LiquidSimulation
         }
 
         var time = Time.unscaledTime;
+        var specialTypeIndex = GetSpecialBubbleTypeIndex();
         for (var drop = 0; drop < count; drop++)
         {
+            if (specialTypeIndex < 0 || !DropContainsLiquidType(drop, specialTypeIndex))
+            {
+                bubbleAlphas[drop] = 0f;
+                continue;
+            }
+
             var dropId = dropIds[drop];
             if (!bubbleMotionStates.TryGetValue(dropId, out var state))
             {
@@ -738,7 +750,7 @@ internal sealed partial class LiquidSimulation
                 activeBubbleDropIds.Add(dropId);
             }
 
-            var cycleTime = time * bubbleRiseSpeed + state.Phase;
+            var cycleTime = time * SpecialBubbleRiseSpeed + state.Phase;
             var cycle = Mathf.FloorToInt(cycleTime);
             if (cycle != state.Cycle)
             {
@@ -748,31 +760,20 @@ internal sealed partial class LiquidSimulation
                     ^ 0xC2B2AE35u);
                 state = new BubbleMotionState(
                     state.Phase,
-                    state.Size,
                     cycle,
-                    HashToUnit(cycleSeed) >= bubbleDisappearChance);
+                    HashToUnit(cycleSeed) >= SpecialBubbleDisappearChance);
                 bubbleMotionStates[dropId] = state;
             }
 
             var phase = Mathf.Repeat(cycleTime, 1f);
-            var distanceFromCenter = Mathf.Abs(phase - 0.5f) * 2f;
-            var sizeScale = 1f / (1f + bubbleSizeFalloff * distanceFromCenter);
-            var opacityScale = 1f / (1f + bubbleOpacityFalloff * distanceFromCenter);
             var dropRadius = GetDropRadius(drop);
-            var maximumDiameter = Mathf.Min(bubbleMaximumDiameter, dropRadius * 2f);
-            var minimumDiameter = Mathf.Min(bubbleMinimumDiameter, maximumDiameter);
-            var diameter = (minimumDiameter
-                + (maximumDiameter - minimumDiameter) * state.Size) * sizeScale;
-            var bubbleRadius = diameter * 0.5f;
-            var travelRadius = Mathf.Max(dropRadius - bubbleRadius, 0f);
+            var travelRadius = Mathf.Max(dropRadius - SpecialBubbleRadius, 0f);
 
             bubblePositions[drop] = positions[drop] + new Vector2(
                 0f,
                 (phase - 0.5f) * 2f * travelRadius);
-            bubbleRadii[drop] = bubbleRadius;
-            bubbleAlphas[drop] = state.Visible
-                ? (1f - dropColors[drop].w) * opacityScale
-                : 0f;
+            bubbleRadii[drop] = SpecialBubbleRadius;
+            bubbleAlphas[drop] = state.Visible ? 1f : 0f;
         }
 
         var screenCenter = new Vector2(
@@ -812,14 +813,55 @@ internal sealed partial class LiquidSimulation
         }
     }
 
+    private int GetSpecialBubbleTypeIndex()
+    {
+        if (specialBubbleTypeIndex != int.MinValue)
+        {
+            return specialBubbleTypeIndex;
+        }
+
+        specialBubbleTypeIndex = -1;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            if (string.Equals(
+                liquidIds[type],
+                SpecialBubbleLiquidId,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                specialBubbleTypeIndex = type;
+                break;
+            }
+        }
+
+        return specialBubbleTypeIndex;
+    }
+
+    private bool DropContainsLiquidType(int drop, int typeIndex)
+    {
+        for (var unit = dropUnitHeads[drop]; unit >= 0; unit = unitNext[unit])
+        {
+            for (var component = unitComponentHeads[unit];
+                component >= 0;
+                component = componentNext[component])
+            {
+                if (componentTypeIndices[component] == typeIndex
+                    && componentAmounts[component] > 0.001f)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private BubbleMotionState CreateBubbleMotionState(int dropId, float time)
     {
         var seed = unchecked((uint)dropId);
         var phase = HashToUnit(seed ^ 0x9E3779B9u);
         return new BubbleMotionState(
             phase,
-            HashToUnit(seed ^ 0x85EBCA6Bu),
-            Mathf.FloorToInt(time * bubbleRiseSpeed + phase),
+            Mathf.FloorToInt(time * SpecialBubbleRiseSpeed + phase),
             true);
     }
 
@@ -838,16 +880,14 @@ internal sealed partial class LiquidSimulation
 
     private readonly struct BubbleMotionState
     {
-        internal BubbleMotionState(float phase, float size, int cycle, bool visible)
+        internal BubbleMotionState(float phase, int cycle, bool visible)
         {
             Phase = phase;
-            Size = size;
             Cycle = cycle;
             Visible = visible;
         }
 
         internal float Phase { get; }
-        internal float Size { get; }
         internal int Cycle { get; }
         internal bool Visible { get; }
     }

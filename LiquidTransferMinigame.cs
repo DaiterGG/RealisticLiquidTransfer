@@ -947,9 +947,18 @@ internal sealed class LiquidTransferMinigame : Minigame
         panelRect.anchorMax = Vector2.one;
         panelRect.pivot = Vector2.one;
         panelRect.anchoredPosition = new Vector2(-24f, -106f);
-        panelRect.sizeDelta = new Vector2(680f, 228f);
+        panelRect.sizeDelta = new Vector2(680f, 254f);
         panel.color = new Color(0f, 0f, 0f, 0.82f);
         panel.raycastTarget = false;
+
+        var header = CreateDebugLabel(
+            "BubbleDebugHeader",
+            "Lamague sparkle is fixed; normal bubbles are off",
+            panelRect,
+            new Vector2(10f, -6f),
+            new Vector2(500f, 20f),
+            TextAnchor.MiddleLeft);
+        header.fontSize = 13;
 
         var rowsPerColumn = Mathf.CeilToInt(bubbleDebugSliderDefinitions.Length / 2f);
         for (var index = 0; index < bubbleDebugSliderDefinitions.Length; index++)
@@ -958,7 +967,7 @@ internal sealed class LiquidTransferMinigame : Minigame
             var column = index < rowsPerColumn ? 0 : 1;
             var row = column == 0 ? index : index - rowsPerColumn;
             var labelX = 10f + column * 330f;
-            var rowY = -8f - row * 23f;
+            var rowY = -30f - row * 23f;
 
             var label = CreateDebugLabel(
                 $"BubbleDebug{definition.Parameter}Label",
