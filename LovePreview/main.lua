@@ -32,13 +32,29 @@ local neighborAlphaInfluence = 1
 local colorLeakInfluence = 1
 local alphaFalloffExponent = 4
 local colorFalloffExponent = 4
-local bubbleOpacity = 0.283335
-local bubbleRimWidth = 5
-local bubbleMinSize = 3.216673
-local bubbleMaxSize = 7.110013
-local bubbleRiseSpeed = 0.283335
-local bubbleSizeFalloff = 0.683335
-local bubbleOpacityFalloff = 5
+local bubbleParameterDefinitions = {
+    { key = "opacity", setting = "bubbleOpacity", label = "Bubble alpha", minimum = 0, maximum = 5, default = 0.283335, format = "%.0f%%", displayScale = 100 },
+    { key = "rimWidth", setting = "bubbleRimWidth", label = "Rim width", minimum = 0, maximum = 5, default = 5, format = "%.1fx" },
+    { key = "minSize", setting = "bubbleMinSize", label = "Smallest size", minimum = 1, maximum = 20, default = 3.216673, format = "%.1f px" },
+    { key = "maxSize", setting = "bubbleMaxSize", label = "Largest size", minimum = 1, maximum = 40, default = 7.110013, format = "%.1f px" },
+    { key = "riseSpeed", setting = "bubbleRiseSpeed", label = "Rise speed", minimum = 0, maximum = 5, default = 0.283335, format = "%.2f cyc/s" },
+    { key = "sizeFalloff", setting = "bubbleSizeFalloff", label = "Size fade", minimum = 0, maximum = 5, default = 0.683335, format = "%.1fx" },
+    { key = "opacityFalloff", setting = "bubbleOpacityFalloff", label = "Opacity fade", minimum = 0, maximum = 5, default = 5, format = "%.1fx" },
+    { key = "disappearChance", setting = "bubbleDisappearChance", label = "Skip-cycle chance", minimum = 0, maximum = 1, default = 0.2, format = "%.0f%%", displayScale = 100 },
+    { key = "coverageSoftness", setting = "bubbleCoverageSoftness", label = "Edge softness", minimum = 0.01, maximum = 0.95, default = 0.28, format = "%.2f" },
+    { key = "lightAngle", setting = "bubbleLightAngle", label = "Light angle", minimum = -180, maximum = 180, default = -124.7, format = "%.0f deg" },
+    { key = "lightElevation", setting = "bubbleLightElevation", label = "Light elevation", minimum = 0, maximum = 90, default = 45.4, format = "%.0f deg" },
+    { key = "ambientLight", setting = "bubbleAmbientLight", label = "Ambient light", minimum = 0, maximum = 1, default = 0.3, format = "%.0f%%", displayScale = 100 },
+    { key = "diffuseLight", setting = "bubbleDiffuseLight", label = "Diffuse strength", minimum = 0, maximum = 2, default = 0.7, format = "%.2f" },
+    { key = "rimOuter", setting = "bubbleRimOuter", label = "Rim start", minimum = 0.5, maximum = 0.95, default = 0.94, format = "%.2f" },
+    { key = "rimInner", setting = "bubbleRimInner", label = "Rim width end", minimum = 0, maximum = 1, default = 0.2, format = "%.2f" },
+    { key = "rimEdge", setting = "bubbleRimEdge", label = "Rim edge", minimum = 0.96, maximum = 1, default = 0.96, format = "%.2f" },
+    { key = "rimDarkening", setting = "bubbleRimDarkening", label = "Rim darkening", minimum = 0, maximum = 1, default = 0.55, format = "%.0f%%", displayScale = 100 },
+}
+local bubbleParameters = {}
+for _, parameter in ipairs(bubbleParameterDefinitions) do
+    bubbleParameters[parameter.key] = parameter.default
+end
 local activeControlTab = "liquid"
 local bubbleMotionStates = setmetatable({}, { __mode = "k" })
 local spinDropsActive = false
@@ -149,15 +165,13 @@ local function saveSliderSettings()
         colorLeak = colorLeakInfluence / 5,
         alphaFalloff = alphaFalloffExponent / 20,
         colorFalloff = colorFalloffExponent / 20,
-        bubbleOpacity = bubbleOpacity / 5,
-        bubbleRimWidth = bubbleRimWidth / 5,
-        bubbleMinSize = (bubbleMinSize - 1) / 19,
-        bubbleMaxSize = (bubbleMaxSize - 1) / 39,
-        bubbleRiseSpeed = bubbleRiseSpeed / 5,
-        bubbleSizeFalloff = bubbleSizeFalloff / 5,
-        bubbleOpacityFalloff = bubbleOpacityFalloff / 5,
         liquid_count = #simulation.selectedLiquidIndices,
     }
+    for _, parameter in ipairs(bubbleParameterDefinitions) do
+        settings[parameter.setting] =
+            (bubbleParameters[parameter.key] - parameter.minimum)
+            / (parameter.maximum - parameter.minimum)
+    end
     for kind, catalogIndex in ipairs(simulation.selectedLiquidIndices) do
         settings["liquid_" .. kind] = (catalogIndex - 1)
             / (#Simulation.liquidCatalog - 1)
@@ -447,33 +461,57 @@ local function renderDropBubbles()
     love.graphics.setBlendMode("alpha", "alphamultiply")
     love.graphics.setShader(shader)
     shader:send("bubbleMode", 1)
-    shader:send("bubbleOpacity", bubbleOpacity)
-    shader:send("bubbleRimWidth", bubbleRimWidth)
+    shader:send("bubbleOpacity", bubbleParameters.opacity)
+    shader:send("bubbleRimWidth", bubbleParameters.rimWidth)
+    shader:send("bubbleCoverageSoftness", bubbleParameters.coverageSoftness)
+    shader:send("bubbleLightAngle", math.rad(bubbleParameters.lightAngle))
+    shader:send("bubbleLightElevation", math.rad(bubbleParameters.lightElevation))
+    shader:send("bubbleAmbientLight", bubbleParameters.ambientLight)
+    shader:send("bubbleDiffuseLight", bubbleParameters.diffuseLight)
+    shader:send("bubbleRimOuter", bubbleParameters.rimOuter)
+    shader:send("bubbleRimInner", bubbleParameters.rimInner)
+    shader:send("bubbleRimEdge", bubbleParameters.rimEdge)
+    shader:send("bubbleRimDarkening", bubbleParameters.rimDarkening)
 
     for _, drop in ipairs(simulation.drops) do
         local state = bubbleMotionStates[drop]
+        local cycleTime = time * bubbleParameters.riseSpeed
         if not state then
-            state = { phase = love.math.random(), size = love.math.random() }
+            state = {
+                phase = love.math.random(),
+                size = love.math.random(),
+                cycle = 0,
+                visible = true,
+            }
+            state.cycle = math.floor(cycleTime + state.phase)
             bubbleMotionStates[drop] = state
+        else
+            local cycle = math.floor(cycleTime + state.phase)
+            if cycle ~= state.cycle then
+                state.cycle = cycle
+                state.visible = love.math.random() >= bubbleParameters.disappearChance
+            end
         end
 
-        local phase = (time * bubbleRiseSpeed + state.phase) % 1
-        local distanceFromCenter = math.abs(phase - 0.5) * 2
-        local sizeScale = 1 / (1 + bubbleSizeFalloff * distanceFromCenter)
-        local opacityScale = 1 / (1 + bubbleOpacityFalloff * distanceFromCenter)
-        local maximumDiameter = math.min(bubbleMaxSize, drop.radius * 2)
-        local minimumDiameter = math.min(bubbleMinSize, maximumDiameter)
-        local diameter = (minimumDiameter + (maximumDiameter - minimumDiameter) * state.size)
-            * sizeScale
-        local radius = diameter * 0.5
-        local travelRadius = math.max(drop.radius - radius, 0)
-        local centerY = drop.y + (0.5 - phase) * 2 * travelRadius
+        if state.visible then
+            local phase = (cycleTime + state.phase) % 1
+            local distanceFromCenter = math.abs(phase - 0.5) * 2
+            local sizeScale = 1 / (1 + bubbleParameters.sizeFalloff * distanceFromCenter)
+            local opacityScale = 1 / (1 + bubbleParameters.opacityFalloff * distanceFromCenter)
+            local maximumDiameter = math.min(bubbleParameters.maxSize, drop.radius * 2)
+            local minimumDiameter = math.min(bubbleParameters.minSize, maximumDiameter)
+            local diameter = (minimumDiameter + (maximumDiameter - minimumDiameter) * state.size)
+                * sizeScale
+            local radius = diameter * 0.5
+            local travelRadius = math.max(drop.radius - radius, 0)
+            local centerY = drop.y + (0.5 - phase) * 2 * travelRadius
 
-        shader:send("bubbleCenter", { drop.x, centerY })
-        shader:send("bubbleRadius", radius)
-        shader:send("bubbleColor", drop.color)
-        love.graphics.setColor(1, 1, 1, (1 - drop.opacity) * opacityScale)
-        love.graphics.rectangle("fill", drop.x - radius, centerY - radius, diameter, diameter)
+            shader:send("bubbleCenter", { drop.x, centerY })
+            shader:send("bubbleRadius", radius)
+            shader:send("bubbleColor", drop.color)
+            love.graphics.setColor(1, 1, 1, (1 - drop.opacity) * opacityScale)
+            love.graphics.rectangle("fill", drop.x - radius, centerY - radius, diameter, diameter)
+        end
     end
 
     shader:send("bubbleMode", 0)
@@ -494,15 +532,37 @@ local function controlLayout()
         neighborAlpha = { labelX = 43, x = 150, y = height - 112, width = 140 },
         colorLeak = { labelX = 355, x = 445, y = height - 112, width = 180 },
         spawnInfo = { x = 150, y = height - 82 },
-        bubbleOpacity = { labelX = 43, x = 150, y = height - 140, width = 300 },
-        bubbleRimWidth = { labelX = 43, x = 150, y = height - 121, width = 300 },
-        bubbleMinSize = { labelX = 43, x = 150, y = height - 102, width = 300 },
-        bubbleMaxSize = { labelX = 43, x = 150, y = height - 83, width = 300 },
-        bubbleRiseSpeed = { labelX = 43, x = 150, y = height - 64, width = 300 },
-        bubbleSizeFalloff = { labelX = 43, x = 150, y = height - 45, width = 300 },
-        bubbleOpacityFalloff = { labelX = 43, x = 150, y = height - 26, width = 300 },
         spinButton = { x = 390, y = height - 170, width = 126, height = 18 },
     }
+end
+
+local function bubbleSliderEntries()
+    local screenWidth = love.graphics.getWidth()
+    local rowsPerColumn = math.ceil(#bubbleParameterDefinitions / 2)
+    local columnWidth = (screenWidth - 96) * 0.5
+    local sliderWidth = math.max(70, columnWidth - 170)
+    local entries = {}
+
+    for index, parameter in ipairs(bubbleParameterDefinitions) do
+        local column = index <= rowsPerColumn and 1 or 2
+        local row = column == 1
+            and index - 1
+            or index - rowsPerColumn - 1
+        local labelX = column == 1 and 43 or screenWidth * 0.5 + 8
+        entries[#entries + 1] = {
+            kind = "bubble",
+            key = parameter.key,
+            parameter = parameter,
+            slider = {
+                x = labelX + 105,
+                y = love.graphics.getHeight() - 144 + row * 15,
+                width = sliderWidth,
+            },
+            labelX = labelX,
+        }
+    end
+
+    return entries
 end
 
 local function mercurySliderEntries(layout)
@@ -658,6 +718,16 @@ local function setControlValue(control, x)
                 * parameter.step
         end
         mercuryParameters[control.key] = parameterValue
+    elseif control.kind == "bubble" then
+        local parameter = control.parameter
+        local parameterValue =
+            parameter.minimum + value * (parameter.maximum - parameter.minimum)
+        if parameter.key == "minSize" then
+            parameterValue = math.min(parameterValue, bubbleParameters.maxSize)
+        elseif parameter.key == "maxSize" then
+            parameterValue = math.max(parameterValue, bubbleParameters.minSize)
+        end
+        bubbleParameters[parameter.key] = parameterValue
     elseif control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
     elseif control.kind == "borderOpacity" then
@@ -670,20 +740,6 @@ local function setControlValue(control, x)
         alphaFalloffExponent = value * 20
     elseif control.kind == "colorFalloff" then
         colorFalloffExponent = value * 20
-    elseif control.kind == "bubbleOpacity" then
-        bubbleOpacity = value * 5
-    elseif control.kind == "bubbleRimWidth" then
-        bubbleRimWidth = value * 5
-    elseif control.kind == "bubbleMinSize" then
-        bubbleMinSize = math.min(1 + value * 19, bubbleMaxSize)
-    elseif control.kind == "bubbleMaxSize" then
-        bubbleMaxSize = math.max(1 + value * 39, bubbleMinSize)
-    elseif control.kind == "bubbleRiseSpeed" then
-        bubbleRiseSpeed = value * 5
-    elseif control.kind == "bubbleSizeFalloff" then
-        bubbleSizeFalloff = value * 5
-    elseif control.kind == "bubbleOpacityFalloff" then
-        bubbleOpacityFalloff = value * 5
     end
 end
 
@@ -712,16 +768,7 @@ end
 local function controlAt(x, y)
     local layout = controlLayout()
     if activeControlTab == "bubble" then
-        local bubbleSliders = {
-            { kind = "bubbleOpacity", slider = layout.bubbleOpacity },
-            { kind = "bubbleRimWidth", slider = layout.bubbleRimWidth },
-            { kind = "bubbleMinSize", slider = layout.bubbleMinSize },
-            { kind = "bubbleMaxSize", slider = layout.bubbleMaxSize },
-            { kind = "bubbleRiseSpeed", slider = layout.bubbleRiseSpeed },
-            { kind = "bubbleSizeFalloff", slider = layout.bubbleSizeFalloff },
-            { kind = "bubbleOpacityFalloff", slider = layout.bubbleOpacityFalloff },
-        }
-        for _, entry in ipairs(bubbleSliders) do
+        for _, entry in ipairs(bubbleSliderEntries()) do
             if math.abs(y - entry.slider.y) <= 8
                 and x >= entry.slider.x - 6
                 and x <= entry.slider.x + entry.slider.width + 6
@@ -888,13 +935,16 @@ function love.load()
     colorLeakInfluence = (savedSettings.colorLeak or 0.2) * 5
     alphaFalloffExponent = (savedSettings.alphaFalloff or 0.2) * 20
     colorFalloffExponent = (savedSettings.colorFalloff or 0.2) * 20
-    bubbleOpacity = (savedSettings.bubbleOpacity or 0.056667) * 5
-    bubbleRimWidth = (savedSettings.bubbleRimWidth or 1) * 5
-    bubbleMinSize = 1 + (savedSettings.bubbleMinSize or 0.116667) * 19
-    bubbleMaxSize = 1 + (savedSettings.bubbleMaxSize or 0.156667) * 39
-    bubbleRiseSpeed = (savedSettings.bubbleRiseSpeed or 0.056667) * 5
-    bubbleSizeFalloff = (savedSettings.bubbleSizeFalloff or 0.136667) * 5
-    bubbleOpacityFalloff = (savedSettings.bubbleOpacityFalloff or 1) * 5
+    for _, parameter in ipairs(bubbleParameterDefinitions) do
+        local normalized = savedSettings[parameter.setting]
+        if normalized == nil then
+            normalized = (parameter.default - parameter.minimum)
+                / (parameter.maximum - parameter.minimum)
+        end
+        bubbleParameters[parameter.key] =
+            parameter.minimum
+            + normalized * (parameter.maximum - parameter.minimum)
+    end
     local selectedLiquidIndices = {}
     local liquidCount = math.max(
         1,
@@ -1216,80 +1266,22 @@ function love.draw()
             4,
             4
         )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Bubble alpha", layout.bubbleOpacity.labelX, layout.bubbleOpacity.y - 7)
-        drawSlider(layout.bubbleOpacity, bubbleOpacity / 5, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.0f%%", bubbleOpacity * 100),
-            layout.bubbleOpacity.x + layout.bubbleOpacity.width + 8,
-            layout.bubbleOpacity.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Bubble rim width", layout.bubbleRimWidth.labelX, layout.bubbleRimWidth.y - 7)
-        drawSlider(layout.bubbleRimWidth, bubbleRimWidth / 5, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.1fx", bubbleRimWidth),
-            layout.bubbleRimWidth.x + layout.bubbleRimWidth.width + 8,
-            layout.bubbleRimWidth.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Smallest size", layout.bubbleMinSize.labelX, layout.bubbleMinSize.y - 7)
-        drawSlider(layout.bubbleMinSize, (bubbleMinSize - 1) / 19, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.1f px", bubbleMinSize),
-            layout.bubbleMinSize.x + layout.bubbleMinSize.width + 8,
-            layout.bubbleMinSize.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Largest size", layout.bubbleMaxSize.labelX, layout.bubbleMaxSize.y - 7)
-        drawSlider(layout.bubbleMaxSize, (bubbleMaxSize - 1) / 39, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.1f px", bubbleMaxSize),
-            layout.bubbleMaxSize.x + layout.bubbleMaxSize.width + 8,
-            layout.bubbleMaxSize.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Rise speed", layout.bubbleRiseSpeed.labelX, layout.bubbleRiseSpeed.y - 7)
-        drawSlider(layout.bubbleRiseSpeed, bubbleRiseSpeed / 5, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.2f cyc/s", bubbleRiseSpeed),
-            layout.bubbleRiseSpeed.x + layout.bubbleRiseSpeed.width + 8,
-            layout.bubbleRiseSpeed.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print("Size fade", layout.bubbleSizeFalloff.labelX, layout.bubbleSizeFalloff.y - 7)
-        drawSlider(layout.bubbleSizeFalloff, bubbleSizeFalloff / 5, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.1fx", bubbleSizeFalloff),
-            layout.bubbleSizeFalloff.x + layout.bubbleSizeFalloff.width + 8,
-            layout.bubbleSizeFalloff.y - 7
-        )
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            "Opacity fade",
-            layout.bubbleOpacityFalloff.labelX,
-            layout.bubbleOpacityFalloff.y - 7
-        )
-        drawSlider(layout.bubbleOpacityFalloff, bubbleOpacityFalloff / 5, { 0.6, 0.82, 0.95 })
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.print(
-            string.format("%.1fx", bubbleOpacityFalloff),
-            layout.bubbleOpacityFalloff.x + layout.bubbleOpacityFalloff.width + 8,
-            layout.bubbleOpacityFalloff.y - 7
-        )
+        for _, entry in ipairs(bubbleSliderEntries()) do
+            local parameter = entry.parameter
+            local value = bubbleParameters[parameter.key]
+            local normalized = (value - parameter.minimum)
+                / (parameter.maximum - parameter.minimum)
+            local displayValue = value * (parameter.displayScale or 1)
+            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.print(parameter.label, entry.labelX, entry.slider.y - 7)
+            drawSlider(entry.slider, normalized, { 0.6, 0.82, 0.95 })
+            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.print(
+                string.format(parameter.format, displayValue),
+                entry.slider.x + entry.slider.width + 8,
+                entry.slider.y - 7
+            )
+        end
     end
     if activeControlTab == "mercury" then
         love.graphics.setColor(0.035, 0.035, 0.035, 0.98)

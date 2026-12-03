@@ -38,6 +38,15 @@ extern number bubbleRadius;
 extern vec3 bubbleColor;
 extern number bubbleOpacity;
 extern number bubbleRimWidth;
+extern number bubbleCoverageSoftness;
+extern number bubbleLightAngle;
+extern number bubbleLightElevation;
+extern number bubbleAmbientLight;
+extern number bubbleDiffuseLight;
+extern number bubbleRimOuter;
+extern number bubbleRimInner;
+extern number bubbleRimEdge;
+extern number bubbleRimDarkening;
 
 
 // ------------------------------------------------------------
@@ -52,7 +61,7 @@ vec4 renderBubble(vec4 vertexColor, vec2 screenCoords)
     number radiusSquared = dot(position, position);
 
     number coverage = 1.0 - smoothstep(
-        0.72,
+        1.0 - bubbleCoverageSoftness,
         1.0,
         radiusSquared
     );
@@ -61,28 +70,33 @@ vec4 renderBubble(vec4 vertexColor, vec2 screenCoords)
 
     vec3 normal = normalize(vec3(-position, depth));
 
-    vec3 lightDirection = normalize(
-        vec3(-0.45, -0.65, 0.8)
+    vec3 lightDirection = vec3(
+        cos(bubbleLightAngle) * cos(bubbleLightElevation),
+        sin(bubbleLightAngle) * cos(bubbleLightElevation),
+        sin(bubbleLightElevation)
     );
 
-    number diffuse = 0.3 + 0.7
+    number diffuse = bubbleAmbientLight + bubbleDiffuseLight
         * max(dot(normal, lightDirection), 0.0);
 
-    number rimStart = mix(
-        0.94,
-        0.2,
-        clamp(bubbleRimWidth / 5.0, 0.0, 1.0)
+    number rimStart = min(
+        mix(
+            bubbleRimOuter,
+            bubbleRimInner,
+            clamp(bubbleRimWidth / 5.0, 0.0, 1.0)
+        ),
+        bubbleRimEdge - 0.001
     );
 
     number rim = smoothstep(
         rimStart,
-        0.96,
+        bubbleRimEdge,
         radiusSquared
     );
 
     vec3 shadedColor = bubbleColor
         * diffuse
-        * mix(1.0, 0.55, rim);
+        * mix(1.0, 1.0 - bubbleRimDarkening, rim);
 
     return vec4(
         shadedColor,
