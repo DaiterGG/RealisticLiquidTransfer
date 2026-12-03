@@ -1073,6 +1073,12 @@ internal sealed partial class LiquidSimulation
                     UpdateGraphics();
                 }
             }
+
+            if (!headless)
+            {
+                UpdateBubbleGraphics();
+            }
+
             return;
         }
         velocityRampElapsed = Mathf.Min(
@@ -1118,6 +1124,11 @@ internal sealed partial class LiquidSimulation
         }
         else if (headless)
         {
+        }
+
+        if (!headless)
+        {
+            UpdateBubbleGraphics();
         }
     }
 

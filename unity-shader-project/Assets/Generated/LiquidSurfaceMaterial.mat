@@ -45,6 +45,9 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BubbleMode: 0
+    - _BubbleOpacity: 0.35
+    - _BubbleRimWidth: 2.5
     - _ColorMask: 15
     - _LiquidCount: 1
     - _MercuryBlackLevel: 1.324608

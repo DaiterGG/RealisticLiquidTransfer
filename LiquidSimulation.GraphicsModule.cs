@@ -9,9 +9,26 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
+    private const float BubbleOpacity = 0.35f;
+    private const float BubbleRimWidth = 2.5f;
+    private const float BubbleMinimumDiameter = 3f;
+    private const float BubbleMaximumDiameter = 10f;
+    private const float BubbleRiseSpeed = 0.2f;
+    private const float BubbleSizeFalloff = 2f;
+    private const float BubbleOpacityFalloff = 2f;
 
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
+    private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
+    private readonly Dictionary<int, BubbleMotionState> bubbleMotionStates =
+        new Dictionary<int, BubbleMotionState>();
+    private readonly HashSet<int> activeBubbleDropIds = new HashSet<int>();
+    private readonly List<int> staleBubbleDropIds = new List<int>();
+    private readonly Vector2[] bubblePositions = new Vector2[MaximumDrops];
+    private readonly float[] bubbleRadii = new float[MaximumDrops];
+    private readonly float[] bubbleAlphas = new float[MaximumDrops];
     private LiquidSurfaceGraphic surfaceGraphic;
+    private Material bubbleMaterial;
+    private int bubbleUpdateFrame;
     private Texture2D densityTexture;
     private RenderTexture densityRenderTexture;
     private Texture2D opacityTexture;
@@ -188,6 +205,11 @@ internal sealed partial class LiquidSimulation
         if (LiquidShaderAssets.SurfaceMaterial)
         {
             surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
+            bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
+            bubbleMaterial.SetFloat("_BubbleMode", 1f);
+            bubbleMaterial.SetFloat("_BubbleOpacity", BubbleOpacity);
+            bubbleMaterial.SetFloat("_BubbleRimWidth", BubbleRimWidth);
+            surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
         }
 
         surfaceGraphic.raycastTarget = false;
@@ -215,6 +237,30 @@ internal sealed partial class LiquidSimulation
             graphic.enabled = false;
             graphicRect.SetAsFirstSibling();
             individualDropGraphics.Add(graphic);
+
+            var bubbleGraphic = new GameObject(
+                $"LiquidBubbles{i}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(LiquidBubbleGraphic)).GetComponent<LiquidBubbleGraphic>();
+            var bubbleRect = bubbleGraphic.rectTransform;
+            bubbleRect.SetParent(root, false);
+            bubbleRect.anchorMin = new Vector2(0.5f, 0.5f);
+            bubbleRect.anchorMax = new Vector2(0.5f, 0.5f);
+            bubbleRect.pivot = new Vector2(0.5f, 0.5f);
+            bubbleRect.sizeDelta = new Vector2(width, height);
+            bubbleRect.anchoredPosition = screenCenter;
+            bubbleGraphic.color = Color.white;
+            bubbleGraphic.raycastTarget = false;
+            bubbleGraphic.enabled = false;
+            if (bubbleMaterial)
+            {
+                bubbleGraphic.SetBubbleMaterial(bubbleMaterial);
+                bubbleGraphic.enabled = true;
+            }
+
+            bubbleRect.SetAsLastSibling();
+            bubbleGraphics.Add(bubbleGraphic);
         }
 
         DebugLog.Write(
@@ -813,6 +859,124 @@ internal sealed partial class LiquidSimulation
                 screenCenter);
         }
     }
+
+    private void UpdateBubbleGraphics()
+    {
+        if (!bubbleMaterial)
+        {
+            return;
+        }
+
+        bubbleUpdateFrame++;
+        var pruneStaleStates = bubbleUpdateFrame % 60 == 0;
+        if (pruneStaleStates)
+        {
+            activeBubbleDropIds.Clear();
+        }
+
+        var time = Time.unscaledTime;
+        for (var drop = 0; drop < count; drop++)
+        {
+            var dropId = dropIds[drop];
+            if (!bubbleMotionStates.TryGetValue(dropId, out var state))
+            {
+                state = CreateBubbleMotionState(dropId);
+                bubbleMotionStates.Add(dropId, state);
+            }
+
+            if (pruneStaleStates)
+            {
+                activeBubbleDropIds.Add(dropId);
+            }
+
+            var phase = Mathf.Repeat(time * BubbleRiseSpeed + state.Phase, 1f);
+            var distanceFromCenter = Mathf.Abs(phase - 0.5f) * 2f;
+            var sizeScale = 1f / (1f + BubbleSizeFalloff * distanceFromCenter);
+            var opacityScale = 1f / (1f + BubbleOpacityFalloff * distanceFromCenter);
+            var dropRadius = GetDropRadius(drop);
+            var maximumDiameter = Mathf.Min(BubbleMaximumDiameter, dropRadius * 2f);
+            var minimumDiameter = Mathf.Min(BubbleMinimumDiameter, maximumDiameter);
+            var diameter = (minimumDiameter
+                + (maximumDiameter - minimumDiameter) * state.Size) * sizeScale;
+            var bubbleRadius = diameter * 0.5f;
+            var travelRadius = Mathf.Max(dropRadius - bubbleRadius, 0f);
+
+            bubblePositions[drop] = positions[drop] + new Vector2(
+                0f,
+                (phase - 0.5f) * 2f * travelRadius);
+            bubbleRadii[drop] = bubbleRadius;
+            bubbleAlphas[drop] = (1f - dropColors[drop].w) * opacityScale;
+        }
+
+        var screenCenter = new Vector2(
+            (minimumScreenX + maximumScreenX) * 0.5f,
+            (minimumScreenY + maximumScreenY) * 0.5f);
+        for (var i = 0; i < bubbleGraphics.Count; i++)
+        {
+            var start = i * DropsPerGraphic;
+            var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
+            bubbleGraphics[i].SetBubbles(
+                bubblePositions,
+                bubbleRadii,
+                bubbleAlphas,
+                dropColors,
+                start,
+                length,
+                screenCenter);
+        }
+
+        if (!pruneStaleStates)
+        {
+            return;
+        }
+
+        staleBubbleDropIds.Clear();
+        foreach (var pair in bubbleMotionStates)
+        {
+            if (!activeBubbleDropIds.Contains(pair.Key))
+            {
+                staleBubbleDropIds.Add(pair.Key);
+            }
+        }
+
+        foreach (var dropId in staleBubbleDropIds)
+        {
+            bubbleMotionStates.Remove(dropId);
+        }
+    }
+
+    private static BubbleMotionState CreateBubbleMotionState(int dropId)
+    {
+        var seed = unchecked((uint)dropId);
+        return new BubbleMotionState(
+            HashToUnit(seed ^ 0x9E3779B9u),
+            HashToUnit(seed ^ 0x85EBCA6Bu));
+    }
+
+    private static float HashToUnit(uint value)
+    {
+        unchecked
+        {
+            value ^= value >> 16;
+            value *= 0x7FEB352Du;
+            value ^= value >> 15;
+            value *= 0x846CA68Bu;
+            value ^= value >> 16;
+            return (value >> 8) * (1f / 16777216f);
+        }
+    }
+
+    private readonly struct BubbleMotionState
+    {
+        internal BubbleMotionState(float phase, float size)
+        {
+            Phase = phase;
+            Size = size;
+        }
+
+        internal float Phase { get; }
+        internal float Size { get; }
+    }
 }
 
 internal sealed class LiquidSurfaceGraphic : MaskableGraphic
@@ -835,6 +999,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     private ComputeBuffer computeDropLiquidFractionsBuffer;
     private ComputeBuffer liquidTypeColorBuffer;
     private Material surfaceMaterial;
+    private Material bubbleMaterial;
     private Vector2 tankSize;
     private Vector2 fieldTexelSize;
     private Vector2 atlasGrid;
@@ -883,6 +1048,11 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         surfaceMaterial = material;
         this.material = material;
         ApplySurfaceTextures();
+    }
+
+    internal void SetBubbleMaterial(Material material)
+    {
+        bubbleMaterial = material;
     }
 
     private void ApplySurfaceTextures()
@@ -990,6 +1160,12 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
             surfaceMaterial = null;
         }
 
+        if (bubbleMaterial)
+        {
+            Destroy(bubbleMaterial);
+            bubbleMaterial = null;
+        }
+
         base.OnDestroy();
     }
 
@@ -1095,5 +1271,95 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
         }
 
         return points;
+    }
+}
+
+internal sealed class LiquidBubbleGraphic : MaskableGraphic
+{
+    private readonly UIVertex[] quadVertices = new UIVertex[4];
+    private Vector2[] positions;
+    private float[] radii;
+    private float[] alphas;
+    private Vector4[] colors;
+    private Vector2 localOffset;
+    private int start;
+    private int count;
+
+    internal void SetBubbleMaterial(Material material)
+    {
+        this.material = material;
+        SetMaterialDirty();
+    }
+
+    internal void SetBubbles(
+        Vector2[] bubblePositions,
+        float[] bubbleRadii,
+        float[] bubbleAlphas,
+        Vector4[] bubbleColors,
+        int first,
+        int length,
+        Vector2 offset)
+    {
+        positions = bubblePositions;
+        radii = bubbleRadii;
+        alphas = bubbleAlphas;
+        colors = bubbleColors;
+        start = first;
+        count = length;
+        localOffset = offset;
+        SetVerticesDirty();
+    }
+
+    protected override void OnPopulateMesh(VertexHelper vertexHelper)
+    {
+        vertexHelper.Clear();
+        if (positions == null || radii == null || alphas == null || colors == null)
+        {
+            return;
+        }
+
+        for (var bubble = 0; bubble < count; bubble++)
+        {
+            var index = start + bubble;
+            var radius = radii[index];
+            var alpha = alphas[index];
+            if (radius <= 0f || alpha <= 0f)
+            {
+                continue;
+            }
+
+            var center = positions[index] - localOffset;
+            var tint = new Color(
+                colors[index].x,
+                colors[index].y,
+                colors[index].z,
+                alpha) * color;
+            quadVertices[0] = CreateVertex(
+                center + new Vector2(-radius, -radius),
+                new Vector2(0f, 0f),
+                tint);
+            quadVertices[1] = CreateVertex(
+                center + new Vector2(-radius, radius),
+                new Vector2(0f, 1f),
+                tint);
+            quadVertices[2] = CreateVertex(
+                center + new Vector2(radius, radius),
+                new Vector2(1f, 1f),
+                tint);
+            quadVertices[3] = CreateVertex(
+                center + new Vector2(radius, -radius),
+                new Vector2(1f, 0f),
+                tint);
+            vertexHelper.AddUIVertexQuad(quadVertices);
+        }
+    }
+
+    private static UIVertex CreateVertex(Vector2 position, Vector2 uv, Color tint)
+    {
+        var vertex = UIVertex.simpleVert;
+        vertex.position = position;
+        vertex.color = tint;
+        vertex.uv0 = uv;
+        return vertex;
     }
 }

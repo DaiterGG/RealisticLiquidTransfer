@@ -11,6 +11,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
         _LiquidCount ("Liquid Count", Float) = 1
+        _BubbleMode ("Bubble Mode", Float) = 0
+        _BubbleOpacity ("Bubble Opacity", Float) = 0.35
+        _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
         _MercuryMotionStart ("Mercury Motion Start", Float) = 0
         _MercuryMotionRange ("Mercury Motion Range", Float) = 0.7
         _MercuryReflection ("Mercury Reflection", Float) = 0
@@ -83,6 +86,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float4 _FieldTexelSize;
             float4 _AtlasGrid;
             float _LiquidCount;
+            float _BubbleMode;
+            float _BubbleOpacity;
+            float _BubbleRimWidth;
             float _MercuryMotionStart;
             float _MercuryMotionRange;
             float _MercuryReflection;
@@ -268,6 +274,39 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
             fixed4 frag(v2f input) : SV_Target
             {
+                if (_BubbleMode > 0.5)
+                {
+                    float2 position = input.uv * 2.0 - 1.0;
+                    float radiusSquared = dot(position, position);
+                    float coverage = 1.0 - smoothstep(0.72, 1.0, radiusSquared);
+                    float depth = sqrt(max(1.0 - radiusSquared, 0.0));
+                    float3 normal = normalize(float3(-position, depth));
+                    float3 lightDirection = normalize(float3(-0.45, -0.65, 0.8));
+                    float diffuse = 0.3 + 0.7
+                        * max(dot(normal, lightDirection), 0.0);
+                    float rimStart = lerp(
+                        0.94,
+                        0.2,
+                        saturate(_BubbleRimWidth / 5.0));
+                    float rim = smoothstep(rimStart, 0.96, radiusSquared);
+                    float3 shadedColor = input.color.rgb
+                        * diffuse
+                        * lerp(1.0, 0.55, rim);
+                    float4 bubbleResult = float4(
+                        shadedColor,
+                        saturate(input.color.a * _BubbleOpacity) * coverage);
+
+                    #ifdef UNITY_UI_CLIP_RECT
+                    bubbleResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    #endif
+
+                    #ifdef UNITY_UI_ALPHACLIP
+                    clip(bubbleResult.a - 0.001);
+                    #endif
+
+                    return bubbleResult;
+                }
+
                 float2 uv = saturate(input.uv);
                 float density = getDensity(uv);
                 float4 densitySample = tex2D(_MainTex, uv);
