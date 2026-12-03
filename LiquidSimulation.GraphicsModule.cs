@@ -29,7 +29,6 @@ internal sealed partial class LiquidSimulation
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;
-    private bool hasLoggedCpuAlphaUpload;
     private RenderTexture densityRenderTexture;
     private RenderTexture opacityRenderTexture;
     private RenderTexture liquidTopRenderTexture;
@@ -187,23 +186,12 @@ internal sealed partial class LiquidSimulation
         }
         if (useComputeRendering && LiquidShaderAssets.SurfaceMaterial)
         {
-            var surfaceMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
-#if LIQUID_TRANSFER_DEBUG_LOGGING
-            surfaceMaterial.SetFloat("_GpuDebugView", 1f);
-            bubbleMaterial = null;
-            DebugLog.Write(
-                "GPU alpha panels left-to-right: palette alpha, opacity/density ratio, "
-                + "selected alpha, final surface alpha. Color maps low-to-high: blue, cyan, "
-                + "green, yellow, red, magenta.");
-#endif
-            surfaceGraphic.SetSurfaceMaterial(surfaceMaterial);
-#if !LIQUID_TRANSFER_DEBUG_LOGGING
+            surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 1f);
             bubbleMaterial.SetFloat("_BubbleOpacity", BubbleOpacity);
             bubbleMaterial.SetFloat("_BubbleRimWidth", BubbleRimWidth);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
-#endif
         }
 
         surfaceGraphic.raycastTarget = false;
@@ -341,12 +329,6 @@ internal sealed partial class LiquidSimulation
         };
         liquidPaletteTexture.SetPixels(palettePixels);
         liquidPaletteTexture.Apply(false, false);
-        for (var type = 0; type < liquidTypeCount; type++)
-        {
-            DebugLog.Write(
-                $"CPU palette alpha: type={type}, id='{liquidIds[type]}', "
-                + $"source={liquidTypeColors[type].w:F3}, texture={liquidPaletteTexture.GetPixel(type, 0).a:F3}.");
-        }
     }
 
     private void InitializeComputeRendering()
@@ -508,34 +490,6 @@ internal sealed partial class LiquidSimulation
                 0,
                 0,
                 count * Mathf.Max(1, liquidTypeCount));
-            if (!hasLoggedCpuAlphaUpload)
-            {
-                var minimumAlpha = 1f;
-                var maximumAlpha = 0f;
-                var invalidAlphaCount = 0;
-                for (var i = 0; i < count; i++)
-                {
-                    var alpha = computeDropOpacities[i];
-                    minimumAlpha = Mathf.Min(minimumAlpha, alpha);
-                    maximumAlpha = Mathf.Max(maximumAlpha, alpha);
-                    if (float.IsNaN(alpha) || float.IsInfinity(alpha) || alpha < 0f || alpha > 1f)
-                    {
-                        invalidAlphaCount++;
-                    }
-                }
-
-                var paletteAlphas = new string[liquidTypeCount];
-                for (var type = 0; type < liquidTypeCount; type++)
-                {
-                    paletteAlphas[type] = $"{liquidIds[type]}={liquidTypeColors[type].w:F3}";
-                }
-
-                DebugLog.Write(
-                    $"CPU alpha upload: drops={count}, range=({minimumAlpha:F3},{maximumAlpha:F3}), "
-                    + $"invalid={invalidAlphaCount}, firstDrop={computeDropOpacities[0]:F3}, "
-                    + $"palette=[{string.Join(", ", paletteAlphas)}].");
-                hasLoggedCpuAlphaUpload = true;
-            }
         }
 
         densityComputeShader.SetInt("_DropCount", count);

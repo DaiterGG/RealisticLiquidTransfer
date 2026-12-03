@@ -759,14 +759,11 @@ internal sealed partial class LiquidSimulation
     {
         if (LiquidTransparencyCatalog.TryGetAlpha(liquidId, out var alpha))
         {
-            Plugin.LogInfo(
-                $"Liquid alpha debug: id='{liquidId}', palette alpha={alpha:F3}, lookup=matched.");
             return alpha;
         }
 
         Plugin.LogWarning(
-            $"Liquid alpha debug: id='{liquidId}', palette alpha=1.000, lookup=missing; "
-            + "using opaque fallback.");
+            $"No transparency is defined for liquid '{liquidId}'; using alpha 1.00.");
         return 1f;
     }
 
