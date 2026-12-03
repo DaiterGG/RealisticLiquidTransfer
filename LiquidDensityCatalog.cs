@@ -148,116 +148,116 @@ internal static class LiquidDensityCatalog
     }
 }
 
-internal static class LiquidTransparencyCatalog
+internal static class LiquidOpacityCatalog
 {
-    private static readonly Dictionary<string, float> TransparencyPercentByLiquidId =
-        CreateTransparencyPercentMap();
+    private static readonly Dictionary<string, float> AlphaByLiquidId = CreateAlphaMap();
 
     internal static bool TryGetAlpha(string liquidId, out float alpha)
     {
         alpha = 1f;
         if (string.IsNullOrWhiteSpace(liquidId)
-            || !TransparencyPercentByLiquidId.TryGetValue(
+            || !AlphaByLiquidId.TryGetValue(
                 LiquidDensityCatalog.NormalizeIdentifier(liquidId),
-                out var transparencyPercent))
+                out alpha))
         {
             return false;
         }
 
-        alpha = 1f - transparencyPercent * 0.008f;
         return true;
     }
 
-    private static Dictionary<string, float> CreateTransparencyPercentMap()
+    private static Dictionary<string, float> CreateAlphaMap()
     {
-        var definitions = new (string LiquidId, float TransparencyPercent)[]
+        var definitions = new (string LiquidId, float Alpha)[]
         {
-            ("water", 100),
-            ("carbonatedwater", 95),
-            ("lrdserum", 35),
-            ("morphine", 90),
-            ("biochem", 15),
-            ("opium", 5),
-            ("painkillers", 90),
-            ("heroin", 40),
-            ("naloxone", 95),
-            ("naltrexone", 95),
-            ("ceftriaxone", 90),
-            ("fentanyl", 90),
-            ("ketchup", 0),
-            ("milk", 5),
-            ("chloroform", 100),
-            ("highgradestimulant", 95),
-            ("midgradestimulant", 40),
-            ("lowgradestimulant", 90),
-            ("applejuice", 87.5f),
-            ("orangejuice", 15),
-            ("lemonade", 80),
-            ("urine", 85),
-            ("icetea", 75),
-            ("soup", 10),
-            ("chocolatemilk", 5),
-            ("cereal", 0),
-            ("energydrink", 75),
-            ("sportsdrink", 80),
-            ("oliveoil", 90),
-            ("hotsauce", 15),
-            ("icecream", 0),
-            ("yogurt", 5),
-            ("mold", 0),
-            ("powderedmilk", 0),
-            ("radwater", 65),
-            ("mercury", 0),
-            ("soda", 85),
-            ("alcohol", 100),
-            ("bleach", 95),
-            ("reliefcream", 0),
-            ("localanesthetic", 95),
-            ("woundglue", 20),
-            ("braingrow", 0),
-            ("mindwipe", 0),
-            ("antidepressants", 90),
-            ("antibiotics", 90),
-            ("antivenom", 65),
-            ("antiserum", 65),
-            ("keratinbooster", 25),
-            ("antirad", 30),
-            ("sleepingpills", 90),
-            ("procoagulant", 15),
-            ("epinephrine", 95),
-            ("oxyline", 95),
-            ("sodiumnitroprusside", 90),
-            ("vasopressin", 95),
-            ("amiodarone", 95),
-            ("streptokinase", 95),
-            ("saline", 100),
-            ("ringersolution", 100),
-            ("blood", 5),
-            ("redblood", 5),
-            ("alienblood", 0),
-            ("disinfectant", 90),
-            ("groundwater", 100f),
-            ("lumalgae", 10),
-            ("redsludge", 0),
-            ("oil", 90),
-            ("sap", 35),
-            ("dirtywater", 10),
-            ("fat", 10),
-            ("soap", 65),
-            ("producejuice", 30),
-            ("refinedjuice", 75)
+            ("water", 0.20f),
+            ("cleanwater", 0.20f),
+            ("carbonatedwater", 0.24f),
+            ("lrdserum", 0.72f),
+            ("morphine", 0.28f),
+            ("biochem", 0.88f),
+            ("opium", 0.96f),
+            ("painkillers", 0.28f),
+            ("heroin", 0.68f),
+            ("naloxone", 0.24f),
+            ("naltrexone", 0.24f),
+            ("ceftriaxone", 0.28f),
+            ("fentanyl", 0.28f),
+            ("ketchup", 1.00f),
+            ("milk", 0.96f),
+            ("chloroform", 0.20f),
+            ("highgradestimulant", 0.24f),
+            ("midgradestimulant", 0.68f),
+            ("lowgradestimulant", 0.28f),
+            ("applejuice", 0.30f),
+            ("orangejuice", 0.88f),
+            ("lemonade", 0.36f),
+            ("urine", 0.32f),
+            ("icetea", 0.40f),
+            ("soup", 0.92f),
+            ("chocolatemilk", 0.96f),
+            ("cereal", 1.00f),
+            ("energydrink", 0.40f),
+            ("sportsdrink", 0.36f),
+            ("oliveoil", 0.28f),
+            ("hotsauce", 0.88f),
+            ("icecream", 1.00f),
+            ("yogurt", 0.96f),
+            ("mold", 1.00f),
+            ("powderedmilk", 1.00f),
+            ("radwater", 0.48f),
+            ("mercury", 1.00f),
+            ("soda", 0.32f),
+            ("alcohol", 0.20f),
+            ("bleach", 0.24f),
+            ("reliefcream", 1.00f),
+            ("localanesthetic", 0.24f),
+            ("woundglue", 0.84f),
+            ("braingrow", 1.00f),
+            ("mindwipe", 1.00f),
+            ("antidepressants", 0.28f),
+            ("antibiotics", 0.28f),
+            ("antivenom", 0.48f),
+            ("antiserum", 0.48f),
+            ("keratinbooster", 0.80f),
+            ("antirad", 0.76f),
+            ("sleepingpills", 0.28f),
+            ("procoagulant", 0.88f),
+            ("epinephrine", 0.24f),
+            ("oxyline", 0.24f),
+            ("sodiumnitroprusside", 0.28f),
+            ("vasopressin", 0.24f),
+            ("amiodarone", 0.24f),
+            ("streptokinase", 0.24f),
+            ("saline", 0.20f),
+            ("ringersolution", 0.20f),
+            ("blood", 0.96f),
+            ("redblood", 0.96f),
+            ("alienblood", 1.00f),
+            ("disinfectant", 0.28f),
+            ("groundwater", 0.20f),
+            ("lumalgae", 0.92f),
+            ("redsludge", 1.00f),
+            ("oil", 0.28f),
+            ("sap", 0.72f),
+            ("dirtywater", 0.92f),
+            ("fat", 0.92f),
+            ("soap", 0.48f),
+            ("producejuice", 0.76f),
+            ("refinedjuice", 0.40f),
+            ("coffee", 1.00f)
         };
 
-        var transparencies = new Dictionary<string, float>(
+        var alphas = new Dictionary<string, float>(
             definitions.Length,
             StringComparer.Ordinal);
         foreach (var definition in definitions)
         {
-            transparencies.Add(
+            alphas.Add(
                 LiquidDensityCatalog.NormalizeIdentifier(definition.LiquidId),
-                definition.TransparencyPercent);
+                definition.Alpha);
         }
 
-        return transparencies;
+        return alphas;
     }
 }

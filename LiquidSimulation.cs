@@ -757,13 +757,13 @@ internal sealed partial class LiquidSimulation
 
     private static float GetLiquidAlpha(string liquidId)
     {
-        if (LiquidTransparencyCatalog.TryGetAlpha(liquidId, out var alpha))
+        if (LiquidOpacityCatalog.TryGetAlpha(liquidId, out var alpha))
         {
             return alpha;
         }
 
         Plugin.LogWarning(
-            $"No transparency is defined for liquid '{liquidId}'; using alpha 1.00.");
+            $"No opacity is defined for liquid '{liquidId}'; using alpha 1.00.");
         return 1f;
     }
 
