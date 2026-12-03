@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet(
         'water-bottle-single-drop',
+        'drop-container-membership',
         'fast-drop-collision',
         'density-swap-size-scaling-trace',
         'water-bottle-full-downward-impact',
@@ -56,6 +57,8 @@ New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $sourceFiles = @(
     'LiquidSimulation.cs',
+    'LiquidSimulation.ContainerModule.cs',
+    'LiquidSimulation.GraphicsModule.cs',
     'LiquidSimulation.Diagnostics.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',

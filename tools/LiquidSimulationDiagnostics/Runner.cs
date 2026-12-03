@@ -25,6 +25,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float MovementMaximumFrameMovement = 12f;
     private const float MovementMaximumSourceRelativeDrift = 120f;
     private const float MovementMaximumTrackedSpeed = 400f;
+    private const float MembershipMaximumFrameMovement = 450f;
+    private const float MembershipMaximumSourceRelativeDrift = 450f;
+    private const float MembershipMaximumVelocity = 13000f;
     private const int BottleImpactDurationSeconds = 20;
     private const int BottleImpactCycleSeconds = 2;
     private const float BottleImpactApproachDistance = 160f;
@@ -40,6 +43,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float CenterBottleSyringeSourceDistanceMultiplier = 4f;
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
+    private const string DropContainerMembershipScenario = "drop-container-membership";
     private const string WaterBottleDownwardImpactScenario =
         "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
@@ -92,6 +96,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == WaterBottleSelfDrainScenario)
             {
                 RunWaterBottleSelfDrainScenario();
+                return;
+            }
+
+            if (scenario == DropContainerMembershipScenario)
+            {
+                RunDropContainerMembershipScenario();
                 return;
             }
 
@@ -1319,6 +1329,240 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(singleDropScenario
                 ? "PASS: single-drop diagnostic completed; inspect observed movement metrics above."
                 : "PASS: full water bottle retained all liquid and settled.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunDropContainerMembershipScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{DropContainerMembershipScenario}' started at {DateTime.Now:O}.");
+
+            var viewportSize = new Vector2(1920f, 1080f);
+            screenObject = new GameObject(
+                "DropContainerMembershipDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            var screenObjectRoot = new GameObject(
+                "DropContainerMembershipDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenObjectRoot.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject(
+                "DropContainerMembershipDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+            var outerContainer = CreateContainer(
+                root,
+                "OuterContainer",
+                new Vector2(500f, 500f));
+            var subContainer = CreateContainer(
+                root,
+                "SubContainer",
+                new Vector2(160f, 160f));
+            var outerBoundary = new[]
+            {
+                new Vector2(-200f, -200f),
+                new Vector2(200f, -200f),
+                new Vector2(200f, 200f),
+                new Vector2(-200f, 200f),
+                new Vector2(-200f, -200f)
+            };
+            var subBoundary = new[]
+            {
+                new Vector2(-80f, -80f),
+                new Vector2(80f, -80f),
+                new Vector2(80f, 80f),
+                new Vector2(-80f, 80f),
+                new Vector2(-80f, -80f)
+            };
+            var water = new[]
+            {
+                new LiquidProfileEntry(
+                    "water",
+                    1f,
+                    new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                outerContainer,
+                outerBoundary,
+                500f,
+                subContainer,
+                subBoundary,
+                500f,
+                0f,
+                1f,
+                Array.Empty<LiquidProfileEntry>(),
+                water,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true,
+                firstOpeningWidth: 180f,
+                secondOpeningWidth: 40f);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 3
+                || initialDrops[0].ContainerAssignment != 2)
+            {
+                throw new InvalidOperationException(
+                    "The seeded drop must belong to both outlines and be accounted to the sub-container.");
+            }
+
+            var trackedId = initialDrops[0].Id;
+            var previousPosition = initialDrops[0].Position;
+            var previousSourceLocal = GetSourceLocalPosition(
+                root,
+                subContainer,
+                previousPosition);
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var sawOuterOnly = false;
+            var sawOutside = false;
+            var removed = false;
+            var frameCount = 16 * GameUpdatesPerSecond;
+            WriteLine(
+                $"Fixture: one seeded drop; outer opening=180px, sub opening=40px; "
+                + $"initial memberships={initialDrops[0].ContainerMemberships}, "
+                + $"owner={initialDrops[0].ContainerAssignment}; "
+                + $"trace duration={frameCount * UpdateDeltaTime:F1}s.");
+
+            for (var frame = 0; frame <= frameCount; frame++)
+            {
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime);
+                }
+
+                var dropFound = false;
+                var snapshot = default(LiquidDropSnapshot);
+                foreach (var drop in simulation.CaptureDropSnapshots())
+                {
+                    if (drop.Id == trackedId)
+                    {
+                        snapshot = drop;
+                        dropFound = true;
+                        break;
+                    }
+                }
+
+                if (!dropFound)
+                {
+                    removed = true;
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={trackedId} removed=true.");
+                    continue;
+                }
+
+                var membership = snapshot.ContainerMemberships;
+                var expectedOwner = membership == 0
+                    ? (byte)0
+                    : membership == 1
+                        ? (byte)1
+                        : membership == 2
+                            ? (byte)2
+                            : (byte)2;
+                if (snapshot.ContainerAssignment != expectedOwner)
+                {
+                    throw new InvalidOperationException(
+                        $"Drop {trackedId} has memberships={membership} but owner="
+                        + $"{snapshot.ContainerAssignment}, expected {expectedOwner}.");
+                }
+
+                sawOuterOnly |= membership == 1 && snapshot.ContainerAssignment == 1;
+                sawOutside |= membership == 0 && snapshot.ContainerAssignment == 0;
+                var sourceLocal = GetSourceLocalPosition(root, subContainer, snapshot.Position);
+                var frameMovement = Vector2.Distance(previousPosition, snapshot.Position);
+                var sourceRelativeDrift = Vector2.Distance(previousSourceLocal, sourceLocal);
+                var speed = snapshot.Velocity.magnitude;
+                maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                maximumSourceRelativeDrift = Mathf.Max(
+                    maximumSourceRelativeDrift,
+                    sourceRelativeDrift);
+                maximumVelocity = Mathf.Max(maximumVelocity, speed);
+                WriteLine(
+                    $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={snapshot.Id} "
+                    + $"insideOuter={(membership & 1) != 0} insideSub={(membership & 2) != 0} "
+                    + $"memberships={membership} owner={snapshot.ContainerAssignment} "
+                    + $"position=({snapshot.Position.x:F3},{snapshot.Position.y:F3}) "
+                    + $"velocity=({snapshot.Velocity.x:F3},{snapshot.Velocity.y:F3}) "
+                    + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                    + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
+                    + "removed=false.");
+                previousPosition = snapshot.Position;
+                previousSourceLocal = sourceLocal;
+            }
+
+            WriteLine(
+                $"Observed maxima: frameMovement={maximumFrameMovement:F3}px, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"velocity={maximumVelocity:F3}px/s, removed={removed}, "
+                + $"outerOnlyObserved={sawOuterOnly}, outsideObserved={sawOutside}.");
+            if (!sawOuterOnly || !sawOutside || removed)
+            {
+                throw new InvalidOperationException(
+                    $"Expected one drop to transition through outer-only and outside states; "
+                    + $"outerOnly={sawOuterOnly}, outside={sawOutside}, removed={removed}.");
+            }
+
+            if (maximumFrameMovement > MembershipMaximumFrameMovement
+                || maximumSourceRelativeDrift > MembershipMaximumSourceRelativeDrift
+                || maximumVelocity > MembershipMaximumVelocity)
+            {
+                throw new InvalidOperationException(
+                    $"Observed movement exceeded membership trace limits: "
+                    + $"frameMovement={maximumFrameMovement:F3}/{MembershipMaximumFrameMovement:F3}px, "
+                    + $"sourceDrift={maximumSourceRelativeDrift:F3}/"
+                    + $"{MembershipMaximumSourceRelativeDrift:F3}px, "
+                    + $"velocity={maximumVelocity:F3}/{MembershipMaximumVelocity:F3}px/s.");
+            }
+
+            WriteLine(
+                "PASS: per-drop memberships and sub-container ownership updated throughout the trace.");
         }
         catch (Exception exception)
         {

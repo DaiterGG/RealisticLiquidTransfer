@@ -112,12 +112,10 @@ internal sealed partial class LiquidSimulation
             if (transform == null || container.Transform == transform)
             {
                 container.RefreshBoundaries();
-                if (transform != null)
-                {
-                    return;
-                }
             }
         }
+
+        UpdateDropContainerMemberships();
     }
 
     private byte GetContainerAssignment(Vector2 position, float radius)
@@ -197,7 +195,7 @@ internal sealed partial class LiquidSimulation
             ? containerAssignments[drop] > 0
                 ? containerAssignments[drop] - 1
                 : -1
-            : GetContainingContainerIndex(positions[drop], drop);
+            : GetContainingContainerIndex(drop);
     }
 
     internal bool IsInsideContainer(Vector2 point)

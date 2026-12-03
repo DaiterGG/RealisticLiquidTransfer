@@ -411,7 +411,13 @@ internal sealed class LiquidTransferMinigame : Minigame
             firstOriginalLiquidComposition,
             secondOriginalLiquidComposition,
             LiquidSimulation.DefaultPackingTenths / 100f,
-            funnelWallPoints: funnelWallPoints);
+            funnelWallPoints: funnelWallPoints,
+            firstOpeningWidth: Vector2.Distance(
+                receivingContainer.LeftOpeningPoint,
+                receivingContainer.RightOpeningPoint),
+            secondOpeningWidth: Vector2.Distance(
+                sourceContainer.LeftOpeningPoint,
+                sourceContainer.RightOpeningPoint));
         if (leftFunnelSide)
         {
             leftFunnelSide.transform.SetAsLastSibling();

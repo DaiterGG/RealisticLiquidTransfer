@@ -11,6 +11,7 @@ internal readonly struct LiquidDropSnapshot
         int id,
         Vector2 position,
         Vector2 velocity,
+        byte containerMemberships,
         byte containerAssignment,
         int volume,
         string composition)
@@ -18,6 +19,7 @@ internal readonly struct LiquidDropSnapshot
         Id = id;
         Position = position;
         Velocity = velocity;
+        ContainerMemberships = containerMemberships;
         ContainerAssignment = containerAssignment;
         Volume = volume;
         Composition = composition;
@@ -26,6 +28,7 @@ internal readonly struct LiquidDropSnapshot
     internal int Id { get; }
     internal Vector2 Position { get; }
     internal Vector2 Velocity { get; }
+    internal byte ContainerMemberships { get; }
     internal byte ContainerAssignment { get; }
     internal int Volume { get; }
     internal string Composition { get; }
@@ -122,6 +125,7 @@ internal sealed partial class LiquidSimulation
                 dropIds[drop],
                 positions[drop],
                 velocities[drop],
+                containerMemberships[drop],
                 containerAssignments[drop],
                 dropVolumes[drop],
                 composition.ToString());

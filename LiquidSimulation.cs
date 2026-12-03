@@ -36,6 +36,10 @@ internal sealed partial class LiquidSimulation
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
     private const int DropsPerGraphic = 4096;
+    private const byte FirstContainerMembership = 1;
+    private const byte SecondContainerMembership = 2;
+    private const byte BothContainerMemberships =
+        FirstContainerMembership | SecondContainerMembership;
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
@@ -65,6 +69,7 @@ internal sealed partial class LiquidSimulation
     private Vector2[] velocities = new Vector2[MaximumDrops];
     private int[] dropIds = new int[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
+    private byte[] containerMemberships = new byte[MaximumDrops];
     private byte[] containerAssignments = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
@@ -111,7 +116,9 @@ internal sealed partial class LiquidSimulation
         bool headless = false,
         Vector2[] funnelWallPoints = null,
         float firstContainerDropRadiusMultiplier = 1f,
-        float secondContainerDropRadiusMultiplier = 1f)
+        float secondContainerDropRadiusMultiplier = 1f,
+        float firstOpeningWidth = 0f,
+        float secondOpeningWidth = 0f)
     {
         this.root = root;
         this.headless = headless;
@@ -121,12 +128,13 @@ internal sealed partial class LiquidSimulation
         ValidateDropRadiusMultiplier(
             secondContainerDropRadiusMultiplier,
             nameof(secondContainerDropRadiusMultiplier));
+        ValidateOpeningWidth(firstOpeningWidth, nameof(firstOpeningWidth));
+        ValidateOpeningWidth(secondOpeningWidth, nameof(secondOpeningWidth));
         containerDropRadiusMultipliers = new[]
         {
             firstContainerDropRadiusMultiplier,
             secondContainerDropRadiusMultiplier
         };
-
         if (funnelWallPoints != null && funnelWallPoints.Length != FunnelGeometry.WallPointCount)
         {
             throw new ArgumentException(
@@ -191,8 +199,8 @@ internal sealed partial class LiquidSimulation
         SetInitialPacking(initialPacking);
         containers = new[]
         {
-            new ContainerShape(root, firstContainer, firstCenterWall),
-            new ContainerShape(root, secondContainer, secondCenterWall)
+            new ContainerShape(root, firstContainer, firstCenterWall, firstOpeningWidth),
+            new ContainerShape(root, secondContainer, secondCenterWall, secondOpeningWidth)
         };
         containerDropSizes = new[]
         {
@@ -246,7 +254,7 @@ internal sealed partial class LiquidSimulation
         Array.Clear(amounts, 0, initialSimulatedLiquidAmounts.Length);
         for (var drop = 0; drop < count; drop++)
         {
-            var containerIndex = GetContainingContainerIndex(positions[drop], drop);
+            var containerIndex = GetContainingContainerIndex(drop);
             if (containerIndex < 0)
             {
                 continue;
@@ -275,7 +283,7 @@ internal sealed partial class LiquidSimulation
         var amount = 0f;
         for (var drop = 0; drop < count; drop++)
         {
-            if (GetContainingContainerIndex(positions[drop], drop) != containerIndex)
+            if (GetContainingContainerIndex(drop) != containerIndex)
             {
                 continue;
             }
@@ -307,7 +315,7 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             var position = positions[drop];
-            var containerIndex = GetContainingContainerIndex(position, drop);
+            var containerIndex = GetContainingContainerIndex(drop);
             if (containerIndex < 0)
             {
                 continue;
@@ -345,17 +353,19 @@ internal sealed partial class LiquidSimulation
         return amount;
     }
 
-    private int GetContainingContainerIndex(Vector2 position, int drop)
+    private int GetContainingContainerIndex(int drop)
     {
-        var inReceiver = containers[0].Contains(position);
-        var inSource = containers[1].Contains(position);
-        return inReceiver && inSource
-            ? (containerAssignments[drop] == 2 ? 1 : 0)
-            : inReceiver
-                ? 0
-                : inSource
-                    ? 1
-                    : -1;
+        return containerAssignments[drop] > 0
+            ? containerAssignments[drop] - 1
+            : -1;
+    }
+
+    private static void ValidateOpeningWidth(float openingWidth, string parameterName)
+    {
+        if (float.IsNaN(openingWidth) || float.IsInfinity(openingWidth) || openingWidth < 0f)
+        {
+            throw new ArgumentOutOfRangeException(parameterName);
+        }
     }
 
     private void CopyLiquidAmounts(float[] source, float[] destination)
@@ -934,7 +944,6 @@ internal sealed partial class LiquidSimulation
         }
 
         var destinationPosition = destinationPoint;
-        var destinationAssignment = (byte)(destinationContainerIndex + 1);
         if (destinationContainerIndex >= 0)
         {
             if (!forceDestination)
@@ -951,10 +960,6 @@ internal sealed partial class LiquidSimulation
                     return 0;
                 }
             }
-        }
-        else
-        {
-            destinationAssignment = 0;
         }
 
         if (isPartialTransfer)
@@ -994,7 +999,7 @@ internal sealed partial class LiquidSimulation
             velocities[transferredDrop] = outsideVelocity;
             dropIds[transferredDrop] = nextDropId++;
             dropVolumes[transferredDrop] = (byte)transferVolume;
-            containerAssignments[transferredDrop] = destinationAssignment;
+            UpdateDropContainerMembership(transferredDrop);
             dropColors[transferredDrop] = GetColorForUnits(movedHead);
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
@@ -1004,7 +1009,7 @@ internal sealed partial class LiquidSimulation
             positions[closestDrop] = destinationPosition;
             previousPositions[closestDrop] = destinationPosition;
             velocities[closestDrop] = outsideVelocity;
-            containerAssignments[closestDrop] = destinationAssignment;
+            UpdateDropContainerMembership(closestDrop);
             dropColors[closestDrop] = GetColorForUnits(dropUnitHeads[closestDrop]);
         }
 
@@ -1217,7 +1222,8 @@ internal sealed partial class LiquidSimulation
         var assignment = containerAssignment == 0
             ? GetContainerAssignment(position, dropRadius)
             : containerAssignment;
-        containerAssignments[count] = assignment;
+        containerMemberships[count] = GetContainerMemberships(position);
+        containerAssignments[count] = GetContainerAssignment(containerMemberships[count]);
         if (seedFromProfile)
         {
             CreateInitialDropUnits(count, assignment - 1, volume);
@@ -1233,7 +1239,10 @@ internal sealed partial class LiquidSimulation
     private void Step(float deltaTime)
     {
         var profilingStart = SimulationProfiler.Begin();
-        RefreshContainerGeometry();
+        foreach (var container in containers)
+        {
+            container.RefreshBoundaries();
+        }
         var velocityRampRatio = Mathf.Lerp(
             0f,
             1f,
@@ -1245,6 +1254,7 @@ internal sealed partial class LiquidSimulation
             velocities[i] *= velocityRampRatio;
             positions[i] += velocities[i] * deltaTime;
         }
+        UpdateDropContainerMemberships();
         SimulationProfiler.End(SimulationProfileStage.GeometryRefreshAndIntegration, profilingStart);
         profilingStart = SimulationProfiler.Begin();
         for (var i = 0; i < count; i++)
@@ -1276,6 +1286,80 @@ internal sealed partial class LiquidSimulation
             * Mathf.Sqrt(Mathf.Max(1, volume))
             * multiplier;
     }
+
+    private byte GetContainerMemberships(Vector2 position)
+    {
+        var memberships = (byte)0;
+        if (containers[0].Contains(position))
+        {
+            memberships |= FirstContainerMembership;
+        }
+
+        if (containers[1].Contains(position))
+        {
+            memberships |= SecondContainerMembership;
+        }
+
+        return memberships;
+    }
+
+    private byte GetContainerAssignment(byte memberships)
+    {
+        if (memberships == BothContainerMemberships)
+        {
+            var subContainerIndex = GetSubContainerIndex();
+            return (byte)((subContainerIndex >= 0 ? subContainerIndex : 0) + 1);
+        }
+
+        return memberships == FirstContainerMembership
+            ? (byte)1
+            : memberships == SecondContainerMembership
+                ? (byte)2
+                : (byte)0;
+    }
+
+    private int GetSubContainerIndex()
+    {
+        if (containers[0].IsSubContainerOf(containers[1]))
+        {
+            return 0;
+        }
+
+        return containers[1].IsSubContainerOf(containers[0]) ? 1 : -1;
+    }
+
+    private void UpdateDropContainerMembership(int drop)
+    {
+        var memberships = GetContainerMemberships(positions[drop]);
+        containerMemberships[drop] = memberships;
+        containerAssignments[drop] = GetContainerAssignment(memberships);
+    }
+
+    private void UpdateDropContainerMemberships()
+    {
+        var subContainerIndex = GetSubContainerIndex();
+        for (var drop = 0; drop < count; drop++)
+        {
+            var memberships = GetContainerMemberships(positions[drop]);
+            containerMemberships[drop] = memberships;
+            containerAssignments[drop] = GetContainerAssignment(memberships, subContainerIndex);
+        }
+    }
+
+    private static byte GetContainerAssignment(byte memberships, int subContainerIndex)
+    {
+        if (memberships == BothContainerMemberships)
+        {
+            return (byte)((subContainerIndex >= 0 ? subContainerIndex : 0) + 1);
+        }
+
+        return memberships == FirstContainerMembership
+            ? (byte)1
+            : memberships == SecondContainerMembership
+                ? (byte)2
+                : (byte)0;
+    }
+
     private float NextRandom()
     {
         randomState ^= randomState << 13;
@@ -1288,16 +1372,19 @@ internal sealed partial class LiquidSimulation
         private readonly RectTransform root;
         private readonly RectTransform transform;
         private readonly Vector2[] transformedCenterWall;
+        private readonly float openingWidth;
         private Rect paddedInteriorRectangle;
         private float maximumDropRadius;
 
         internal ContainerShape(
             RectTransform root,
             RectTransform transform,
-            Vector2[] centerWall)
+            Vector2[] centerWall,
+            float openingWidth)
         {
             this.root = root;
             this.transform = transform;
+            this.openingWidth = openingWidth;
             CenterWall = centerWall ?? Array.Empty<Vector2>();
             transformedCenterWall = new Vector2[CenterWall.Length];
             RefreshBoundaries();
@@ -1350,6 +1437,17 @@ internal sealed partial class LiquidSimulation
         internal bool IsInsidePaddedRectangle(Vector2 rootPoint)
         {
             return paddedInteriorRectangle.Contains(rootPoint);
+        }
+
+        internal bool IsSubContainerOf(ContainerShape other)
+        {
+            return ContainerShapeCollision.IsSubContainer(
+                CenterWall,
+                transform.anchoredPosition,
+                transform.localScale.x,
+                transform.localEulerAngles.z,
+                openingWidth * Mathf.Abs(transform.localScale.x),
+                other.openingWidth * Mathf.Abs(other.transform.localScale.x));
         }
 
         internal PointClassification Classify(Vector2 point)
