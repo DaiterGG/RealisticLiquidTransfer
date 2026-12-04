@@ -22,6 +22,8 @@
   <ItemGroup>
     <Compile Include="Plugin.cs" />
     <Compile Include="LiquidTransferMinigame.cs" />
+    <Compile Include="LiquidTransferMinigame.Syringe.cs" />
+    <Compile Include="LiquidTransferMinigame.Funnel.cs" />
     <Compile Include="LiquidTransferMinigame.Debug.cs" />
     <Compile Include="LiquidTransferAudioController.cs" />
     <Compile Include="LiquidContainerLayout.cs" />
