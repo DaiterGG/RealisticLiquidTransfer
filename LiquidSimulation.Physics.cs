@@ -51,6 +51,8 @@ internal sealed partial class LiquidSimulation
             CorrectDropMembershipPositions();
         }
 
+        ReconcileDropAssignments();
+        RemoveOffscreenDrops();
 
         ReportDebugSimulation(deltaTime);
 
@@ -100,8 +102,6 @@ internal sealed partial class LiquidSimulation
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
 
-        RemoveOffscreenDrops();
-        ReconcileDropAssignments();
     }
 
     private void ResolveDropCollisions()
@@ -396,6 +396,43 @@ internal sealed partial class LiquidSimulation
                     else
                     {
                         containerMemberships[drop] &= (byte)~membership;
+                    }
+                }
+
+                var container = containers[containerIndex];
+                if (container.HasMovedThisFrame
+                    && container.HasPreviousOpening
+                    && container.HasOpening)
+                {
+                    var swept = new[]
+                    {
+                        container.PreviousOpeningStart,
+                        container.PreviousOpeningEnd,
+                        container.OpeningEnd,
+                        container.OpeningStart
+                    };
+                    if (ContainerShape.IsInsidePolygon(
+                        frameStartPositions[drop],
+                        swept))
+                    {
+                        var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
+                        var opening = container.OpeningEnd - container.OpeningStart;
+                        var inward = new Vector2(-opening.y, opening.x).normalized;
+                        var containerSide = (container.Center - midpoint).normalized;
+                        if (Vector2.Dot(containerSide, inward) < 0f)
+                        {
+                            inward = -inward;
+                        }
+
+                        var membership = (byte)(1 << containerIndex);
+                        if (Vector2.Dot(frameStartPositions[drop] - midpoint, inward) > 0f)
+                        {
+                            containerMemberships[drop] |= membership;
+                        }
+                        else
+                        {
+                            containerMemberships[drop] &= (byte)~membership;
+                        }
                     }
                 }
             }
