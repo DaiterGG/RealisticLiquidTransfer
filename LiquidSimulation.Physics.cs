@@ -71,54 +71,59 @@ internal sealed partial class LiquidSimulation
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
 
+        ReconcileDropAssignmentChanges();
         RemoveOffscreenDrops();
-        ReconcileDropAssignments();
+        UpdateDropMemberships();
     }
 
-    private void ReconcileDropAssignments()
+    private void ReconcileDropAssignmentChanges()
     {
         for (var drop = 0; drop < count; drop++)
         {
             var startingAssignment = frameStartContainerAssignments[drop];
-            var startingMemberships = containerMemberships[drop];
-            var memberships = GetContainerMemberships(positions[drop]);
-            var assignment = GetContainerAssignment(memberships);
-
-            if (startingAssignment != assignment)
+            var assignment = containerAssignments[drop];
+            if (startingAssignment == assignment)
             {
-                Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-                var liquidAmount = AccumulateLiquidTypeAmounts(
-                    dropUnitHeads[drop],
-                    dropVolumes[drop],
-                    liquidTypeDeltaBuffer,
-                    0);
-
-                if (startingAssignment > 0)
-                {
-                    containerAmountState.Update(
-                        startingAssignment - 1,
-                        -dropVolumes[drop],
-                        -liquidAmount,
-                        liquidTypeDeltaBuffer,
-                        -1f);
-                }
-
-                if (assignment > 0)
-                {
-                    containerAmountState.Update(
-                        assignment - 1,
-                        dropVolumes[drop],
-                        liquidAmount,
-                        liquidTypeDeltaBuffer,
-                        1f);
-                }
+                continue;
             }
 
-            if (startingMemberships != memberships
-                || containerAssignments[drop] != assignment)
+            Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+            var liquidAmount = AccumulateLiquidTypeAmounts(
+                dropUnitHeads[drop],
+                dropVolumes[drop],
+                liquidTypeDeltaBuffer,
+                0);
+
+            if (startingAssignment > 0)
+            {
+                containerAmountState.Update(
+                    startingAssignment - 1,
+                    -dropVolumes[drop],
+                    -liquidAmount,
+                    liquidTypeDeltaBuffer,
+                    -1f);
+            }
+
+            if (assignment > 0)
+            {
+                containerAmountState.Update(
+                    assignment - 1,
+                    dropVolumes[drop],
+                    liquidAmount,
+                    liquidTypeDeltaBuffer,
+                    1f);
+            }
+        }
+    }
+
+    private void UpdateDropMemberships()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var memberships = GetContainerMemberships(positions[drop]);
+            if (containerMemberships[drop] != memberships)
             {
                 containerMemberships[drop] = memberships;
-                containerAssignments[drop] = assignment;
                 RefreshDebugDropColor(drop);
             }
         }

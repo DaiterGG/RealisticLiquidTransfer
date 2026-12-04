@@ -3,7 +3,6 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet(
         'water-bottle-single-drop',
-        'drop-container-membership',
         'fast-drop-collision',
         'density-swap-size-scaling-trace',
         'water-bottle-full-downward-impact',
