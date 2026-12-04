@@ -45,6 +45,15 @@ internal sealed partial class LiquidSimulation
     private const int MaximumDropVolume = (MaximumDrops + MillilitersPerDropTier - 1)
         / MillilitersPerDropTier;
 
+    internal int DropCollisionPasses
+    {
+        get => dropCollisionPasses;
+        set => dropCollisionPasses = Mathf.Clamp(
+            value,
+            MinimumDropCollisionPasses,
+            MaximumDropCollisionPasses);
+    }
+
     internal float WallContactOffset
     {
         get => wallContactOffset;

@@ -30,6 +30,9 @@ internal sealed partial class LiquidSimulation
     internal const int MinimumPackingTenths = 120;
     internal const int MaximumPackingTenths = 220;
     internal const int DefaultPackingTenths = 185;
+    internal const int DefaultDropCollisionPasses = 2;
+    internal const int MinimumDropCollisionPasses = 1;
+    internal const int MaximumDropCollisionPasses = 6;
     private const float DensityTexturePixelsPerUnit = 0.5f;
     private const int MaximumDensityTextureDimension = 1024;
     private const float DensityContribution = 1.2f;
@@ -98,6 +101,7 @@ internal sealed partial class LiquidSimulation
     private int count;
     private int totalLiquidUnits;
     private int nextDropId = 1;
+    private int dropCollisionPasses = DefaultDropCollisionPasses;
     private float wallContactOffset = DefaultWallContactOffset;
     private float simulationTime;
     private float velocityRampElapsed;

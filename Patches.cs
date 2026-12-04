@@ -449,6 +449,32 @@ internal static class WallContactOffsetSetting
     }
 }
 
+internal static class DropCollisionPassesSetting
+{
+    internal const string Name = "realliquidtransfer.dropcollisionpasses";
+    internal const string Label = "[Liquid] Drop collision passes";
+    internal const string Description =
+        "Set how many times collisions between liquid drops are resolved per simulation step.";
+
+    internal static int Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return Mathf.Clamp(
+                Mathf.RoundToInt(setting.value),
+                LiquidSimulation.MinimumDropCollisionPasses,
+                LiquidSimulation.MaximumDropCollisionPasses);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -508,6 +534,20 @@ internal static class LiquidTransferSettingsPatch
                 category = Setting.SettingCategory.Game
             });
         }
+
+        if (!__result.Exists(
+                setting => setting != null && setting.name == DropCollisionPassesSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DropCollisionPassesSetting.Name,
+                value = LiquidSimulation.DefaultDropCollisionPasses,
+                min = LiquidSimulation.MinimumDropCollisionPasses,
+                max = LiquidSimulation.MaximumDropCollisionPasses,
+                formatValue = passes => $"{Mathf.RoundToInt(passes)}",
+                category = Setting.SettingCategory.Game
+            });
+        }
     }
 }
 
@@ -548,6 +588,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = WallContactOffsetSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DropCollisionPassesSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DropCollisionPassesSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DropCollisionPassesSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DropCollisionPassesSetting.Description;
         }
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name, StringComparison.Ordinal))
         {
