@@ -7,7 +7,6 @@ internal sealed partial class LiquidSimulation
 {
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
-    private readonly bool[] membershipChangedByMotion = new bool[MaximumDrops];
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
 
@@ -25,7 +24,6 @@ internal sealed partial class LiquidSimulation
         {
             frameStartPositions[drop] = positions[drop];
             frameStartContainerMemberships[drop] = containerMemberships[drop];
-            membershipChangedByMotion[drop] = false;
         }
         foreach (var container in containers)
         {
@@ -305,7 +303,7 @@ internal sealed partial class LiquidSimulation
                 {
                     containerMemberships[drop] &= (byte)~membership;
                 }
-                membershipChangedByMotion[drop] = true;
+                RefreshDebugDropColor(drop);
             }
         }
     }
@@ -376,7 +374,7 @@ internal sealed partial class LiquidSimulation
                 {
                     containerMemberships[drop] &= (byte)~membership;
                 }
-                membershipChangedByMotion[drop] = true;
+                RefreshDebugDropColor(drop);
             }
         }
         sweptOpeningChecked = true;
@@ -407,8 +405,6 @@ internal sealed partial class LiquidSimulation
 
             positions[drop] = candidate;
             velocities[drop] = direction.normalized * wallRecoveryPushSpeed;
-            membershipChangedByMotion[drop] = true;
-            RefreshDebugDropColor(drop);
 
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
@@ -466,6 +462,8 @@ internal sealed partial class LiquidSimulation
                     }
                 }
             }
+
+            RefreshDebugDropColor(drop);
         }
     }
 
@@ -583,10 +581,7 @@ internal sealed partial class LiquidSimulation
         {
             var startingMemberships = frameStartContainerMemberships[drop];
             var startingAssignment = GetContainerAssignment(startingMemberships);
-            var memberships = membershipChangedByMotion[drop]
-                ? containerMemberships[drop]
-                : GetContainerMemberships(positions[drop]);
-            var assignment = GetContainerAssignment(memberships);
+            var assignment = GetContainerAssignment(containerMemberships[drop]);
 
             if (startingAssignment != assignment)
             {
@@ -616,12 +611,6 @@ internal sealed partial class LiquidSimulation
                         liquidTypeDeltaBuffer,
                         1f);
                 }
-            }
-
-            if (startingMemberships != memberships)
-            {
-                containerMemberships[drop] = memberships;
-                RefreshDebugDropColor(drop);
             }
         }
     }
@@ -683,8 +672,6 @@ internal sealed partial class LiquidSimulation
                 dropUnitTails[drop] = dropUnitTails[count];
                 frameStartContainerMemberships[drop] =
                     frameStartContainerMemberships[count];
-                membershipChangedByMotion[drop] =
-                    membershipChangedByMotion[count];
             }
 
             removedAny = true;
