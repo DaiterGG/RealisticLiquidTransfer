@@ -1396,12 +1396,28 @@ public static class LiquidSimulationDiagnosticsRunner
                 $"Scenario '{SquareContainerMovementScenario}' started at {DateTime.Now:O}.");
 
             const float expectedUnits = 100f;
-            const int movementFrames = 2 * GameUpdatesPerSecond;
-            const int stopFrames = 2 * GameUpdatesPerSecond;
-            const int stageFrames = movementFrames + stopFrames;
+            const float movementDurationSeconds = 2f;
+            const float stopDurationSeconds = 2f;
             const int movementStageCount = 4;
             const float containerHalfSize = 240f;
-            var durationFrames = stageFrames * movementStageCount;
+            var simulationStepDuration = LiquidSimulation.FixedStep;
+            if (simulationStepDuration <= 0f
+                || float.IsNaN(simulationStepDuration)
+                || float.IsInfinity(simulationStepDuration))
+            {
+                throw new InvalidOperationException("The simulation fixed-step duration is invalid.");
+            }
+
+            var movementSteps = Mathf.Max(
+                1,
+                Mathf.CeilToInt(movementDurationSeconds / simulationStepDuration));
+            var stopSteps = Mathf.Max(
+                1,
+                Mathf.CeilToInt(stopDurationSeconds / simulationStepDuration));
+            var stageSteps = movementSteps + stopSteps;
+            var durationSteps = stageSteps * movementStageCount;
+            var simulatedDuration = durationSteps * simulationStepDuration;
+            var summaryInterval = Mathf.Max(1, Mathf.RoundToInt(1f / simulationStepDuration));
             var canvasObject = new GameObject(
                 "SquareContainerMovementDiagnosticsCanvas",
                 typeof(RectTransform));
@@ -1476,12 +1492,12 @@ public static class LiquidSimulationDiagnosticsRunner
                 $"Fixture: closed square boundary={containerHalfSize * 2f:F0}x"
                 + $"{containerHalfSize * 2f:F0}px, seededDrops={initialDrops.Length}, "
                 + $"units={simulation.Count}, movementStages={movementStageCount}, "
-                + $"moveDuration={movementFrames * UpdateDeltaTime:F1}s each, "
-                + $"stopDuration={stopFrames * UpdateDeltaTime:F1}s each.");
+                + $"moveDuration={movementSteps * simulationStepDuration:F2}s each, "
+                + $"stopDuration={stopSteps * simulationStepDuration:F2}s each.");
             WriteLine(
-                $"Simulation: updateDelta={UpdateDeltaTime:F6}s, "
-                + $"physicsStep={LiquidSimulation.FixedStep:F6}s, "
-                + $"duration={durationFrames * UpdateDeltaTime:F1}s.");
+                $"Simulation: pairedStep={simulationStepDuration:F6}s, "
+                + $"duration={simulatedDuration:F2}s, "
+                + "container movement and snapshots occur once per physics step.");
 
             var expectedDropIds = new HashSet<int>();
             var initialSourceLocalPositions = new Dictionary<int, Vector2>();
@@ -1506,14 +1522,14 @@ public static class LiquidSimulationDiagnosticsRunner
             var blockedMovementFrames = 0;
             var firstInvariantFailureFrame = -1;
 
-            for (var frame = 0; frame <= durationFrames; frame++)
+            for (var frame = 0; frame <= durationSteps; frame++)
             {
                 if (frame > 0)
                 {
                     var elapsedFrame = frame - 1;
-                    var stageIndex = elapsedFrame / stageFrames;
-                    var stageFrame = elapsedFrame % stageFrames;
-                    if (stageIndex < movementStageCount && stageFrame < movementFrames)
+                    var stageIndex = elapsedFrame / stageSteps;
+                    var stageFrame = elapsedFrame % stageSteps;
+                    if (stageIndex < movementStageCount && stageFrame < movementSteps)
                     {
                         var startPosition = stageIndex == 0
                             ? Vector2.zero
@@ -1521,7 +1537,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         var targetPosition = Vector2.Lerp(
                             startPosition,
                             movementTargets[stageIndex],
-                            (stageFrame + 1f) / movementFrames);
+                            (stageFrame + 1f) / movementSteps);
                         var blocked = ContainerMovementSystem.TryMove(
                             movingContainer,
                             targetPosition,
@@ -1547,7 +1563,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         simulation.RefreshContainerGeometry(movingContainer);
                     }
 
-                    simulation.Tick(UpdateDeltaTime);
+                    simulation.Tick(simulationStepDuration);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -1583,7 +1599,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         sourceRelativeDrift);
 
                     WriteLine(
-                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={drop.Id} "
+                        $"trace frame={frame} t={frame * simulationStepDuration:F3}s id={drop.Id} "
                         + $"memberships={drop.ContainerMemberships} owner={drop.ContainerAssignment} "
                         + $"insideMovingContainer={insideMovingContainer} "
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
@@ -1613,7 +1629,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         initialSourceLocalPositions[dropId],
                         sourceLocalPosition);
                     WriteLine(
-                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={dropId} "
+                        $"trace frame={frame} t={frame * simulationStepDuration:F3}s id={dropId} "
                         + "memberships=removed owner=removed insideMovingContainer=false "
                         + $"position=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
                         + $"velocity=({lastDrop.Velocity.x:F3},{lastDrop.Velocity.y:F3}) "
@@ -1652,10 +1668,10 @@ public static class LiquidSimulationDiagnosticsRunner
                     firstInvariantFailureFrame = frame;
                 }
 
-                if (frame % GameUpdatesPerSecond == 0 || frame == durationFrames)
+                if (frame % summaryInterval == 0 || frame == durationSteps)
                 {
                     WriteLine(
-                        $"frame={frame} t={frame * UpdateDeltaTime:F1}s "
+                        $"frame={frame} t={frame * simulationStepDuration:F2}s "
                         + $"drops={frameIds.Count}/{expectedUnits:F0} "
                         + $"units={frameUnits}/{expectedUnits:F0} "
                         + $"simulationUnits={simulation.Count} escapedDrops={escapedDrops} "
