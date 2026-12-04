@@ -1421,7 +1421,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 new LiquidProfileEntry(
                     "water",
-                    1f,
+                    2f,
                     new Color(0.16f, 0.5f, 0.95f))
             };
             var simulation = new LiquidSimulation(
@@ -1433,7 +1433,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 subBoundary,
                 500f,
                 0f,
-                1f,
+                2f,
                 Array.Empty<LiquidProfileEntry>(),
                 water,
                 LiquidSimulation.DefaultPackingTenths / 100f,
@@ -1444,6 +1444,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var initialDrops = simulation.CaptureDropSnapshots();
             if (initialDrops.Length != 1
+                || initialDrops[0].Volume != 2
                 || initialDrops[0].ContainerMemberships != 3
                 || initialDrops[0].ContainerAssignment != 2)
             {
@@ -1451,6 +1452,24 @@ public static class LiquidSimulationDiagnosticsRunner
                     "The seeded drop must belong to both outlines and be accounted to the sub-container.");
             }
 
+            var containerAmounts = new float[2];
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            if (simulation.GetContainerDropCount(0) != 0
+                || simulation.GetContainerDropCount(1) != 2
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(0)) > 0.001f
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(1) - 2f) > 0.001f
+                || Mathf.Abs(containerAmounts[0]) > 0.001f
+                || Mathf.Abs(containerAmounts[1] - 2f) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Initial container state did not match the seeded drop count and liquid amount.");
+            }
+            WriteLine(
+                $"Initialized state: container1 drops={simulation.GetContainerDropCount(0)}, "
+                + $"ml={containerAmounts[0]:F3}; container2 drops="
+                + $"{simulation.GetContainerDropCount(1)}, ml={containerAmounts[1]:F3}.");
+
+            var seedPosition = initialDrops[0].Position;
             var compositionColor = initialDrops[0].Color;
             simulation.SetContainerAssignmentColoringEnabled(true);
             var bothContainerColor = simulation.CaptureDropSnapshots()[0].Color;
@@ -1469,7 +1488,76 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             simulation.SetContainerAssignmentColoringEnabled(true);
+            var transferredUnits = simulation.TryTransferNearestDrop(
+                1,
+                0,
+                seedPosition,
+                0f,
+                new Vector2(150f, 0f),
+                1,
+                Vector2.zero,
+                forceDestination: true);
             initialDrops = simulation.CaptureDropSnapshots();
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            if (transferredUnits != 1
+                || initialDrops.Length != 2
+                || simulation.GetContainerDropCount(0) != 1
+                || simulation.GetContainerDropCount(1) != 1
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(0) - 1f) > 0.001f
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(1) - 1f) > 0.001f
+                || Mathf.Abs(containerAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(containerAmounts[1] - 1f) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Partial transfer did not split the container counts and mL amounts.");
+            }
+
+            var finalDropCounts = simulation.GetFinalContainerDropCounts();
+            if (finalDropCounts[0] != 1 || finalDropCounts[1] != 1)
+            {
+                throw new InvalidOperationException(
+                    "Final container drop counts did not match the partial-transfer state.");
+            }
+            WriteLine(
+                $"After partial transfer: moved={transferredUnits} unit; container1 drops="
+                + $"{finalDropCounts[0]}, ml={containerAmounts[0]:F3}; "
+                + $"container2 drops={finalDropCounts[1]}, ml={containerAmounts[1]:F3}.");
+
+            var movedRemainingUnits = simulation.TryTransferNearestDrop(
+                1,
+                -1,
+                seedPosition,
+                0f,
+                new Vector2(2000f, 0f),
+                int.MaxValue,
+                Vector2.zero,
+                forceDestination: true);
+            simulation.Tick(2f * UpdateDeltaTime);
+            initialDrops = simulation.CaptureDropSnapshots();
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            finalDropCounts = simulation.GetFinalContainerDropCounts();
+            if (movedRemainingUnits != 1
+                || initialDrops.Length != 1
+                || simulation.Count != 1
+                || simulation.GetContainerDropCount(0) != 1
+                || simulation.GetContainerDropCount(1) != 0
+                || Mathf.Abs(containerAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(containerAmounts[1]) > 0.001f
+                || finalDropCounts[0] != 1
+                || finalDropCounts[1] != 0)
+            {
+                throw new InvalidOperationException(
+                    "Spilling the remaining source drop did not remove its assignment without "
+                    + $"changing the received drop's state: moved={movedRemainingUnits}, "
+                    + $"particles={initialDrops.Length}, totalUnits={simulation.Count}, "
+                    + $"counts=({finalDropCounts[0]},{finalDropCounts[1]}), "
+                    + $"amounts=({containerAmounts[0]:F3},{containerAmounts[1]:F3}).");
+            }
+            WriteLine(
+                $"After spill: moved={movedRemainingUnits} unit; container1 drops="
+                + $"{finalDropCounts[0]}, ml={containerAmounts[0]:F3}; "
+                + $"container2 drops={finalDropCounts[1]}, ml={containerAmounts[1]:F3}.");
+
             var trackedId = initialDrops[0].Id;
             var initialMemberships = initialDrops[0].ContainerMemberships;
             var initialOwner = initialDrops[0].ContainerAssignment;
@@ -1487,7 +1575,8 @@ public static class LiquidSimulationDiagnosticsRunner
             var removed = false;
             var frameCount = 16 * GameUpdatesPerSecond;
             WriteLine(
-                $"Fixture: one seeded drop; outer opening=180px, sub opening=40px; "
+                $"Fixture: one seeded drop transferred from sub-container to outer-only; "
+                + "outer opening=180px, sub opening=40px; "
                 + $"initial memberships={initialDrops[0].ContainerMemberships}, "
                 + $"owner={initialDrops[0].ContainerAssignment}; "
                 + $"trace duration={frameCount * UpdateDeltaTime:F1}s.");
@@ -1563,6 +1652,10 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"position=({removalPosition.x:F3},{removalPosition.y:F3}) "
                         + $"velocity=({removalVelocity.x:F3},{removalVelocity.y:F3}) "
                         + $"sourceLocal=({removalSourceLocal.x:F3},{removalSourceLocal.y:F3}) "
+                        + $"stateDrops=({simulation.GetContainerDropCount(0)},"
+                        + $"{simulation.GetContainerDropCount(1)}) "
+                        + $"stateMl=({simulation.GetContainerLiquidAmount(0):F3},"
+                        + $"{simulation.GetContainerLiquidAmount(1):F3}) "
                         + $"frameMove={removalMovement:F3} sourceDrift={removalDrift:F3} "
                         + "removed=true.");
                     previousPosition = removalPosition;
@@ -1618,6 +1711,10 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"position=({snapshot.Position.x:F3},{snapshot.Position.y:F3}) "
                     + $"velocity=({snapshot.Velocity.x:F3},{snapshot.Velocity.y:F3}) "
                     + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                    + $"stateDrops=({simulation.GetContainerDropCount(0)},"
+                    + $"{simulation.GetContainerDropCount(1)}) "
+                    + $"stateMl=({simulation.GetContainerLiquidAmount(0):F3},"
+                    + $"{simulation.GetContainerLiquidAmount(1):F3}) "
                     + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
                     + "removed=false.");
                 previousPosition = snapshot.Position;
@@ -1637,6 +1734,31 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"then be removed; outerOnly={sawOuterOnly}, outside={sawOutside}, "
                     + $"removed={removed}, remainingUnits={simulation.Count}.");
             }
+
+            var finalContainerCounts = simulation.GetFinalContainerDropCounts();
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            var finalSimulatedAmounts = new float[2 * simulation.LiquidTypeBufferLength];
+            simulation.GetFinalSimulatedLiquidAmounts(finalSimulatedAmounts);
+            var finalComponentAmount = 0f;
+            foreach (var amount in finalSimulatedAmounts)
+            {
+                finalComponentAmount += amount;
+            }
+            if (finalContainerCounts[0] != 0
+                || finalContainerCounts[1] != 0
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(0)) > 0.001f
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(1)) > 0.001f
+                || Mathf.Abs(containerAmounts[0]) > 0.001f
+                || Mathf.Abs(containerAmounts[1]) > 0.001f
+                || Mathf.Abs(finalComponentAmount) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Removing the offscreen drop did not clear its assigned container state.");
+            }
+            WriteLine(
+                $"After removal: container1 drops={finalContainerCounts[0]}, "
+                + $"ml={containerAmounts[0]:F3}; container2 drops={finalContainerCounts[1]}, "
+                + $"ml={containerAmounts[1]:F3}.");
 
             if (maximumFrameMovement > MembershipMaximumFrameMovement
                 || maximumSourceRelativeDrift > MembershipMaximumSourceRelativeDrift

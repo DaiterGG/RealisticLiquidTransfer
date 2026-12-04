@@ -151,50 +151,14 @@ internal sealed partial class LiquidSimulation
             throw new ArgumentOutOfRangeException(nameof(containerIndex));
         }
 
-        return GetContainerDropCount(containerIndex, true);
+        return containerAmountState.GetDropCount(containerIndex);
     }
 
     internal int[] GetFinalContainerDropCounts()
     {
-        return GetContainerDropCounts(false);
-    }
-
-    private int[] GetContainerDropCounts(bool byAssignment)
-    {
         var finalCounts = new int[containers.Length];
-        for (var i = 0; i < count; i++)
-        {
-            var containerIndex = GetContainerIndexForDrop(i, byAssignment);
-            if ((uint)containerIndex < finalCounts.Length)
-            {
-                finalCounts[containerIndex] += dropVolumes[i];
-            }
-        }
-
+        containerAmountState.CopyDropCounts(finalCounts);
         return finalCounts;
-    }
-
-    private int GetContainerDropCount(int containerIndex, bool byAssignment)
-    {
-        var assignedCount = 0;
-        for (var i = 0; i < count; i++)
-        {
-            if (GetContainerIndexForDrop(i, byAssignment) == containerIndex)
-            {
-                assignedCount += dropVolumes[i];
-            }
-        }
-
-        return assignedCount;
-    }
-
-    private int GetContainerIndexForDrop(int drop, bool byAssignment)
-    {
-        return byAssignment
-            ? containerAssignments[drop] > 0
-                ? containerAssignments[drop] - 1
-                : -1
-            : GetContainingContainerIndex(drop);
     }
 
     internal bool IsInsideContainer(Vector2 point)
