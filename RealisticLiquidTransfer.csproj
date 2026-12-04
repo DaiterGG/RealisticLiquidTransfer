@@ -9,15 +9,11 @@
     <GamePath Condition="'$(GamePath)' == ''">D:\SteamLibrary\steamapps\common\Casualties Unknown</GamePath>
     <TogetherAssemblyPath Condition="'$(TogetherAssemblyPath)' == ''">$(GamePath)\BepInEx\plugins\Together\CasualtiesMP.dll</TogetherAssemblyPath>
     <EnableDebugLogging Condition="'$(EnableDebugLogging)' == ''">false</EnableDebugLogging>
-    <EnableDebugLaunch Condition="'$(EnableDebugLaunch)' == ''">false</EnableDebugLaunch>
   </PropertyGroup>
   <PropertyGroup Condition="'$(EnableDebugLogging)' == 'true'">
     <DefineConstants>$(DefineConstants);LIQUID_TRANSFER_DEBUG_LOGGING</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(EnableDebugLaunch)' == 'true'">
-    <DefineConstants>$(DefineConstants);LIQUID_TRANSFER_DEBUG_LAUNCH</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(EnableDebugLogging)' == 'true' or '$(EnableDebugLaunch)' == 'true'">
+  <PropertyGroup Condition="'$(EnableDebugLogging)' == 'true'">
     <DefineConstants>$(DefineConstants);LIQUID_TRANSFER_DEBUG_SUPPORT</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="Exists('$(TogetherAssemblyPath)')">
@@ -51,7 +47,21 @@
     <Compile Include="DebugLaunchSetup.cs" />
     <Compile Include="TogetherCompatibility.cs" />
   </ItemGroup>
-  <Target Name="GenerateContainerBoundaries" BeforeTargets="CoreCompile">
+  <ItemGroup>
+    <ContainerBoundarySprite Include="resources\sprites\containers\*.png" />
+  </ItemGroup>
+  <Target Name="UpdateContainerBoundarySpriteManifest" BeforeTargets="GenerateContainerBoundaries">
+    <WriteLinesToFile
+      File="$(IntermediateOutputPath)ContainerBoundarySprites.list"
+      Lines="@(ContainerBoundarySprite->'%(Identity)')"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target
+    Name="GenerateContainerBoundaries"
+    BeforeTargets="CoreCompile"
+    Inputs="@(ContainerBoundarySprite);$(IntermediateOutputPath)ContainerBoundarySprites.list;tools\SpriteBoundaryGenerator\Program.cs;tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj"
+    Outputs="Generated\ContainerBoundaries.g.cs">
     <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj&quot; --configuration Release -- &quot;$(MSBuildProjectDirectory)\resources\sprites\containers&quot; &quot;$(MSBuildProjectDirectory)\Generated\ContainerBoundaries.g.cs&quot;" />
   </Target>
   <ItemGroup>

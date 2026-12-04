@@ -10,20 +10,13 @@ internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
-    private const float SpecialBubbleRiseSpeed = 0.2f;
-    private const float SpecialBubbleDisappearChance = 0.2f;
-    private float lumalgaeBubbleOpacity = 0.35f;
-    private float lumalgaeShineRadius = 8f;
-    private float lumalgaeSwingAmplitude = 6f;
-    private float lumalgaeGreenAspect = 1f;
-
-    internal enum LumalgaeBubbleDebugParameter
-    {
-        Opacity,
-        ShineRadius,
-        SwingAmplitude,
-        GreenAspect
-    }
+    private const float LumalgaeScatterRadius = 30f;
+    private float lumalgaeBubbleOpacity = 0.25f;
+    private float lumalgaeShineRadius = 9f;
+    private float lumalgaeDisabledPercent = 83f;
+    private float lumalgaeOscillationFrom = 0.17f;
+    private float lumalgaeOscillationTo = 1f;
+    private float lumalgaeOscillationSpeed = 0.1f;
 
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
     private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
@@ -73,37 +66,6 @@ internal sealed partial class LiquidSimulation
     private ComputeShader densityComputeShader;
     private bool useComputeRendering;
     private bool graphicsDirty = true;
-
-    internal void SetLumalgaeBubbleDebugParameter(
-        LumalgaeBubbleDebugParameter parameter,
-        float value)
-    {
-        switch (parameter)
-        {
-            case LumalgaeBubbleDebugParameter.Opacity:
-                lumalgaeBubbleOpacity = Mathf.Clamp01(value);
-                SetBubbleMaterialFloat("_LumalgaeOpacity", lumalgaeBubbleOpacity);
-                break;
-            case LumalgaeBubbleDebugParameter.ShineRadius:
-                lumalgaeShineRadius = Mathf.Clamp(value, 2f, 30f);
-                break;
-            case LumalgaeBubbleDebugParameter.SwingAmplitude:
-                lumalgaeSwingAmplitude = Mathf.Clamp(value, 0f, 30f);
-                break;
-            case LumalgaeBubbleDebugParameter.GreenAspect:
-                lumalgaeGreenAspect = Mathf.Clamp01(value);
-                SetBubbleMaterialFloat("_LumalgaeGreenAspect", lumalgaeGreenAspect);
-                break;
-        }
-    }
-
-    private void SetBubbleMaterialFloat(string property, float value)
-    {
-        if (bubbleMaterial)
-        {
-            bubbleMaterial.SetFloat(property, value);
-        }
-    }
 
     private void CreateGraphics()
     {
@@ -230,8 +192,6 @@ internal sealed partial class LiquidSimulation
             surfaceGraphic.SetSurfaceMaterial(new Material(LiquidShaderAssets.SurfaceMaterial));
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 2f);
-            bubbleMaterial.SetFloat("_LumalgaeOpacity", lumalgaeBubbleOpacity);
-            bubbleMaterial.SetFloat("_LumalgaeGreenAspect", lumalgaeGreenAspect);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
         }
 
@@ -659,7 +619,7 @@ internal sealed partial class LiquidSimulation
             var dropId = dropIds[drop];
             if (!bubbleMotionStates.TryGetValue(dropId, out var state))
             {
-                state = CreateBubbleMotionState(dropId, time);
+                state = CreateBubbleMotionState(dropId);
                 bubbleMotionStates.Add(dropId, state);
             }
 
@@ -668,32 +628,18 @@ internal sealed partial class LiquidSimulation
                 activeBubbleDropIds.Add(dropId);
             }
 
-            var cycleTime = time * SpecialBubbleRiseSpeed + state.Phase;
-            var cycle = Mathf.FloorToInt(cycleTime);
-            if (cycle != state.Cycle)
-            {
-                var cycleSeed = unchecked(
-                    (uint)dropId
-                    ^ ((uint)cycle * 0x9E3779B9u)
-                    ^ 0xC2B2AE35u);
-                state = new BubbleMotionState(
-                    state.Phase,
-                    cycle,
-                    HashToUnit(cycleSeed) >= SpecialBubbleDisappearChance);
-                bubbleMotionStates[dropId] = state;
-            }
-
-            var phase = Mathf.Repeat(cycleTime, 1f);
             var dropRadius = GetDropRadius(drop);
-            var travelRadius = Mathf.Max(dropRadius - lumalgaeShineRadius, 0f);
-            var horizontalSwing = Mathf.Sin(time * Mathf.PI + state.Phase * Mathf.PI * 2f)
-                * lumalgaeSwingAmplitude;
-
-            bubblePositions[drop] = positions[drop] + new Vector2(
-                horizontalSwing,
-                (phase - 0.5f) * 2f * travelRadius);
+            var scatterRadius = Mathf.Min(LumalgaeScatterRadius, dropRadius);
+            var oscillationRange = Mathf.Sin(
+                time * lumalgaeOscillationSpeed * (Mathf.PI * 2f) + state.OscillationPhase);
+            var oscillation = Mathf.Lerp(
+                Mathf.Min(lumalgaeOscillationFrom, lumalgaeOscillationTo),
+                Mathf.Max(lumalgaeOscillationFrom, lumalgaeOscillationTo),
+                (oscillationRange + 1f) * 0.5f);
+            bubblePositions[drop] = positions[drop] + state.ScatterDirection * scatterRadius;
             bubbleRadii[drop] = lumalgaeShineRadius;
-            bubbleAlphas[drop] = state.Visible ? 1f : 0f;
+            var visible = state.VisibilityRoll >= lumalgaeDisabledPercent * 0.01f;
+            bubbleAlphas[drop] = visible ? lumalgaeBubbleOpacity * oscillation : 0f;
         }
 
         var screenCenter = new Vector2(
@@ -707,7 +653,6 @@ internal sealed partial class LiquidSimulation
                 bubblePositions,
                 bubbleRadii,
                 bubbleAlphas,
-                dropColors,
                 start,
                 length,
                 screenCenter);
@@ -775,14 +720,17 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
-    private BubbleMotionState CreateBubbleMotionState(int dropId, float time)
+    private BubbleMotionState CreateBubbleMotionState(int dropId)
     {
         var seed = unchecked((uint)dropId);
-        var phase = HashToUnit(seed ^ 0x9E3779B9u);
+        var angle = HashToUnit(seed ^ 0x9E3779B9u) * (Mathf.PI * 2f);
+        var distance = Mathf.Sqrt(HashToUnit(seed ^ 0x85EBCA6Bu));
+        var visibilityRoll = HashToUnit(seed ^ 0xC2B2AE35u);
+        var oscillationPhase = HashToUnit(seed ^ 0x27D4EB2Fu) * (Mathf.PI * 2f);
         return new BubbleMotionState(
-            phase,
-            Mathf.FloorToInt(time * SpecialBubbleRiseSpeed + phase),
-            true);
+            new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance,
+            visibilityRoll,
+            oscillationPhase);
     }
 
     private static float HashToUnit(uint value)
@@ -800,16 +748,19 @@ internal sealed partial class LiquidSimulation
 
     private readonly struct BubbleMotionState
     {
-        internal BubbleMotionState(float phase, int cycle, bool visible)
+        internal BubbleMotionState(
+            Vector2 scatterDirection,
+            float visibilityRoll,
+            float oscillationPhase)
         {
-            Phase = phase;
-            Cycle = cycle;
-            Visible = visible;
+            ScatterDirection = scatterDirection;
+            VisibilityRoll = visibilityRoll;
+            OscillationPhase = oscillationPhase;
         }
 
-        internal float Phase { get; }
-        internal int Cycle { get; }
-        internal bool Visible { get; }
+        internal Vector2 ScatterDirection { get; }
+        internal float VisibilityRoll { get; }
+        internal float OscillationPhase { get; }
     }
 }
 
@@ -1117,7 +1068,6 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
     private Vector2[] positions;
     private float[] radii;
     private float[] alphas;
-    private Vector4[] colors;
     private Vector2 localOffset;
     private int start;
     private int count;
@@ -1132,7 +1082,6 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
         Vector2[] bubblePositions,
         float[] bubbleRadii,
         float[] bubbleAlphas,
-        Vector4[] bubbleColors,
         int first,
         int length,
         Vector2 offset)
@@ -1140,7 +1089,6 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
         positions = bubblePositions;
         radii = bubbleRadii;
         alphas = bubbleAlphas;
-        colors = bubbleColors;
         start = first;
         count = length;
         localOffset = offset;
@@ -1150,7 +1098,7 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
     protected override void OnPopulateMesh(VertexHelper vertexHelper)
     {
         vertexHelper.Clear();
-        if (positions == null || radii == null || alphas == null || colors == null)
+        if (positions == null || radii == null || alphas == null)
         {
             return;
         }
@@ -1167,9 +1115,9 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
 
             var center = positions[index] - localOffset;
             var tint = new Color(
-                colors[index].x,
-                colors[index].y,
-                colors[index].z,
+                1f,
+                1f,
+                1f,
                 alpha) * color;
             quadVertices[0] = CreateVertex(
                 center + new Vector2(-radius, -radius),

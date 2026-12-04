@@ -70,7 +70,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float funnelOpeningWidth;
     private float funnelFitWidth;
     private float funnelSpriteScale;
-    private float funnelGapMultiplier = 1f;
     private SyringeVisual receivingSyringe;
     private SyringeVisual sourceSyringe;
     private SyringeVisual activeSyringe;
@@ -664,7 +663,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             funnelPositionInitialized = true;
         }
 
-        var outletGap = funnelOpeningWidth * FunnelGeometry.OutletGapRatio * funnelGapMultiplier;
+        var outletGap = funnelOpeningWidth * FunnelGeometry.OutletGapRatio;
         funnelSpriteScale = FunnelGeometry.PositionSides(
             leftFunnelSide.rectTransform,
             rightFunnelSide.rectTransform,

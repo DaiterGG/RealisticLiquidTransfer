@@ -1,4 +1,4 @@
-#if LIQUID_TRANSFER_DEBUG_LAUNCH
+#if LIQUID_TRANSFER_DEBUG_LOGGING
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -11,18 +11,18 @@ namespace RealisticLiquidTransfer;
 [HarmonyPatch(typeof(PreRunScript), "Start")]
 internal static class DebugLaunchMenuPatch
 {
-    private static bool _launchStarted;
+    private static bool launchStarted;
     internal static bool BasicTrainingSetupPending { get; private set; }
 
     [HarmonyPostfix]
     private static void AfterStart(PreRunScript __instance)
     {
-        if (_launchStarted || !__instance)
+        if (launchStarted || !__instance)
         {
             return;
         }
 
-        _launchStarted = true;
+        launchStarted = true;
         if (MultiplayerTransferBridge.IsMultiplayerSessionRunning)
         {
             Plugin.LogInfo("Debug startup: skipped tutorial because a multiplayer session is active.");
@@ -58,6 +58,7 @@ internal static class DebugLaunchMenuPatch
 internal static class DebugLaunchTutorialPatch
 {
     private static int overflowItemCount;
+    private static float overflowItemNextX;
     private static readonly string[] ContainerSpriteNames =
     {
         "alcohol",
@@ -173,6 +174,7 @@ internal static class DebugLaunchTutorialPatch
     internal static void SpawnDebugLoadout(Body body)
     {
         overflowItemCount = 0;
+        overflowItemNextX = float.NaN;
         var spawnedCount = 0;
         var coveredSpriteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var coveredMaterials = new HashSet<ContainerMaterial>();
@@ -215,18 +217,26 @@ internal static class DebugLaunchTutorialPatch
                 coveredMaterials);
         }
 
-        foreach (var mixture in TestLiquidMixtures)
+        if (GiveContainer(body, "minibarrel", new[] { new LiquidMix("lumalgae", 1f) }))
         {
-            if (GiveContainer(body, "minibarrel", mixture))
-            {
-                spawnedCount++;
-                RecordContainerCoverage(
-                    "minibarreltop",
-                    null,
-                    "minibarrel",
-                    coveredSpriteNames,
-                    coveredMaterials);
-            }
+            spawnedCount++;
+            RecordContainerCoverage(
+                "minibarreltop",
+                null,
+                "minibarrel",
+                coveredSpriteNames,
+                coveredMaterials);
+        }
+
+        if (GiveContainer(body, "minibarrel", new[] { new LiquidMix("mercury", 1f) }))
+        {
+            spawnedCount++;
+            RecordContainerCoverage(
+                "minibarreltop",
+                null,
+                "minibarrel",
+                coveredSpriteNames,
+                coveredMaterials);
         }
 
         foreach (var mixture in TestLiquidMixtures)
@@ -249,7 +259,7 @@ internal static class DebugLaunchTutorialPatch
         Plugin.LogInfo(
             $"Debug startup: spawned {spawnedCount} game items, including {previewCount} additional "
             + $"actual-container previews ({spawnedCount - overflowItemCount} equipped, "
-            + $"{overflowItemCount} placed beside the player).");
+            + $"{overflowItemCount} placed above the player in a horizontal line).");
     }
 
     private static void RecordContainerCoverage(
@@ -445,7 +455,7 @@ internal static class DebugLaunchTutorialPatch
         {
             PlaceOverflowItem(body, instance);
             Plugin.LogWarning(
-                $"Debug startup: inventory is full; spawned '{itemId}' beside the player.");
+                $"Debug startup: inventory is full; spawned '{itemId}' above the player.");
             Plugin.LogInfo(
                 $"Debug startup: spawned '{itemId}' beside the player with {container.CurrentTotal:0} mL.");
             return true;
@@ -480,7 +490,7 @@ internal static class DebugLaunchTutorialPatch
         {
             PlaceOverflowItem(body, instance);
             Plugin.LogWarning(
-                "Debug startup: inventory is full; spawned the funnel beside the player.");
+                "Debug startup: inventory is full; spawned the funnel above the player.");
             return true;
         }
 
@@ -498,13 +508,53 @@ internal static class DebugLaunchTutorialPatch
 
     private static void PlaceOverflowItem(Body body, GameObject instance)
     {
-        const int ItemsPerRow = 6;
-        instance.transform.position = body.transform.position
-            + new Vector3(
-                3f + 2f * (overflowItemCount % ItemsPerRow),
-                2f * (overflowItemCount / ItemsPerRow),
-                0f);
+        const float DebugSpawnClearance = 1f;
+        var itemBounds = GetColliderBounds(instance);
+        var bodyBounds = GetColliderBounds(body.gameObject);
+        var position = instance.transform.position;
+        if (float.IsNaN(overflowItemNextX))
+        {
+            overflowItemNextX = bodyBounds.min.x;
+        }
+
+        var itemBottomOffset = Mathf.Max(position.y - itemBounds.min.y, 0f);
+        position.x = overflowItemNextX - (itemBounds.min.x - position.x);
+        position.y = bodyBounds.max.y + itemBottomOffset + DebugSpawnClearance;
+        instance.transform.position = position;
+        overflowItemNextX += Mathf.Max(itemBounds.size.x, 1f) + DebugSpawnClearance;
         overflowItemCount++;
+    }
+
+    private static Bounds GetColliderBounds(GameObject target)
+    {
+        var colliders = target.GetComponentsInChildren<Collider2D>(true);
+        var hasBounds = false;
+        var bounds = default(Bounds);
+        foreach (var collider in colliders)
+        {
+            if (!collider.enabled || collider.isTrigger)
+            {
+                continue;
+            }
+
+            if (hasBounds)
+            {
+                bounds.Encapsulate(collider.bounds);
+            }
+            else
+            {
+                bounds = collider.bounds;
+                hasBounds = true;
+            }
+        }
+
+        if (hasBounds)
+        {
+            return bounds;
+        }
+
+        var renderer = target.GetComponentInChildren<Renderer>(true);
+        return renderer ? renderer.bounds : new Bounds(target.transform.position, Vector3.zero);
     }
 
     private static bool TryResolveLiquidId(string liquidName, out string liquidId)
