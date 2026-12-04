@@ -358,18 +358,19 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             var assignment = GetContainerAssignment(containerMemberships[drop]);
-            var isValid = assignment == 0
-                ? !containers[0].Contains(positions[drop])
-                    && !containers[1].Contains(positions[drop])
-                : containers[assignment - 1].Contains(positions[drop]);
-
-            if (isValid)
+            var subContainerIndex = GetSubContainerIndex();
+            if (IsValidPositionForAssignment(positions[drop], assignment, subContainerIndex))
             {
                 continue;
             }
 
             var original = positions[drop];
-            var found = TryGetNearestValidPosition(original, assignment, out var candidate, out var direction);
+            var found = TryGetNearestValidPosition(
+                original,
+                assignment,
+                subContainerIndex,
+                out var candidate,
+                out var direction);
             if (!found)
             {
                 continue;
@@ -439,9 +440,36 @@ internal sealed partial class LiquidSimulation
         }
     }
 
+    private bool IsValidPositionForAssignment(
+        Vector2 position,
+        int assignment,
+        int subContainerIndex)
+    {
+        if (assignment == 0)
+        {
+            return !containers[0].Contains(position)
+                && !containers[1].Contains(position);
+        }
+
+        var containerIndex = assignment - 1;
+        if ((uint)containerIndex >= containers.Length
+            || !containers[containerIndex].Contains(position))
+        {
+            return false;
+        }
+
+        var nonSubContainerIndex = subContainerIndex >= 0
+            ? 1 - subContainerIndex
+            : -1;
+        // Outer-only membership must stay outside the nested container or it is misassigned.
+        return containerIndex != nonSubContainerIndex
+            || !containers[subContainerIndex].Contains(position);
+    }
+
     private bool TryGetNearestValidPosition(
         Vector2 point,
         int assignment,
+        int subContainerIndex,
         out Vector2 candidate,
         out Vector2 direction)
     {
@@ -454,15 +482,7 @@ internal sealed partial class LiquidSimulation
 
         bool IsValid(Vector2 position)
         {
-            if (assignment == 0)
-            {
-                return !containers[0].Contains(position)
-                    && !containers[1].Contains(position);
-            }
-
-            var containerIndex = assignment - 1;
-            return (uint)containerIndex < containers.Length
-                && containers[containerIndex].Contains(position);
+            return IsValidPositionForAssignment(position, assignment, subContainerIndex);
         }
 
         void Consider(Vector2 position, Vector2 candidateDirection)

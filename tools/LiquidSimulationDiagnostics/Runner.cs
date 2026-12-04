@@ -1676,6 +1676,61 @@ public static class LiquidSimulationDiagnosticsRunner
                 + "count, mL, and per-liquid totals followed each owner transition.");
 
             var trackedId = initialDrops[0].Id;
+            var outerOnlyDropPosition = new Vector2(150f, 0f);
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    trackedId,
+                    outerOnlyDropPosition,
+                    Vector2.zero))
+            {
+                throw new InvalidOperationException(
+                    "Could not position the outer-only drop for nested-outline correction testing.");
+            }
+
+            simulation.Tick(2f * UpdateDeltaTime);
+            subContainer.anchoredPosition = new Vector2(100f, 0f);
+            simulation.Tick(2f * UpdateDeltaTime);
+            initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 1
+                || initialDrops[0].ContainerAssignment != 1
+                || !simulation.ContainsContainer(0, initialDrops[0].Position)
+                || simulation.ContainsContainer(1, initialDrops[0].Position))
+            {
+                throw new InvalidOperationException(
+                    "Outer-only correction did not keep the drop inside the outer container "
+                    + "and outside the moved sub-container. "
+                    + (initialDrops.Length == 1
+                        ? $"membership={initialDrops[0].ContainerMemberships}, "
+                            + $"owner={initialDrops[0].ContainerAssignment}, "
+                            + $"position={initialDrops[0].Position}, "
+                            + $"insideOuter={simulation.ContainsContainer(0, initialDrops[0].Position)}, "
+                            + $"insideSub={simulation.ContainsContainer(1, initialDrops[0].Position)}."
+                        : $"drop count={initialDrops.Length}."));
+            }
+
+            WriteLine(
+                $"Nested-outline correction: outer-only drop corrected to "
+                + $"{initialDrops[0].Position}; inside outer=true, inside sub=false.");
+
+            subContainer.anchoredPosition = Vector2.zero;
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    trackedId,
+                    outerOnlyDropPosition,
+                    Vector2.zero))
+            {
+                throw new InvalidOperationException(
+                    "Could not restore the outer-only drop after nested-outline correction testing.");
+            }
+            simulation.Tick(2f * UpdateDeltaTime);
+            initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 1
+                || initialDrops[0].ContainerAssignment != 1)
+            {
+                throw new InvalidOperationException(
+                    "Could not restore the outer-only drop fixture after correction testing.");
+            }
+
             var initialMemberships = initialDrops[0].ContainerMemberships;
             var initialOwner = initialDrops[0].ContainerAssignment;
             var previousPosition = initialDrops[0].Position;
