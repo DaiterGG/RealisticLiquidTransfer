@@ -274,13 +274,13 @@ internal sealed partial class LiquidSimulation
             }
 
             var crossingPosition = start + movement * firstFraction;
-            var correctedPosition = crossingPosition + recoveryNormal * WallContactEpsilon;
+            var correctedPosition = crossingPosition + recoveryNormal * wallContactOffset;
             if (firstWallContainerIndex >= 0
                 && containers[firstWallContainerIndex].Contains(correctedPosition)
                     != firstWallShouldBeInside)
             {
                 var oppositeNormal = -recoveryNormal;
-                var oppositePosition = crossingPosition + oppositeNormal * WallContactEpsilon;
+                var oppositePosition = crossingPosition + oppositeNormal * wallContactOffset;
                 if (containers[firstWallContainerIndex].Contains(oppositePosition)
                     == firstWallShouldBeInside)
                 {

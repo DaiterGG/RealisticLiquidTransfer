@@ -2766,7 +2766,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 headless: true);
             simulation.ConfigureForMinigame(false);
             const float recoveryPushSpeed = 123f;
+            const float contactOffset = 0.25f;
             simulation.WallRecoveryPushSpeed = recoveryPushSpeed;
+            simulation.WallContactOffset = contactOffset;
 
             var initialDrops = simulation.CaptureDropSnapshots();
             if (initialDrops.Length != 1)
@@ -2793,6 +2795,7 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(
                 $"Fixture: one water drop in a closed 200px square; "
                 + $"wallRecoveryPushSpeed={simulation.WallRecoveryPushSpeed:F1}px/s; "
+                + $"wallContactOffset={simulation.WallContactOffset:F2}px; "
                 + $"test frame={recoveryTestFrame}; trace duration="
                 + $"{traceFrames * UpdateDeltaTime:F1}s.");
 
@@ -2865,14 +2868,16 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (frame == recoveryTestFrame)
                 {
-                    recoveryCrossingObserved = snapshot.Position.x > 99f
-                        && snapshot.Position.x < 100f
+                    recoveryCrossingObserved = Mathf.Abs(
+                        snapshot.Position.x - (100f - contactOffset)) < 0.01f
                         && positionMemberships == 1;
                     recoveryPushObserved = Mathf.Abs(
                         snapshot.Velocity.x + recoveryPushSpeed) < 0.1f;
                     WriteLine(
                         $"wall-crossing result: crossing={recoveryCrossingObserved}, "
                         + $"pushVelocityObserved={recoveryPushObserved}, "
+                        + $"expectedX={100f - contactOffset:F3}, "
+                        + $"actualX={snapshot.Position.x:F3}, "
                         + $"expectedXVelocity={-recoveryPushSpeed:F3}, "
                         + $"actualXVelocity={snapshot.Velocity.x:F3}.");
                 }

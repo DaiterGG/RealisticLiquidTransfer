@@ -43,7 +43,9 @@ internal sealed partial class LiquidSimulation
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
-    private const float WallContactEpsilon = 0.01f;
+    internal const float DefaultWallContactOffset = 0.01f;
+    internal const float MinimumWallContactOffset = 0.01f;
+    internal const float MaximumWallContactOffset = 0.5f;
     private const float DropRestitution = 0.08f;
     private const float DropDamping = 0.998f;
     internal const float DefaultWallRecoveryPushSpeed = 8f;
@@ -96,6 +98,7 @@ internal sealed partial class LiquidSimulation
     private int count;
     private int totalLiquidUnits;
     private int nextDropId = 1;
+    private float wallContactOffset = DefaultWallContactOffset;
     private float simulationTime;
     private float velocityRampElapsed;
     private uint randomState = 0xA341316Cu;

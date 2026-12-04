@@ -426,6 +426,29 @@ internal static class WallRecoveryPushSpeedSetting
     }
 }
 
+internal static class WallContactOffsetSetting
+{
+    internal const string Name = "realliquidtransfer.wallcontactoffset";
+    internal const string Label = "[Liquid] Wall contact offset";
+    internal const string Description =
+        "Set how far liquid drops are nudged onto the valid side after crossing a container or funnel wall.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -471,6 +494,20 @@ internal static class LiquidTransferSettingsPatch
                 category = Setting.SettingCategory.Game
             });
         }
+
+        if (!__result.Exists(
+                setting => setting != null && setting.name == WallContactOffsetSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = WallContactOffsetSetting.Name,
+                value = LiquidSimulation.DefaultWallContactOffset,
+                min = LiquidSimulation.MinimumWallContactOffset,
+                max = LiquidSimulation.MaximumWallContactOffset,
+                formatValue = offset => $"{offset:F2} px",
+                category = Setting.SettingCategory.Game
+            });
+        }
     }
 }
 
@@ -497,6 +534,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = WallRecoveryPushSpeedSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + WallContactOffsetSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = WallContactOffsetSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + WallContactOffsetSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = WallContactOffsetSetting.Description;
         }
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name, StringComparison.Ordinal))
         {

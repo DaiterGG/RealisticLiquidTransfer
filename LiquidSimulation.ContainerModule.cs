@@ -45,6 +45,17 @@ internal sealed partial class LiquidSimulation
     private const int MaximumDropVolume = (MaximumDrops + MillilitersPerDropTier - 1)
         / MillilitersPerDropTier;
 
+    internal float WallContactOffset
+    {
+        get => wallContactOffset;
+        set => wallContactOffset = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultWallContactOffset
+                : value,
+            MinimumWallContactOffset,
+            MaximumWallContactOffset);
+    }
+
     internal float WallRecoveryPushSpeed
     {
         get => wallRecoveryPushSpeed;
