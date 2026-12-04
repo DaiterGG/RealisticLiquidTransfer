@@ -5,7 +5,6 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
-    private readonly byte[] frameStartContainerAssignments = new byte[MaximumDrops];
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     private readonly bool[] membershipChangedByMotion = new bool[MaximumDrops];
@@ -25,7 +24,6 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             frameStartPositions[drop] = positions[drop];
-            frameStartContainerAssignments[drop] = containerAssignments[drop];
             frameStartContainerMemberships[drop] = containerMemberships[drop];
             membershipChangedByMotion[drop] = false;
         }
@@ -280,7 +278,6 @@ internal sealed partial class LiquidSimulation
                 }
                 membershipChangedByMotion[drop] = true;
             }
-            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
         }
     }
 
@@ -352,7 +349,6 @@ internal sealed partial class LiquidSimulation
                 }
                 membershipChangedByMotion[drop] = true;
             }
-            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
         }
         sweptOpeningChecked = true;
     }
@@ -361,7 +357,7 @@ internal sealed partial class LiquidSimulation
     {
         for (var drop = 0; drop < count; drop++)
         {
-            var assignment = containerAssignments[drop];
+            var assignment = GetContainerAssignment(containerMemberships[drop]);
             var isValid = assignment == 0
                 ? !containers[0].Contains(positions[drop])
                     && !containers[1].Contains(positions[drop])
@@ -381,9 +377,7 @@ internal sealed partial class LiquidSimulation
 
             positions[drop] = candidate;
             velocities[drop] = direction.normalized * wallRecoveryPushSpeed;
-            containerMemberships[drop] = GetContainerMemberships(candidate);
             membershipChangedByMotion[drop] = true;
-            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
             RefreshDebugDropColor(drop);
 
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
@@ -403,8 +397,6 @@ internal sealed partial class LiquidSimulation
                     {
                         containerMemberships[drop] &= (byte)~membership;
                     }
-                    containerAssignments[drop] =
-                        GetContainerAssignment(containerMemberships[drop]);
                 }
             }
         }
@@ -503,8 +495,8 @@ internal sealed partial class LiquidSimulation
     {
         for (var drop = 0; drop < count; drop++)
         {
-            var startingAssignment = frameStartContainerAssignments[drop];
             var startingMemberships = frameStartContainerMemberships[drop];
+            var startingAssignment = GetContainerAssignment(startingMemberships);
             var memberships = membershipChangedByMotion[drop]
                 ? containerMemberships[drop]
                 : GetContainerMemberships(positions[drop]);
@@ -540,11 +532,9 @@ internal sealed partial class LiquidSimulation
                 }
             }
 
-            if (startingMemberships != memberships
-                || containerAssignments[drop] != assignment)
+            if (startingMemberships != memberships)
             {
                 containerMemberships[drop] = memberships;
-                containerAssignments[drop] = assignment;
                 RefreshDebugDropColor(drop);
             }
         }
@@ -590,7 +580,7 @@ internal sealed partial class LiquidSimulation
                 positions[drop],
                 velocities[drop],
                 memberships,
-                containerAssignments[drop]);
+                GetContainerAssignment(containerMemberships[drop]));
             totalLiquidUnits -= dropVolumes[drop];
             ReleaseDropLiquidUnits(drop);
             count--;
@@ -602,12 +592,9 @@ internal sealed partial class LiquidSimulation
                 dropIds[drop] = dropIds[count];
                 dropVolumes[drop] = dropVolumes[count];
                 containerMemberships[drop] = containerMemberships[count];
-                containerAssignments[drop] = containerAssignments[count];
                 dropColors[drop] = dropColors[count];
                 dropUnitHeads[drop] = dropUnitHeads[count];
                 dropUnitTails[drop] = dropUnitTails[count];
-                frameStartContainerAssignments[drop] =
-                    frameStartContainerAssignments[count];
                 frameStartContainerMemberships[drop] =
                     frameStartContainerMemberships[count];
                 membershipChangedByMotion[drop] =
@@ -676,7 +663,7 @@ internal sealed partial class LiquidSimulation
 
     private float GetDropRadius(int index)
     {
-        var assignment = containerAssignments[index];
+        var assignment = GetContainerAssignment(containerMemberships[index]);
         return GetContainerDropRadius(
             assignment > 0 ? assignment - 1 : -1,
             dropVolumes[index]);
@@ -725,14 +712,18 @@ internal sealed partial class LiquidSimulation
 
     private int GetSubContainerIndex()
     {
-        return subContainerIndex;
+        if (containers[0].IsSubContainerOf(containers[1]))
+        {
+            return 0;
+        }
+
+        return containers[1].IsSubContainerOf(containers[0]) ? 1 : -1;
     }
 
     private void UpdateDropContainerMembership(int drop)
     {
         var memberships = GetContainerMemberships(positions[drop]);
         containerMemberships[drop] = memberships;
-        containerAssignments[drop] = GetContainerAssignment(memberships);
         RefreshDebugDropColor(drop);
     }
 

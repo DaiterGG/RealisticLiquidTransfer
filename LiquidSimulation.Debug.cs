@@ -104,7 +104,7 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        var assignment = containerAssignments[drop];
+        var assignment = GetContainerAssignment(containerMemberships[drop]);
         color = assignment < ContainerAssignmentColors.Length
             ? ContainerAssignmentColors[assignment]
             : ContainerAssignmentColors[0];
@@ -137,7 +137,7 @@ internal sealed partial class LiquidSimulation
                     var position = positions[i];
                     DebugLog.Write(
                         $"Tracked top seeded drop: id={topSeededDropId}, "
-                        + $"container={containerAssignments[i]}, "
+                        + $"container={GetContainerAssignment(containerMemberships[i])}, "
                         + $"position=({position.x:F2},{position.y:F2}), "
                         + $"radius={GetDropRadius(i):F2}.");
                     break;
@@ -286,7 +286,7 @@ internal sealed partial class LiquidSimulation
                 velocities[drop],
                 dropColors[drop],
                 containerMemberships[drop],
-                containerAssignments[drop],
+                GetContainerAssignment(containerMemberships[drop]),
                 dropVolumes[drop],
                 composition.ToString());
         }

@@ -52,7 +52,6 @@ internal sealed partial class LiquidSimulation
     private readonly bool headless;
     private readonly RectTransform root;
     private readonly ContainerShape[] containers;
-    private int subContainerIndex = -1;
     private readonly float[] containerDropRadiusMultipliers;
     private readonly Vector2[] funnelWallPoints;
     private readonly float[] syringePistonLocalY = { float.NaN, float.NaN };
@@ -77,7 +76,6 @@ internal sealed partial class LiquidSimulation
     private int[] dropIds = new int[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
     private byte[] containerMemberships = new byte[MaximumDrops];
-    private byte[] containerAssignments = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
@@ -487,11 +485,6 @@ internal sealed partial class LiquidSimulation
                 secondOpeningLeft,
                 secondOpeningRight)
         };
-        subContainerIndex = containers[0].IsSubContainerOf(containers[1])
-            ? 0
-            : containers[1].IsSubContainerOf(containers[0])
-                ? 1
-                : -1;
         containerAmountState = new ContainerAmountState(
             containers.Length,
             liquidTypeCapacity,
@@ -632,8 +625,9 @@ internal sealed partial class LiquidSimulation
 
     private int GetContainingContainerIndex(int drop)
     {
-        return containerAssignments[drop] > 0
-            ? containerAssignments[drop] - 1
+        var assignment = GetContainerAssignment(containerMemberships[drop]);
+        return assignment > 0
+            ? assignment - 1
             : -1;
     }
 
@@ -1158,7 +1152,7 @@ internal sealed partial class LiquidSimulation
         var closestDrop = -1;
         for (var drop = 0; drop < count; drop++)
         {
-            if (containerAssignments[drop] != sourceAssignment
+            if (GetContainerAssignment(containerMemberships[drop]) != sourceAssignment
                 || dropVolumes[drop] == 0)
             {
                 continue;
@@ -1424,7 +1418,6 @@ internal sealed partial class LiquidSimulation
             ? GetContainerAssignment(position, dropRadius)
             : containerAssignment;
         containerMemberships[count] = GetContainerMemberships(position);
-        containerAssignments[count] = GetContainerAssignment(containerMemberships[count]);
         if (seedFromProfile)
         {
             CreateInitialDropUnits(count, assignment - 1, volume);

@@ -217,7 +217,7 @@ internal sealed partial class LiquidSimulation
         var assignment = (byte)(containerIndex + 1);
         for (var drop = 0; drop < count; drop++)
         {
-            if (containerAssignments[drop] != assignment)
+            if (GetContainerAssignment(containerMemberships[drop]) != assignment)
             {
                 continue;
             }
