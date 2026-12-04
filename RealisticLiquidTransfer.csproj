@@ -32,6 +32,7 @@
     <Compile Include="HandAlphaGradient.cs" />
     <Compile Include="DebugLog.cs" />
     <Compile Include="LiquidSimulation.cs" />
+    <Compile Include="LiquidSimulation.Physics.cs" />
     <Compile Include="LiquidSimulation.ContainerModule.cs" />
     <Compile Include="LiquidSimulation.GraphicsModule.cs" />
     <Compile Include="LiquidSimulation.Debug.cs" />

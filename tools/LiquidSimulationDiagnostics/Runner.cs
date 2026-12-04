@@ -1602,6 +1602,71 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"container2 drops={finalDropCounts[1]}, ml={containerAmounts[1]:F3}; "
                 + $"inflow=({containerInflows[0]:F3},{containerInflows[1]:F3}) ml.");
 
+            var assignmentTestDropId = initialDrops[0].Id;
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    assignmentTestDropId,
+                    Vector2.zero,
+                    Vector2.zero))
+            {
+                throw new InvalidOperationException(
+                    "Could not move the transferred drop into the sub-container for assignment testing.");
+            }
+
+            simulation.Tick(2f * UpdateDeltaTime);
+            initialDrops = simulation.CaptureDropSnapshots();
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 3
+                || initialDrops[0].ContainerAssignment != 2
+                || simulation.GetContainerDropCount(0) != 0
+                || simulation.GetContainerDropCount(1) != 1
+                || Mathf.Abs(containerAmounts[0]) > 0.001f
+                || Mathf.Abs(containerAmounts[1] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[0]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity + 1]) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Entering the sub-container did not transfer the assigned drop and its "
+                    + "liquid type totals to that container.");
+            }
+
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    assignmentTestDropId,
+                    new Vector2(150f, 0f),
+                    Vector2.zero))
+            {
+                throw new InvalidOperationException(
+                    "Could not move the transferred drop back into the outer container.");
+            }
+
+            simulation.Tick(2f * UpdateDeltaTime);
+            initialDrops = simulation.CaptureDropSnapshots();
+            simulation.GetContainerLiquidAmounts(containerAmounts);
+            simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 1
+                || initialDrops[0].ContainerAssignment != 1
+                || simulation.GetContainerDropCount(0) != 1
+                || simulation.GetContainerDropCount(1) != 0
+                || Mathf.Abs(containerAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(containerAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity + 1]) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Leaving the sub-container did not restore the assigned drop and its "
+                    + "liquid type totals to the outer container.");
+            }
+
+            WriteLine(
+                "Frame assignment reconciliation: outer -> sub-container -> outer; "
+                + "count, mL, and per-liquid totals followed each owner transition.");
+
             var trackedId = initialDrops[0].Id;
             var initialMemberships = initialDrops[0].ContainerMemberships;
             var initialOwner = initialDrops[0].ContainerAssignment;
@@ -1618,6 +1683,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var sawOutside = false;
             var removed = false;
             var frameCount = 16 * GameUpdatesPerSecond;
+            var frameLiquidTypeAmounts = new float[2 * liquidTypeCapacity];
             WriteLine(
                 $"Fixture: one seeded drop transferred from sub-container to outer-only; "
                 + "outer opening=180px, sub opening=40px; "
@@ -1662,14 +1728,14 @@ public static class LiquidSimulationDiagnosticsRunner
                         removalMemberships = (byte)(
                             (simulation.ContainsContainer(0, removalPosition) ? 1 : 0)
                             | (simulation.ContainsContainer(1, removalPosition) ? 2 : 0));
-                        removalOwner = initialOwner;
+                        removalOwner = 0;
                     }
-                    if (removalMemberships != 0 || removalOwner != initialOwner)
+                    if (removalMemberships != 0 || removalOwner != 0)
                     {
                         throw new InvalidOperationException(
                             $"Drop {trackedId} was removed with position membership "
                             + $"{removalMemberships} and owner {removalOwner}; expected "
-                            + $"no current membership and unchanged owner {initialOwner}.");
+                            + "no current membership and no accounting owner.");
                     }
                     var removalSourceLocal = GetSourceLocalPosition(
                         root,
@@ -1711,16 +1777,22 @@ public static class LiquidSimulationDiagnosticsRunner
                 var positionMemberships = (byte)(
                     (simulation.ContainsContainer(0, snapshot.Position) ? 1 : 0)
                     | (simulation.ContainsContainer(1, snapshot.Position) ? 2 : 0));
-                if (snapshot.ContainerMemberships != initialMemberships
-                    || snapshot.ContainerAssignment != initialOwner)
+                var expectedAssignment = positionMemberships switch
+                {
+                    1 => (byte)1,
+                    2 or 3 => (byte)2,
+                    _ => (byte)0
+                };
+                if (snapshot.ContainerMemberships != positionMemberships
+                    || snapshot.ContainerAssignment != expectedAssignment)
                 {
                     throw new InvalidOperationException(
-                        $"Drop {trackedId} changed assignment without a transfer: "
-                        + $"membership={snapshot.ContainerMemberships}/{initialMemberships}, "
-                        + $"owner={snapshot.ContainerAssignment}/{initialOwner}.");
+                        $"Drop {trackedId} frame assignment did not match its position: "
+                        + $"membership={snapshot.ContainerMemberships}/{positionMemberships}, "
+                        + $"owner={snapshot.ContainerAssignment}/{expectedAssignment}.");
                 }
 
-                var expectedColor = initialMemberships == 3
+                var expectedColor = snapshot.ContainerMemberships == 3
                     ? new Vector4(1f, 1f, 0f, 1f)
                     : snapshot.ContainerAssignment == 1
                         ? new Vector4(1f, 0f, 0f, 1f)
@@ -1731,7 +1803,28 @@ public static class LiquidSimulationDiagnosticsRunner
                 {
                     throw new InvalidOperationException(
                         $"Drop {trackedId} color {snapshot.Color} did not match membership "
-                        + $"{initialMemberships} and owner {snapshot.ContainerAssignment}.");
+                        + $"{snapshot.ContainerMemberships} and owner {snapshot.ContainerAssignment}.");
+                }
+
+                var expectedFirstContainerCount = snapshot.ContainerAssignment == 1 ? 1 : 0;
+                var expectedSecondContainerCount = snapshot.ContainerAssignment == 2 ? 1 : 0;
+                simulation.GetFinalSimulatedLiquidAmounts(frameLiquidTypeAmounts);
+                if (simulation.GetContainerDropCount(0) != expectedFirstContainerCount
+                    || simulation.GetContainerDropCount(1) != expectedSecondContainerCount
+                    || Mathf.Abs(simulation.GetContainerLiquidAmount(0)
+                        - expectedFirstContainerCount) > 0.001f
+                    || Mathf.Abs(simulation.GetContainerLiquidAmount(1)
+                        - expectedSecondContainerCount) > 0.001f
+                    || Mathf.Abs(frameLiquidTypeAmounts[0]
+                        - expectedFirstContainerCount) > 0.001f
+                    || Mathf.Abs(frameLiquidTypeAmounts[1]) > 0.001f
+                    || Mathf.Abs(frameLiquidTypeAmounts[liquidTypeCapacity]
+                        - expectedSecondContainerCount) > 0.001f
+                    || Mathf.Abs(frameLiquidTypeAmounts[liquidTypeCapacity + 1]) > 0.001f)
+                {
+                    throw new InvalidOperationException(
+                        $"Drop {trackedId} assignment {snapshot.ContainerAssignment} did not "
+                        + "match its container count, mL, and liquid-type totals.");
                 }
 
                 sawOuterOnly |= positionMemberships == 1;
@@ -1817,7 +1910,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                "PASS: position membership changed while assignment stayed fixed until transfer.");
+                "PASS: frame assignment changes kept container count, mL, and liquid-type totals in sync.");
         }
         catch (Exception exception)
         {
