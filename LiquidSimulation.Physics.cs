@@ -366,7 +366,7 @@ internal sealed partial class LiquidSimulation
                     inward = -inward;
                 }
 
-                var side = Vector2.Dot(previous - midpoint, inward);
+                var side = Vector2.Dot(positions[drop] - midpoint, inward);
                 var membership = (byte)(1 << containerIndex);
                 if (side > 0f)
                 {
@@ -442,7 +442,7 @@ internal sealed partial class LiquidSimulation
                         container.OpeningStart
                     };
                     if (ContainerShape.IsInsidePolygon(
-                        frameStartPositions[drop],
+                        original,
                         swept))
                     {
                         var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
@@ -455,7 +455,7 @@ internal sealed partial class LiquidSimulation
                         }
 
                         var membership = (byte)(1 << containerIndex);
-                        if (Vector2.Dot(frameStartPositions[drop] - midpoint, inward) > 0f)
+                        if (Vector2.Dot(positions[drop] - midpoint, inward) > 0f)
                         {
                             containerMemberships[drop] |= membership;
                         }
