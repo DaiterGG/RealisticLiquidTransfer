@@ -10,6 +10,7 @@ param(
         'water-bottle-full-downward-impact',
         'container-movement-no-inflow',
         'square-container-movement-retains-drops',
+        'assigned-wall-side-reentry',
         'funnel-wall-single-drop',
         # 'syringe-center-bottle-intake',
         'upright-bottle-down-bottle-source',

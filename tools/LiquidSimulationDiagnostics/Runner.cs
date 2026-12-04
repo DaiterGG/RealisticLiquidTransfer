@@ -53,6 +53,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
     private const string SquareContainerMovementScenario =
         "square-container-movement-retains-drops";
+    private const string AssignedWallSideReentryScenario = "assigned-wall-side-reentry";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
     private const string UprightBottleDownBottleSourceScenario =
         "upright-bottle-down-bottle-source";
@@ -87,6 +88,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == SquareContainerMovementScenario)
             {
                 RunSquareContainerMovementScenario();
+                return;
+            }
+
+            if (scenario == AssignedWallSideReentryScenario)
+            {
+                RunAssignedWallSideReentryScenario();
                 return;
             }
 
@@ -1347,6 +1354,310 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(singleDropScenario
                 ? "PASS: single-drop diagnostic completed; inspect observed movement metrics above."
                 : "PASS: full water bottle retained all liquid and settled.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunAssignedWallSideReentryScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{AssignedWallSideReentryScenario}' started at {DateTime.Now:O}.");
+
+            const float expectedUnits = 1f;
+            const float containerHalfSize = 200f;
+            const float durationSeconds = 16f;
+            const float warmupSeconds = 2f;
+            var simulationStepDuration = LiquidSimulation.FixedStep;
+            if (simulationStepDuration <= 0f
+                || float.IsNaN(simulationStepDuration)
+                || float.IsInfinity(simulationStepDuration))
+            {
+                throw new InvalidOperationException("The simulation fixed-step duration is invalid.");
+            }
+
+            var durationSteps = Mathf.CeilToInt(durationSeconds / simulationStepDuration);
+            var warmupSteps = Mathf.CeilToInt(warmupSeconds / simulationStepDuration);
+            var reentryFrame = warmupSteps + 1;
+            var canvasObject = new GameObject(
+                "AssignedWallSideReentryDiagnosticsCanvas",
+                typeof(RectTransform));
+            screenObject = canvasObject;
+            var canvasRoot = canvasObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, new Vector2(2000f, 1400f), Vector2.zero);
+            var rootObject = new GameObject(
+                "AssignedWallSideReentryDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, canvasRoot, new Vector2(2000f, 1400f), Vector2.zero);
+
+            var source = CreateContainer(
+                root,
+                "AssignedClosedSquare",
+                new Vector2(containerHalfSize * 2f, containerHalfSize * 2f));
+            var other = CreateContainer(
+                root,
+                "OtherClosedSquare",
+                new Vector2(containerHalfSize * 2f, containerHalfSize * 2f));
+            other.anchoredPosition = new Vector2(700f, 0f);
+            var squareBoundary = new[]
+            {
+                new Vector2(-containerHalfSize, -containerHalfSize),
+                new Vector2(containerHalfSize, -containerHalfSize),
+                new Vector2(containerHalfSize, containerHalfSize),
+                new Vector2(-containerHalfSize, containerHalfSize),
+                new Vector2(-containerHalfSize, -containerHalfSize)
+            };
+            var water = new[]
+            {
+                new LiquidProfileEntry(
+                    "water",
+                    expectedUnits,
+                    new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                source,
+                squareBoundary,
+                expectedUnits,
+                other,
+                squareBoundary,
+                expectedUnits,
+                expectedUnits,
+                0f,
+                water,
+                Array.Empty<LiquidProfileEntry>(),
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 1
+                || initialDrops[0].ContainerAssignment != 1
+                || simulation.Count != (int)expectedUnits)
+            {
+                throw new InvalidOperationException(
+                    "Fixture must seed exactly one drop assigned to the first closed square.");
+            }
+
+            var dropId = initialDrops[0].Id;
+            WriteLine(
+                $"Fixture: closed square={containerHalfSize * 2f:F0}x"
+                + $"{containerHalfSize * 2f:F0}px, seededDrops={initialDrops.Length}, "
+                + $"membership={initialDrops[0].ContainerMemberships}, "
+                + $"owner={initialDrops[0].ContainerAssignment}, openings=none.");
+            WriteLine(
+                $"Simulation: pairedStep={simulationStepDuration:F6}s, "
+                + $"duration={durationSteps * simulationStepDuration:F2}s, "
+                + $"outside-start reentry begins at t={reentryFrame * simulationStepDuration:F2}s.");
+
+            var outsideStartPosition = new Vector2(containerHalfSize + 20f, 0f);
+            var inwardVelocity = new Vector2(-900f, 0f);
+            var expectedDropInsideAfterCrossing = false;
+            var framesOutsideAfterReentry = 0;
+            var framesWithLostDrop = 0;
+            var framesWithOwnerMismatch = 0;
+            var framesWithUnitMismatch = 0;
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var previousPosition = initialDrops[0].Position;
+            var initialSourceLocalPosition = GetSourceLocalPosition(
+                root,
+                source,
+                previousPosition);
+            var lastDrop = initialDrops[0];
+            var removed = false;
+
+            for (var frame = 0; frame <= durationSteps; frame++)
+            {
+                if (frame > 0)
+                {
+                    if (frame == reentryFrame)
+                    {
+                        if (!simulation.SetDropKinematicsForDiagnostics(
+                                dropId,
+                                outsideStartPosition,
+                                inwardVelocity))
+                        {
+                            throw new InvalidOperationException(
+                                $"Could not place tracked drop {dropId} outside the assigned square.");
+                        }
+
+                        if (simulation.ContainsContainer(0, outsideStartPosition))
+                        {
+                            throw new InvalidOperationException(
+                                "The reentry precondition unexpectedly lies inside the assigned square.");
+                        }
+
+                        previousPosition = outsideStartPosition;
+                        initialSourceLocalPosition = GetSourceLocalPosition(
+                            root,
+                            source,
+                            outsideStartPosition);
+                        WriteLine(
+                            $"Reentry precondition: id={dropId} start="
+                            + $"({outsideStartPosition.x:F3},{outsideStartPosition.y:F3}) "
+                            + $"sourceLocal=({outsideStartPosition.x:F3},{outsideStartPosition.y:F3}) "
+                            + $"velocity=({inwardVelocity.x:F3},{inwardVelocity.y:F3}) "
+                            + $"membership=1 owner=1; crossing toward assigned interior.");
+                    }
+
+                    simulation.Tick(simulationStepDuration);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var frameUnits = 0;
+                var frameInside = false;
+                var frameOwner = (byte)0;
+                var frameMembership = (byte)0;
+                var frameMovement = 0f;
+                var sourceLocalPosition = GetSourceLocalPosition(
+                    root,
+                    source,
+                    lastDrop.Position);
+                var frameVelocity = 0f;
+                if (drops.Length == 1 && drops[0].Id == dropId)
+                {
+                    var drop = drops[0];
+                    lastDrop = drop;
+                    removed = false;
+                    frameUnits = drop.Volume;
+                    frameInside = simulation.ContainsContainer(0, drop.Position);
+                    frameOwner = drop.ContainerAssignment;
+                    frameMembership = drop.ContainerMemberships;
+                    frameMovement = Vector2.Distance(previousPosition, drop.Position);
+                    sourceLocalPosition = GetSourceLocalPosition(root, source, drop.Position);
+                    var sourceRelativeDrift = Vector2.Distance(
+                        initialSourceLocalPosition,
+                        sourceLocalPosition);
+                    frameVelocity = drop.Velocity.magnitude;
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        sourceRelativeDrift);
+                    maximumVelocity = Mathf.Max(maximumVelocity, frameVelocity);
+                    previousPosition = drop.Position;
+                    if (frame >= reentryFrame && !frameInside)
+                    {
+                        framesOutsideAfterReentry++;
+                    }
+
+                    if (frame == reentryFrame)
+                    {
+                        expectedDropInsideAfterCrossing = frameInside;
+                    }
+
+                    if (frameOwner != 1 || frameMembership != 1)
+                    {
+                        framesWithOwnerMismatch++;
+                    }
+
+                    WriteLine(
+                        $"trace frame={frame} t={frame * simulationStepDuration:F3}s "
+                        + $"id={drop.Id} memberships={frameMembership} owner={frameOwner} "
+                        + $"insideAssignedContainer={frameInside} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
+                        + $"frameMove={frameMovement:F3} "
+                        + $"sourceDrift={sourceRelativeDrift:F3} removed=false.");
+                }
+                else
+                {
+                    removed = true;
+                    framesWithLostDrop++;
+                    WriteLine(
+                        $"trace frame={frame} t={frame * simulationStepDuration:F3}s "
+                        + $"id={dropId} memberships=removed owner=removed "
+                        + "insideAssignedContainer=false "
+                        + $"position=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
+                        + $"velocity=({lastDrop.Velocity.x:F3},{lastDrop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
+                        + "frameMove=0.000 sourceDrift=0.000 removed=true.");
+                }
+
+                if (simulation.Count != (int)expectedUnits)
+                {
+                    framesWithUnitMismatch++;
+                }
+
+                if (frame % Mathf.Max(1, Mathf.RoundToInt(1f / simulationStepDuration)) == 0
+                    || frame == durationSteps)
+                {
+                    WriteLine(
+                        $"frame={frame} t={frame * simulationStepDuration:F2}s "
+                        + $"drops={drops.Length}/1 units={frameUnits}/1 "
+                        + $"simulationUnits={simulation.Count} inside={frameInside} "
+                        + $"owner={frameOwner} velocity={frameVelocity:F3}px/s.");
+                }
+            }
+
+            WriteLine(
+                $"Reentry observations: reenteredOnFirstStep={expectedDropInsideAfterCrossing}, "
+                + $"framesOutsideAfterReentry={framesOutsideAfterReentry}, removed={removed}, "
+                + $"maxFrameMovement={maximumFrameMovement:F3}px, "
+                + $"maxSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"maxVelocity={maximumVelocity:F3}px/s.");
+            WriteLine(
+                $"Assertion summary: lostDropFrames={framesWithLostDrop}, "
+                + $"ownerMismatchFrames={framesWithOwnerMismatch}, "
+                + $"unitMismatchFrames={framesWithUnitMismatch}.");
+            if (!expectedDropInsideAfterCrossing
+                || framesOutsideAfterReentry > 0
+                || framesWithLostDrop > 0
+                || framesWithOwnerMismatch > 0
+                || framesWithUnitMismatch > 0)
+            {
+                throw new InvalidOperationException(
+                    "A drop crossing back toward its assigned container side was not retained: "
+                    + $"reenteredOnFirstStep={expectedDropInsideAfterCrossing}, "
+                    + $"framesOutsideAfterReentry={framesOutsideAfterReentry}, "
+                    + $"lostDropFrames={framesWithLostDrop}, "
+                    + $"ownerMismatchFrames={framesWithOwnerMismatch}, "
+                    + $"unitMismatchFrames={framesWithUnitMismatch}.");
+            }
+
+            WriteLine("PASS: the outside drop crossed into and stayed in its assigned container.");
         }
         catch (Exception exception)
         {

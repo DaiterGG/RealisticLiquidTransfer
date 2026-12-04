@@ -180,15 +180,27 @@ internal sealed partial class LiquidSimulation
             var firstWallEnd = Vector2.zero;
             var found = false;
 
-            foreach (var container in containers)
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                if (container.TryGetWallCrossing(
-                    start,
-                    end,
-                    out var fraction,
-                    out var wallStart,
-                    out var wallEnd)
-                    && fraction < firstFraction)
+                var container = containers[containerIndex];
+                if (!container.TryGetWallCrossing(
+                        start,
+                        end,
+                        out var fraction,
+                        out var wallStart,
+                        out var wallEnd))
+                {
+                    continue;
+                }
+
+                var shouldBeInside = (containerMemberships[drop] & (1 << containerIndex)) != 0;
+                if (container.Contains(start) != shouldBeInside
+                    && container.Contains(end) == shouldBeInside)
+                {
+                    continue;
+                }
+
+                if (fraction < firstFraction)
                 {
                     firstFraction = fraction;
                     firstWallStart = wallStart;
