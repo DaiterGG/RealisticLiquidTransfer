@@ -40,14 +40,6 @@ internal sealed partial class LiquidSimulation
     private const byte SecondContainerMembership = 2;
     private const byte BothContainerMemberships =
         FirstContainerMembership | SecondContainerMembership;
-    private static readonly Vector4[] ContainerAssignmentColors =
-    {
-        new Vector4(0f, 0f, 1f, 1f),
-        new Vector4(1f, 0f, 0f, 1f),
-        new Vector4(0f, 1f, 0f, 1f)
-    };
-    private static readonly Vector4 BothContainersAssignmentColor =
-        new Vector4(1f, 1f, 0f, 1f);
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
@@ -97,8 +89,6 @@ internal sealed partial class LiquidSimulation
     private float initialPacking = DefaultPackingTenths / 100f;
     private int count;
     private int totalLiquidUnits;
-    private bool simulationFrozen;
-    private bool containerAssignmentColoringEnabled;
     private int nextDropId = 1;
     private float simulationTime;
     private float velocityRampElapsed;
@@ -109,6 +99,23 @@ internal sealed partial class LiquidSimulation
     private readonly float maximumScreenX;
     private readonly float minimumScreenY;
     private readonly float maximumScreenY;
+
+    partial void ApplyDebugDropColor(int drop, ref Vector4 color);
+    partial void RefreshDebugDropColor(int drop);
+    partial void ApplyDebugSurfaceShaderOverride(ref bool enabled);
+    partial void ConfigureDebugForMinigame(bool frozen);
+    partial void ReportDebugSimulation(float deltaTime);
+    partial void RecordDebugOffscreenRemoval(
+        int id,
+        Vector2 position,
+        Vector2 velocity,
+        byte memberships,
+        byte owner);
+    partial void HandleDebugFrozenTick(ref bool shouldReturn);
+    partial void LogSimulationInitialized();
+    partial void LogSurfaceShaderMode();
+    partial void BeginDebugProfile(SimulationProfileStage stage, ref long timestamp);
+    partial void EndDebugProfile(SimulationProfileStage stage, long timestamp);
 
     internal LiquidSimulation(
         RectTransform root,
@@ -205,8 +212,14 @@ internal sealed partial class LiquidSimulation
             maximumScreenY = Mathf.Max(maximumScreenY, localCorner.y);
         }
 
-        SetDropRadius(DefaultDropRadiusTenths / 10f);
-        SetInitialPacking(initialPacking);
+        dropRadius = Mathf.Clamp(
+            DefaultDropRadiusTenths / 10f,
+            MinimumDropRadiusTenths / 10f,
+            MaximumDropRadiusTenths / 10f);
+        this.initialPacking = Mathf.Clamp(
+            initialPacking,
+            MinimumPackingTenths / 100f,
+            MaximumPackingTenths / 100f);
         containers = new[]
         {
             new ContainerShape(root, firstContainer, firstCenterWall, firstOpeningWidth),
@@ -228,11 +241,7 @@ internal sealed partial class LiquidSimulation
             GetContainerDropCount(0),
             GetContainerDropCount(1)
         };
-        DebugLog.Write(
-            $"Simulation initialized: seeded "
-            + $"{GetContainerDropCount(0)} receiver and {GetContainerDropCount(1)} source drops; "
-            + $"drop radius={dropRadius:F1}, screen bounds=({minimumScreenX:F1},{minimumScreenY:F1})"
-            + $"-({maximumScreenX:F1},{maximumScreenY:F1}).");
+        LogSimulationInitialized();
     }
 
     internal int Count => totalLiquidUnits;
@@ -777,20 +786,9 @@ internal sealed partial class LiquidSimulation
 
     private Vector4 GetDropColor(int drop)
     {
-        if (!containerAssignmentColoringEnabled)
-        {
-            return GetColorForUnits(dropUnitHeads[drop]);
-        }
-
-        if (containerMemberships[drop] == BothContainerMemberships)
-        {
-            return BothContainersAssignmentColor;
-        }
-
-        var assignment = containerAssignments[drop];
-        return assignment < ContainerAssignmentColors.Length
-            ? ContainerAssignmentColors[assignment]
-            : ContainerAssignmentColors[0];
+        var color = GetColorForUnits(dropUnitHeads[drop]);
+        ApplyDebugDropColor(drop, ref color);
+        return color;
     }
 
     private static float GetLiquidAlpha(string liquidId)
@@ -829,29 +827,6 @@ internal sealed partial class LiquidSimulation
         dropUnitTails[dropIndex] = -1;
     }
 
-    internal void SetDropRadius(float radius)
-    {
-        radius = Mathf.Clamp(
-            radius,
-            MinimumDropRadiusTenths / 10f,
-            MaximumDropRadiusTenths / 10f);
-        if (Mathf.Abs(dropRadius - radius) <= 0.001f)
-        {
-            return;
-        }
-
-        dropRadius = radius;
-        if (containers != null)
-        {
-            foreach (var container in containers)
-            {
-                container.SetMaximumDropRadius(dropRadius * 6.3245554f);
-                container.RefreshBoundaries();
-            }
-        }
-        DebugLog.Write($"Base drop radius changed to {dropRadius:F2}px.");
-    }
-
     private static void ValidateDropRadiusMultiplier(float multiplier, string parameterName)
     {
         if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier <= 0f)
@@ -860,46 +835,11 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    internal void SetInitialPacking(float packing)
-    {
-        initialPacking = Mathf.Clamp(
-            packing,
-            MinimumPackingTenths / 100f,
-            MaximumPackingTenths / 100f);
-        DebugLog.Write($"Initial drop packing changed to {initialPacking:F2}.");
-    }
     internal void ConfigureForMinigame(bool frozen)
     {
         Array.Clear(containerInflowTotals, 0, containerInflowTotals.Length);
         SetSurfaceShaderEnabled(true);
-        SetSimulationFrozen(frozen);
-    }
-
-    internal void SetContainerAssignmentColoringEnabled(bool enabled)
-    {
-        if (containerAssignmentColoringEnabled == enabled)
-        {
-            return;
-        }
-
-        containerAssignmentColoringEnabled = enabled;
-        for (var drop = 0; drop < count; drop++)
-        {
-            dropColors[drop] = GetDropColor(drop);
-        }
-
-        UpdateSurfaceShaderMode();
-    }
-
-    internal void SetSimulationFrozen(bool frozen)
-    {
-        simulationFrozen = frozen;
-        if (frozen)
-        {
-            simulationTime = 0f;
-            Array.Clear(velocities, 0, velocities.Length);
-        }
-        DebugLog.Write($"Liquid simulation {(frozen ? "frozen" : "unfrozen")}.");
+        ConfigureDebugForMinigame(frozen);
     }
 
     internal void SetSurfaceShaderEnabled(bool enabled)
@@ -911,9 +851,9 @@ internal sealed partial class LiquidSimulation
     private void UpdateSurfaceShaderMode()
     {
         surfaceShaderEnabled = surfaceShaderRequested
-            && !containerAssignmentColoringEnabled
             && useComputeRendering
             && LiquidShaderAssets.SurfaceMaterial;
+        ApplyDebugSurfaceShaderOverride(ref surfaceShaderEnabled);
         graphicsDirty = true;
         if (!headless)
         {
@@ -924,9 +864,7 @@ internal sealed partial class LiquidSimulation
             }
         }
 
-        DebugLog.Write(
-            $"Liquid surface shader {(surfaceShaderEnabled ? "enabled" : "disabled")}; "
-            + $"individual drop rendering {(surfaceShaderEnabled ? "disabled" : "enabled")}.");
+        LogSurfaceShaderMode();
     }
 
     internal int TryTransferNearestDrop(
@@ -1121,22 +1059,10 @@ internal sealed partial class LiquidSimulation
     internal void Tick(float deltaTime)
     {
         deltaTime = Mathf.Clamp(deltaTime, 0f, 0.1f);
-        if (simulationFrozen)
+        var shouldReturn = false;
+        HandleDebugFrozenTick(ref shouldReturn);
+        if (shouldReturn)
         {
-            simulationTime = 0f;
-            if (graphicsDirty)
-            {
-                if (!headless)
-                {
-                    UpdateGraphics();
-                }
-            }
-
-            if (!headless)
-            {
-                UpdateBubbleGraphics();
-            }
-
             return;
         }
         velocityRampElapsed = Mathf.Min(
@@ -1151,37 +1077,14 @@ internal sealed partial class LiquidSimulation
             steps++;
         }
 
-#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
-        if (topSeededDropId != 0 && DebugLog.IsFileEnabled)
-        {
-            for (var i = 0; i < count; i++)
-            {
-                if (dropIds[i] == topSeededDropId)
-                {
-                    var position = positions[i];
-                    DebugLog.Write(
-                        $"Tracked top seeded drop: id={topSeededDropId}, "
-                        + $"container={containerAssignments[i]}, "
-                        + $"position=({position.x:F2},{position.y:F2}), "
-                        + $"radius={GetDropRadius(i):F2}.");
-                    break;
-                }
-            }
-        }
-#endif
-
-#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
-        ReportSimulationDiagnostics(deltaTime);
-#endif
+        ReportDebugSimulation(deltaTime);
 
         if (graphicsDirty && !headless)
         {
-            var profilingStart = SimulationProfiler.Begin();
+            var profilingStart = 0L;
+            BeginDebugProfile(SimulationProfileStage.RenderScheduling, ref profilingStart);
             UpdateGraphics();
-            SimulationProfiler.End(SimulationProfileStage.RenderScheduling, profilingStart);
-        }
-        else if (headless)
-        {
+            EndDebugProfile(SimulationProfileStage.RenderScheduling, profilingStart);
         }
 
         if (!headless)
@@ -1289,7 +1192,8 @@ internal sealed partial class LiquidSimulation
 
     private void Step(float deltaTime)
     {
-        var profilingStart = SimulationProfiler.Begin();
+        var profilingStart = 0L;
+        BeginDebugProfile(SimulationProfileStage.GeometryRefreshAndIntegration, ref profilingStart);
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
@@ -1306,13 +1210,14 @@ internal sealed partial class LiquidSimulation
             positions[i] += velocities[i] * deltaTime;
         }
         UpdateDropContainerMemberships();
-        SimulationProfiler.End(SimulationProfileStage.GeometryRefreshAndIntegration, profilingStart);
-        profilingStart = SimulationProfiler.Begin();
+        EndDebugProfile(SimulationProfileStage.GeometryRefreshAndIntegration, profilingStart);
+        profilingStart = 0L;
+        BeginDebugProfile(SimulationProfileStage.VelocityReconstruction, ref profilingStart);
         for (var i = 0; i < count; i++)
         {
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
-        SimulationProfiler.End(SimulationProfileStage.VelocityReconstruction, profilingStart);
+        EndDebugProfile(SimulationProfileStage.VelocityReconstruction, profilingStart);
         RemoveOffscreenDrops();
 
     }
@@ -1329,13 +1234,12 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
-            lastOffscreenRemovedDropId = dropIds[drop];
-            lastOffscreenRemovedPosition = positions[drop];
-            lastOffscreenRemovedVelocity = velocities[drop];
-            lastOffscreenRemovedMemberships = containerMemberships[drop];
-            lastOffscreenRemovedAssignment = containerAssignments[drop];
-#endif
+            RecordDebugOffscreenRemoval(
+                dropIds[drop],
+                positions[drop],
+                velocities[drop],
+                containerMemberships[drop],
+                containerAssignments[drop]);
             totalLiquidUnits -= dropVolumes[drop];
             ReleaseDropLiquidUnits(drop);
             count--;
@@ -1439,10 +1343,7 @@ internal sealed partial class LiquidSimulation
         var memberships = GetContainerMemberships(positions[drop]);
         containerMemberships[drop] = memberships;
         containerAssignments[drop] = GetContainerAssignment(memberships);
-        if (containerAssignmentColoringEnabled)
-        {
-            dropColors[drop] = GetDropColor(drop);
-        }
+        RefreshDebugDropColor(drop);
     }
 
     private void UpdateDropContainerMemberships()
@@ -1453,10 +1354,7 @@ internal sealed partial class LiquidSimulation
             var memberships = GetContainerMemberships(positions[drop]);
             containerMemberships[drop] = memberships;
             containerAssignments[drop] = GetContainerAssignment(memberships, subContainerIndex);
-            if (containerAssignmentColoringEnabled)
-            {
-                dropColors[drop] = GetDropColor(drop);
-            }
+            RefreshDebugDropColor(drop);
         }
     }
 

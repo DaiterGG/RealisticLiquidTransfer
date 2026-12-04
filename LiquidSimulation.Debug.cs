@@ -46,6 +46,172 @@ internal sealed partial class LiquidSimulation
     private Vector2 lastOffscreenRemovedVelocity;
     private byte lastOffscreenRemovedMemberships;
     private byte lastOffscreenRemovedAssignment;
+    private bool simulationFrozen;
+    private bool containerAssignmentColoringEnabled;
+
+    private static readonly Vector4[] ContainerAssignmentColors =
+    {
+        new Vector4(0f, 0f, 1f, 1f),
+        new Vector4(1f, 0f, 0f, 1f),
+        new Vector4(0f, 1f, 0f, 1f)
+    };
+    private static readonly Vector4 BothContainersAssignmentColor =
+        new Vector4(1f, 1f, 0f, 1f);
+
+    internal void SetContainerAssignmentColoringEnabled(bool enabled)
+    {
+        if (containerAssignmentColoringEnabled == enabled)
+        {
+            return;
+        }
+
+        containerAssignmentColoringEnabled = enabled;
+        for (var drop = 0; drop < count; drop++)
+        {
+            dropColors[drop] = GetDropColor(drop);
+        }
+
+        UpdateSurfaceShaderMode();
+    }
+
+    internal void SetSimulationFrozen(bool frozen)
+    {
+        simulationFrozen = frozen;
+        if (frozen)
+        {
+            simulationTime = 0f;
+            Array.Clear(velocities, 0, velocities.Length);
+        }
+
+        DebugLog.Write($"Liquid simulation {(frozen ? "frozen" : "unfrozen")}.");
+    }
+
+    partial void ConfigureDebugForMinigame(bool frozen)
+    {
+        SetSimulationFrozen(frozen);
+    }
+
+    partial void ApplyDebugDropColor(int drop, ref Vector4 color)
+    {
+        if (!containerAssignmentColoringEnabled)
+        {
+            return;
+        }
+
+        if (containerMemberships[drop] == BothContainerMemberships)
+        {
+            color = BothContainersAssignmentColor;
+            return;
+        }
+
+        var assignment = containerAssignments[drop];
+        color = assignment < ContainerAssignmentColors.Length
+            ? ContainerAssignmentColors[assignment]
+            : ContainerAssignmentColors[0];
+    }
+
+    partial void RefreshDebugDropColor(int drop)
+    {
+        if (containerAssignmentColoringEnabled)
+        {
+            dropColors[drop] = GetDropColor(drop);
+        }
+    }
+
+    partial void ApplyDebugSurfaceShaderOverride(ref bool enabled)
+    {
+        if (containerAssignmentColoringEnabled)
+        {
+            enabled = false;
+        }
+    }
+
+    partial void ReportDebugSimulation(float deltaTime)
+    {
+        if (topSeededDropId != 0 && DebugLog.IsFileEnabled)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (dropIds[i] == topSeededDropId)
+                {
+                    var position = positions[i];
+                    DebugLog.Write(
+                        $"Tracked top seeded drop: id={topSeededDropId}, "
+                        + $"container={containerAssignments[i]}, "
+                        + $"position=({position.x:F2},{position.y:F2}), "
+                        + $"radius={GetDropRadius(i):F2}.");
+                    break;
+                }
+            }
+        }
+
+        ReportSimulationDiagnostics(deltaTime);
+    }
+
+    partial void RecordDebugOffscreenRemoval(
+        int id,
+        Vector2 position,
+        Vector2 velocity,
+        byte memberships,
+        byte owner)
+    {
+        lastOffscreenRemovedDropId = id;
+        lastOffscreenRemovedPosition = position;
+        lastOffscreenRemovedVelocity = velocity;
+        lastOffscreenRemovedMemberships = memberships;
+        lastOffscreenRemovedAssignment = owner;
+    }
+
+    partial void HandleDebugFrozenTick(ref bool shouldReturn)
+    {
+        if (!simulationFrozen)
+        {
+            return;
+        }
+
+        simulationTime = 0f;
+        if (graphicsDirty && !headless)
+        {
+            UpdateGraphics();
+        }
+
+        if (!headless)
+        {
+            UpdateBubbleGraphics();
+        }
+
+        shouldReturn = true;
+    }
+
+    partial void LogSimulationInitialized()
+    {
+        DebugLog.Write(
+            $"Simulation initialized: seeded "
+            + $"{GetContainerDropCount(0)} receiver and {GetContainerDropCount(1)} source drops; "
+            + $"drop radius={dropRadius:F1}, screen bounds=({minimumScreenX:F1},{minimumScreenY:F1})"
+            + $"-({maximumScreenX:F1},{maximumScreenY:F1}).");
+    }
+
+    partial void LogSurfaceShaderMode()
+    {
+        DebugLog.Write(
+            $"Liquid surface shader {(surfaceShaderEnabled ? "enabled" : "disabled")}; "
+            + $"individual drop rendering {(surfaceShaderEnabled ? "disabled" : "enabled")}.");
+    }
+
+    partial void BeginDebugProfile(SimulationProfileStage stage, ref long timestamp)
+    {
+#if LIQUID_TRANSFER_PROFILING
+        timestamp = SimulationProfiler.Begin();
+#endif
+    }
+
+    partial void EndDebugProfile(SimulationProfileStage stage, long timestamp)
+    {
+#if LIQUID_TRANSFER_PROFILING
+        SimulationProfiler.End(stage, timestamp);
+#endif
+    }
 
     private int CountParticleUnits(
         out int singleParticles,

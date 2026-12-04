@@ -59,7 +59,7 @@ $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',
-    'LiquidSimulation.Diagnostics.cs',
+    'LiquidSimulation.Debug.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
     'ContainerShapeCollision.cs',
