@@ -1471,10 +1471,10 @@ public static class LiquidSimulationDiagnosticsRunner
             simulation.SetContainerAssignmentColoringEnabled(true);
             initialDrops = simulation.CaptureDropSnapshots();
             var trackedId = initialDrops[0].Id;
+            var initialMemberships = initialDrops[0].ContainerMemberships;
+            var initialOwner = initialDrops[0].ContainerAssignment;
             var previousPosition = initialDrops[0].Position;
             var previousVelocity = initialDrops[0].Velocity;
-            var previousMemberships = initialDrops[0].ContainerMemberships;
-            var previousOwner = initialDrops[0].ContainerAssignment;
             var previousSourceLocal = GetSourceLocalPosition(
                 root,
                 subContainer,
@@ -1526,8 +1526,17 @@ public static class LiquidSimulationDiagnosticsRunner
                     {
                         removalPosition = previousPosition;
                         removalVelocity = previousVelocity;
-                        removalMemberships = previousMemberships;
-                        removalOwner = previousOwner;
+                        removalMemberships = (byte)(
+                            (simulation.ContainsContainer(0, removalPosition) ? 1 : 0)
+                            | (simulation.ContainsContainer(1, removalPosition) ? 2 : 0));
+                        removalOwner = initialOwner;
+                    }
+                    if (removalMemberships != 0 || removalOwner != initialOwner)
+                    {
+                        throw new InvalidOperationException(
+                            $"Drop {trackedId} was removed with position membership "
+                            + $"{removalMemberships} and owner {removalOwner}; expected "
+                            + $"no current membership and unchanged owner {initialOwner}.");
                     }
                     var removalSourceLocal = GetSourceLocalPosition(
                         root,
@@ -1549,7 +1558,8 @@ public static class LiquidSimulationDiagnosticsRunner
                         $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
                         + $"id={trackedId} insideOuter={(removalMemberships & 1) != 0} "
                         + $"insideSub={(removalMemberships & 2) != 0} "
-                        + $"memberships={removalMemberships} owner={removalOwner} "
+                        + $"positionMemberships={removalMemberships} "
+                        + $"accountingOwner={removalOwner} "
                         + $"position=({removalPosition.x:F3},{removalPosition.y:F3}) "
                         + $"velocity=({removalVelocity.x:F3},{removalVelocity.y:F3}) "
                         + $"sourceLocal=({removalSourceLocal.x:F3},{removalSourceLocal.y:F3}) "
@@ -1557,28 +1567,23 @@ public static class LiquidSimulationDiagnosticsRunner
                         + "removed=true.");
                     previousPosition = removalPosition;
                     previousVelocity = removalVelocity;
-                    previousMemberships = removalMemberships;
-                    previousOwner = removalOwner;
                     previousSourceLocal = removalSourceLocal;
                     continue;
                 }
 
-                var membership = snapshot.ContainerMemberships;
-                var expectedOwner = membership == 0
-                    ? (byte)0
-                    : membership == 1
-                        ? (byte)1
-                        : membership == 2
-                            ? (byte)2
-                            : (byte)2;
-                if (snapshot.ContainerAssignment != expectedOwner)
+                var positionMemberships = (byte)(
+                    (simulation.ContainsContainer(0, snapshot.Position) ? 1 : 0)
+                    | (simulation.ContainsContainer(1, snapshot.Position) ? 2 : 0));
+                if (snapshot.ContainerMemberships != initialMemberships
+                    || snapshot.ContainerAssignment != initialOwner)
                 {
                     throw new InvalidOperationException(
-                        $"Drop {trackedId} has memberships={membership} but owner="
-                        + $"{snapshot.ContainerAssignment}, expected {expectedOwner}.");
+                        $"Drop {trackedId} changed assignment without a transfer: "
+                        + $"membership={snapshot.ContainerMemberships}/{initialMemberships}, "
+                        + $"owner={snapshot.ContainerAssignment}/{initialOwner}.");
                 }
 
-                var expectedColor = membership == 3
+                var expectedColor = initialMemberships == 3
                     ? new Vector4(1f, 1f, 0f, 1f)
                     : snapshot.ContainerAssignment == 1
                         ? new Vector4(1f, 0f, 0f, 1f)
@@ -1589,11 +1594,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 {
                     throw new InvalidOperationException(
                         $"Drop {trackedId} color {snapshot.Color} did not match membership "
-                        + $"{membership} and owner {snapshot.ContainerAssignment}.");
+                        + $"{initialMemberships} and owner {snapshot.ContainerAssignment}.");
                 }
 
-                sawOuterOnly |= membership == 1 && snapshot.ContainerAssignment == 1;
-                sawOutside |= membership == 0 && snapshot.ContainerAssignment == 0;
+                sawOuterOnly |= positionMemberships == 1;
+                sawOutside |= positionMemberships == 0;
                 var sourceLocal = GetSourceLocalPosition(root, subContainer, snapshot.Position);
                 var frameMovement = Vector2.Distance(previousPosition, snapshot.Position);
                 var sourceRelativeDrift = Vector2.Distance(previousSourceLocal, sourceLocal);
@@ -1605,8 +1610,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 maximumVelocity = Mathf.Max(maximumVelocity, speed);
                 WriteLine(
                     $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={snapshot.Id} "
-                    + $"insideOuter={(membership & 1) != 0} insideSub={(membership & 2) != 0} "
-                    + $"memberships={membership} owner={snapshot.ContainerAssignment} "
+                    + $"insideOuter={(positionMemberships & 1) != 0} "
+                    + $"insideSub={(positionMemberships & 2) != 0} "
+                    + $"positionMemberships={positionMemberships} "
+                    + $"assignmentMemberships={snapshot.ContainerMemberships} "
+                    + $"accountingOwner={snapshot.ContainerAssignment} "
                     + $"position=({snapshot.Position.x:F3},{snapshot.Position.y:F3}) "
                     + $"velocity=({snapshot.Velocity.x:F3},{snapshot.Velocity.y:F3}) "
                     + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
@@ -1614,8 +1622,6 @@ public static class LiquidSimulationDiagnosticsRunner
                     + "removed=false.");
                 previousPosition = snapshot.Position;
                 previousVelocity = snapshot.Velocity;
-                previousMemberships = snapshot.ContainerMemberships;
-                previousOwner = snapshot.ContainerAssignment;
                 previousSourceLocal = sourceLocal;
             }
 
@@ -1645,7 +1651,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                "PASS: per-drop memberships and sub-container ownership updated throughout the trace.");
+                "PASS: position membership changed while assignment stayed fixed until transfer.");
         }
         catch (Exception exception)
         {

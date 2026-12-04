@@ -1202,7 +1202,6 @@ internal sealed partial class LiquidSimulation
             velocities[i] *= velocityRampRatio;
             positions[i] += velocities[i] * deltaTime;
         }
-        UpdateDropContainerMemberships();
         for (var i = 0; i < count; i++)
         {
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
@@ -1216,8 +1215,14 @@ internal sealed partial class LiquidSimulation
         var removedAny = false;
         for (var drop = 0; drop < count;)
         {
-            if (!IsOutsideScreen(positions[drop], GetDropRadius(drop))
-                || containerMemberships[drop] != 0)
+            if (!IsOutsideScreen(positions[drop], GetDropRadius(drop)))
+            {
+                drop++;
+                continue;
+            }
+
+            var memberships = GetContainerMemberships(positions[drop]);
+            if (memberships != 0)
             {
                 drop++;
                 continue;
@@ -1227,7 +1232,7 @@ internal sealed partial class LiquidSimulation
                 dropIds[drop],
                 positions[drop],
                 velocities[drop],
-                containerMemberships[drop],
+                memberships,
                 containerAssignments[drop]);
             totalLiquidUnits -= dropVolumes[drop];
             ReleaseDropLiquidUnits(drop);
@@ -1333,32 +1338,6 @@ internal sealed partial class LiquidSimulation
         containerMemberships[drop] = memberships;
         containerAssignments[drop] = GetContainerAssignment(memberships);
         RefreshDebugDropColor(drop);
-    }
-
-    private void UpdateDropContainerMemberships()
-    {
-        var subContainerIndex = GetSubContainerIndex();
-        for (var drop = 0; drop < count; drop++)
-        {
-            var memberships = GetContainerMemberships(positions[drop]);
-            containerMemberships[drop] = memberships;
-            containerAssignments[drop] = GetContainerAssignment(memberships, subContainerIndex);
-            RefreshDebugDropColor(drop);
-        }
-    }
-
-    private static byte GetContainerAssignment(byte memberships, int subContainerIndex)
-    {
-        if (memberships == BothContainerMemberships)
-        {
-            return (byte)((subContainerIndex >= 0 ? subContainerIndex : 0) + 1);
-        }
-
-        return memberships == FirstContainerMembership
-            ? (byte)1
-            : memberships == SecondContainerMembership
-                ? (byte)2
-                : (byte)0;
     }
 
     private float NextRandom()

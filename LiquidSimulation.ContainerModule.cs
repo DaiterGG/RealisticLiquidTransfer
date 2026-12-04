@@ -115,7 +115,6 @@ internal sealed partial class LiquidSimulation
             }
         }
 
-        UpdateDropContainerMemberships();
     }
 
     private byte GetContainerAssignment(Vector2 position, float radius)
