@@ -61,7 +61,6 @@ internal sealed partial class LiquidSimulation
     private readonly Vector4[] liquidTypeColors;
     private readonly float[] liquidTypeDensities;
     private readonly float[] initialSimulatedLiquidAmounts;
-    private readonly float[] containerInflowTotals = new float[2];
     private readonly float[] remainingProfileAmounts;
     private readonly int[] liquidProfileCursors = new int[2];
     private int liquidTypeCount;
@@ -120,12 +119,14 @@ internal sealed partial class LiquidSimulation
     {
         private readonly int[] dropCounts;
         private readonly float[] milliliterAmounts;
+        private readonly float[] inflowAmounts;
         private bool initialized;
 
         internal ContainerAmountState(int containerCount)
         {
             dropCounts = new int[containerCount];
             milliliterAmounts = new float[containerCount];
+            inflowAmounts = new float[containerCount];
         }
 
         internal void Init(int[] initialDropCounts, float[] initialMilliliterAmounts)
@@ -207,6 +208,43 @@ internal sealed partial class LiquidSimulation
         internal void CopyMilliliterAmounts(float[] destination)
         {
             Array.Copy(milliliterAmounts, destination, milliliterAmounts.Length);
+        }
+
+        internal void RecordInflow(int containerIndex, float milliliters)
+        {
+            if (!initialized)
+            {
+                throw new InvalidOperationException("Container amount state is not initialized.");
+            }
+
+            if ((uint)containerIndex >= inflowAmounts.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(containerIndex));
+            }
+
+            if (float.IsNaN(milliliters) || float.IsInfinity(milliliters) || milliliters < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(milliliters));
+            }
+
+            var updatedInflow = inflowAmounts[containerIndex] + milliliters;
+            if (float.IsNaN(updatedInflow) || float.IsInfinity(updatedInflow))
+            {
+                throw new InvalidOperationException(
+                    $"Container {containerIndex} inflow total is invalid.");
+            }
+
+            inflowAmounts[containerIndex] = updatedInflow;
+        }
+
+        internal void ResetInflow()
+        {
+            Array.Clear(inflowAmounts, 0, inflowAmounts.Length);
+        }
+
+        internal void CopyInflowAmounts(float[] destination)
+        {
+            Array.Copy(inflowAmounts, destination, inflowAmounts.Length);
         }
     }
 
@@ -449,7 +487,7 @@ internal sealed partial class LiquidSimulation
                 nameof(totals));
         }
 
-        Array.Copy(containerInflowTotals, totals, containers.Length);
+        containerAmountState.CopyInflowAmounts(totals);
     }
 
     private float GetDropLiquidAmount(int drop)
@@ -947,7 +985,7 @@ internal sealed partial class LiquidSimulation
 
     internal void ConfigureForMinigame(bool frozen)
     {
-        Array.Clear(containerInflowTotals, 0, containerInflowTotals.Length);
+        containerAmountState.ResetInflow();
         SetSurfaceShaderEnabled(true);
         ConfigureDebugForMinigame(frozen);
     }
@@ -1135,7 +1173,7 @@ internal sealed partial class LiquidSimulation
 
         if (destinationContainerIndex >= 0)
         {
-            containerInflowTotals[destinationContainerIndex] += transferredAmount;
+            containerAmountState.RecordInflow(destinationContainerIndex, transferredAmount);
         }
 
         return transferVolume;
