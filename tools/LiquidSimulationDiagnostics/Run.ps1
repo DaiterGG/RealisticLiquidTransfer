@@ -11,6 +11,7 @@ param(
         'container-movement-no-inflow',
         'square-container-movement-retains-drops',
         'assigned-wall-side-reentry',
+        'static-full-minibarrel-containment',
         'funnel-wall-single-drop',
         # 'syringe-center-bottle-intake',
         'upright-bottle-down-bottle-source',
