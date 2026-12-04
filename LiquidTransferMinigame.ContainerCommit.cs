@@ -1,0 +1,978 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RealisticLiquidTransfer;
+
+internal sealed partial class LiquidTransferMinigame : Minigame
+{
+    private const string ReferenceSpriteName = "coffee";
+    private const float ReferenceCapacity = 250f;
+    private static float referenceCapacity = ReferenceCapacity;
+
+    private readonly WaterContainerItem receivingGameContainer;
+    private readonly WaterContainerItem sourceGameContainer;
+    private readonly string firstOriginalContainerSpriteName;
+    private readonly string secondOriginalContainerSpriteName;
+    private readonly float firstOriginalContainerCapacity;
+    private readonly float secondOriginalContainerCapacity;
+    private readonly float firstOriginalContainerAmount;
+    private readonly float secondOriginalContainerAmount;
+    private readonly LiquidProfileEntry[] firstOriginalLiquidComposition;
+    private readonly LiquidProfileEntry[] secondOriginalLiquidComposition;
+    private readonly List<float> receivingDrainPlan;
+    private readonly List<float> sourceDrainPlan;
+    private readonly bool drainOnly;
+    private readonly ushort receivingSyncId;
+    private readonly byte receivingSyncVersion;
+    private readonly ushort sourceSyncId;
+    private readonly byte sourceSyncVersion;
+
+    private bool transferCommitted;
+
+    internal LiquidTransferMinigame(
+        WaterContainerItem receivingGameContainer,
+        string firstOriginalContainerSpriteName,
+        float firstOriginalContainerCapacity,
+        float firstOriginalContainerAmount,
+        LiquidProfileEntry[] firstOriginalLiquidComposition,
+        WaterContainerItem sourceGameContainer,
+        string secondOriginalContainerSpriteName,
+        float secondOriginalContainerCapacity,
+        float secondOriginalContainerAmount,
+        LiquidProfileEntry[] secondOriginalLiquidComposition,
+        bool hasFunnel = false)
+    {
+        this.receivingGameContainer = receivingGameContainer;
+        this.sourceGameContainer = sourceGameContainer;
+        this.hasFunnel = hasFunnel;
+        receivingDrainPlan = CreateDrainPlan(receivingGameContainer);
+        sourceDrainPlan = CreateDrainPlan(sourceGameContainer);
+        this.firstOriginalContainerSpriteName = firstOriginalContainerSpriteName;
+        this.firstOriginalContainerCapacity = firstOriginalContainerCapacity;
+        this.firstOriginalContainerAmount = firstOriginalContainerAmount;
+        this.firstOriginalLiquidComposition = firstOriginalLiquidComposition
+            ?? System.Array.Empty<LiquidProfileEntry>();
+        this.secondOriginalContainerSpriteName = secondOriginalContainerSpriteName;
+        this.secondOriginalContainerCapacity = secondOriginalContainerCapacity;
+        this.secondOriginalContainerAmount = secondOriginalContainerAmount;
+        this.secondOriginalLiquidComposition = secondOriginalLiquidComposition
+            ?? System.Array.Empty<LiquidProfileEntry>();
+        if (MultiplayerTransferBridge.GetRoute() == TransferCommitRoute.Client)
+        {
+            if (MultiplayerTransferBridge.TryCaptureClientSyncIdentity(
+                    receivingGameContainer,
+                    out var capturedReceiverSyncId,
+                    out var capturedReceiverSyncVersion))
+            {
+                receivingSyncId = capturedReceiverSyncId;
+                receivingSyncVersion = capturedReceiverSyncVersion;
+            }
+
+            if (MultiplayerTransferBridge.TryCaptureClientSyncIdentity(
+                    sourceGameContainer,
+                    out var capturedSourceSyncId,
+                    out var capturedSourceSyncVersion))
+            {
+                sourceSyncId = capturedSourceSyncId;
+                sourceSyncVersion = capturedSourceSyncVersion;
+            }
+        }
+
+        if (string.Equals(
+                firstOriginalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && firstOriginalContainerCapacity > 0f)
+        {
+            referenceCapacity = firstOriginalContainerCapacity;
+        }
+
+        if (string.Equals(
+                secondOriginalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && secondOriginalContainerCapacity > 0f)
+        {
+            referenceCapacity = secondOriginalContainerCapacity;
+        }
+    }
+
+    internal LiquidTransferMinigame(
+        WaterContainerItem container,
+        string originalContainerSpriteName,
+        float originalContainerCapacity,
+        float originalContainerAmount,
+        LiquidProfileEntry[] originalLiquidComposition)
+    {
+        receivingGameContainer = container;
+        sourceGameContainer = null;
+        receivingDrainPlan = CreateDrainPlan(container);
+        sourceDrainPlan = CreateDrainPlan(null);
+        firstOriginalContainerSpriteName = originalContainerSpriteName;
+        secondOriginalContainerSpriteName = originalContainerSpriteName;
+        firstOriginalContainerCapacity = originalContainerCapacity;
+        secondOriginalContainerCapacity = originalContainerCapacity;
+        firstOriginalContainerAmount = originalContainerAmount;
+        secondOriginalContainerAmount = 0f;
+        firstOriginalLiquidComposition = originalLiquidComposition
+            ?? System.Array.Empty<LiquidProfileEntry>();
+        secondOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
+        drainOnly = true;
+        if (MultiplayerTransferBridge.GetRoute() == TransferCommitRoute.Client
+            && MultiplayerTransferBridge.TryCaptureClientSyncIdentity(
+                receivingGameContainer,
+                out var capturedSyncId,
+                out var capturedSyncVersion))
+        {
+            receivingSyncId = capturedSyncId;
+            receivingSyncVersion = capturedSyncVersion;
+        }
+
+        if (string.Equals(
+                originalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && originalContainerCapacity > 0f)
+        {
+            referenceCapacity = originalContainerCapacity;
+        }
+    }
+
+    internal void CommitTransfer()
+    {
+        if (transferCommitted)
+        {
+            return;
+        }
+
+        if (liquidSimulation == null)
+        {
+            LogMissingSimulation();
+            throw new System.InvalidOperationException(
+                "The liquid simulation did not initialize; the transfer was not applied.");
+        }
+
+        var route = MultiplayerTransferBridge.GetRoute();
+        if (route == TransferCommitRoute.Unavailable)
+        {
+            throw new System.InvalidOperationException(
+                "The multiplayer liquid-transfer bridge is unavailable; the transfer was not applied.");
+        }
+
+        if (route != TransferCommitRoute.Client
+            && (!receivingGameContainer || (!drainOnly && !sourceGameContainer)))
+        {
+            var message = !receivingGameContainer
+                ? "The receiving game container became unavailable before commit."
+                : "The source game container became unavailable before commit.";
+            DebugLog.Write(
+                $"Aborted liquid-transfer commit: {message} "
+                + $"route={route}, drainOnly={drainOnly}, receiverSyncId={receivingSyncId}, "
+                + $"sourceSyncId={sourceSyncId}.");
+            throw new System.InvalidOperationException(message);
+        }
+
+        liquidSimulation.GetInitialSimulatedLiquidAmounts(initialSimulatedLiquidAmounts);
+        liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
+        var typeCount = liquidSimulation.LiquidTypeCount;
+        var stride = liquidSimulation.LiquidTypeBufferLength;
+        var useOriginalSnapshot = route == TransferCommitRoute.Client;
+        BuildTargetLiquidAmounts(
+            receivingGameContainer,
+            firstOriginalLiquidComposition,
+            firstOriginalContainerAmount,
+            0,
+            typeCount,
+            stride,
+            useOriginalSnapshot);
+        if (!drainOnly)
+        {
+            BuildTargetLiquidAmounts(
+                sourceGameContainer,
+                secondOriginalLiquidComposition,
+                secondOriginalContainerAmount,
+                1,
+                typeCount,
+                stride,
+                useOriginalSnapshot);
+        }
+
+        var noLiquidLossEnabled = !drainOnly && NoLiquidLossSetting.IsEnabled;
+        if (noLiquidLossEnabled)
+        {
+            CaptureUnreturnedLiquid(typeCount, stride);
+        }
+
+        var receiverCapacity = useOriginalSnapshot
+            ? firstOriginalContainerCapacity
+            : receivingGameContainer.Capacity;
+        ValidateCapacity(receiverCapacity, "receiver capacity");
+        var discardedOverflow = 0f;
+        var sourceCapacity = 0f;
+        if (drainOnly)
+        {
+            discardedOverflow = ClampLiquidAmountsToCapacity(
+                targetLiquidAmounts,
+                0,
+                typeCount,
+                receiverCapacity);
+        }
+        else
+        {
+            sourceCapacity = useOriginalSnapshot
+                ? secondOriginalContainerCapacity
+                : sourceGameContainer.Capacity;
+            ValidateCapacity(sourceCapacity, "source capacity");
+            discardedOverflow = RouteLiquidCapacityOverflow(
+                targetLiquidAmounts,
+                typeCount,
+                stride,
+                receiverCapacity,
+                sourceCapacity);
+        }
+
+        if (noLiquidLossEnabled)
+        {
+            discardedOverflow += RedistributeUnreturnedLiquid(
+                typeCount,
+                stride,
+                receiverCapacity,
+                sourceCapacity);
+        }
+
+        if (route == TransferCommitRoute.Client)
+        {
+            var request = new LiquidTransferCommitRequest
+            {
+                RequestId = System.Guid.NewGuid(),
+                DrainOnly = drainOnly,
+                NoLiquidLoss = noLiquidLossEnabled
+            };
+            if (!MultiplayerTransferBridge.TryCreateChange(
+                    receivingGameContainer,
+                    receivingSyncId,
+                    receivingSyncVersion,
+                    CreateInitialComposition(firstOriginalLiquidComposition),
+                    CreateTargetComposition(0, typeCount),
+                    out request.Receiver))
+            {
+                throw new System.InvalidOperationException(
+                    "Could not identify the receiving container in the multiplayer session; no transfer was applied.");
+            }
+
+            if (!drainOnly
+                && !MultiplayerTransferBridge.TryCreateChange(
+                    sourceGameContainer,
+                    sourceSyncId,
+                    sourceSyncVersion,
+                    CreateInitialComposition(secondOriginalLiquidComposition),
+                    CreateTargetComposition(stride, typeCount),
+                    out request.Source))
+            {
+                throw new System.InvalidOperationException(
+                    "Could not identify the source container in the multiplayer session; no transfer was applied.");
+            }
+
+            if (!MultiplayerTransferBridge.SendCommit(request))
+            {
+                throw new System.InvalidOperationException(
+                    "Could not send the liquid-transfer result to the multiplayer host.");
+            }
+
+            transferCommitted = true;
+            DebugLog.Write($"Submitted multiplayer liquid-transfer commit {request.RequestId:N}.");
+            return;
+        }
+
+        ApplyLiquidTargets(receivingGameContainer, 0, typeCount, stride, receivingDrainPlan);
+        if (!drainOnly)
+        {
+            ApplyLiquidTargets(sourceGameContainer, 1, typeCount, stride, sourceDrainPlan);
+        }
+
+        transferCommitted = true;
+        DebugLog.Write(drainOnly
+            ? $"Committed liquid drain: amount={receivingGameContainer.CurrentTotal:F2}, "
+                + $"liquid not retained={discardedOverflow:F2} ml."
+            : $"Committed liquid transfer: amounts receiver={receivingGameContainer.CurrentTotal:F2}, "
+                + $"source={sourceGameContainer.CurrentTotal:F2}, "
+                + $"liquid not retained={discardedOverflow:F2} ml.");
+    }
+
+    private void LogMissingSimulation()
+    {
+        if (warnedMissingSimulation)
+        {
+            return;
+        }
+
+        warnedMissingSimulation = true;
+        DebugLog.Write(
+            "Aborted liquid-transfer minigame: the liquid simulation did not initialize; "
+            + $"no transfer will be applied. receiverSyncId={receivingSyncId}, "
+            + $"sourceSyncId={sourceSyncId}.");
+    }
+
+    private List<LiquidAmount> CreateTargetComposition(
+        int offset,
+        int typeCount)
+    {
+        var composition = new List<LiquidAmount>(typeCount);
+        for (var type = 0; type < typeCount; type++)
+        {
+            var amount = targetLiquidAmounts[offset + type];
+            if (amount > 0f)
+            {
+                composition.Add(new LiquidAmount(liquidSimulation.GetLiquidId(type), amount));
+            }
+        }
+
+        return composition;
+    }
+
+    private static List<LiquidAmount> CreateInitialComposition(LiquidProfileEntry[] profile)
+    {
+        var amounts = new Dictionary<string, float>(System.StringComparer.Ordinal);
+        foreach (var entry in profile)
+        {
+            if (string.IsNullOrWhiteSpace(entry.LiquidId) || entry.Amount <= 0f)
+            {
+                continue;
+            }
+
+            amounts.TryGetValue(entry.LiquidId, out var currentAmount);
+            amounts[entry.LiquidId] = currentAmount + entry.Amount;
+        }
+
+        var composition = new List<LiquidAmount>(amounts.Count);
+        foreach (var entry in amounts)
+        {
+            composition.Add(new LiquidAmount(entry.Key, entry.Value));
+        }
+
+        return composition;
+    }
+
+    private void CaptureUnreturnedLiquid(int typeCount, int stride)
+    {
+        unreturnedLiquidByType = new float[typeCount];
+        for (var type = 0; type < typeCount; type++)
+        {
+            var initialTotal = initialSimulatedLiquidAmounts[type]
+                + initialSimulatedLiquidAmounts[stride + type];
+            var targetTotal = targetLiquidAmounts[type]
+                + (drainOnly ? 0f : targetLiquidAmounts[stride + type]);
+            var unreturnedAmount = Mathf.Max(0f, initialTotal - targetTotal);
+            unreturnedLiquidByType[type] = unreturnedAmount > 0.001f
+                ? unreturnedAmount
+                : 0f;
+        }
+    }
+
+    private float RedistributeUnreturnedLiquid(
+        int typeCount,
+        int stride,
+        float receiverCapacity,
+        float sourceCapacity)
+    {
+        var receiverSpace = Mathf.Max(
+            0f,
+            receiverCapacity - SumLiquidAmounts(targetLiquidAmounts, 0, typeCount));
+        var sourceSpace = drainOnly
+            ? 0f
+            : Mathf.Max(
+                0f,
+                sourceCapacity - SumLiquidAmounts(targetLiquidAmounts, stride, typeCount));
+        var unreturnedTotal = SumLiquidAmounts(unreturnedLiquidByType, 0, typeCount);
+
+        var sourceRestore = Mathf.Min(unreturnedTotal, sourceSpace);
+        if (sourceRestore > 0f && unreturnedTotal > 0f)
+        {
+            var sourceRestoreRatio = sourceRestore / unreturnedTotal;
+            for (var type = 0; type < typeCount; type++)
+            {
+                var amount = unreturnedLiquidByType[type] * sourceRestoreRatio;
+                targetLiquidAmounts[stride + type] += amount;
+                unreturnedLiquidByType[type] -= amount;
+            }
+        }
+
+        unreturnedTotal = SumLiquidAmounts(unreturnedLiquidByType, 0, typeCount);
+        var receiverRestore = Mathf.Min(unreturnedTotal, receiverSpace);
+        if (receiverRestore > 0f && unreturnedTotal > 0f)
+        {
+            var receiverRestoreRatio = receiverRestore / unreturnedTotal;
+            for (var type = 0; type < typeCount; type++)
+            {
+                var amount = unreturnedLiquidByType[type] * receiverRestoreRatio;
+                targetLiquidAmounts[type] += amount;
+                unreturnedLiquidByType[type] -= amount;
+            }
+        }
+
+        return SumLiquidAmounts(unreturnedLiquidByType, 0, typeCount);
+    }
+
+    private void BuildTargetLiquidAmounts(
+        WaterContainerItem container,
+        LiquidProfileEntry[] originalComposition,
+        float originalAmount,
+        int containerIndex,
+        int typeCount,
+        int stride,
+        bool useOriginalSnapshot)
+    {
+        var currentTotal = useOriginalSnapshot
+            ? originalAmount
+            : container.CurrentTotal;
+        ValidateAmount(currentTotal, $"container {containerIndex + 1} amount");
+        var offset = containerIndex * stride;
+        var compositionTotal = 0f;
+        for (var type = 0; type < typeCount; type++)
+        {
+            var liquidId = liquidSimulation.GetLiquidId(type);
+            var currentAmount = useOriginalSnapshot
+                ? GetLiquidAmount(originalComposition, liquidId)
+                : GetLiquidAmount(container, liquidId);
+            compositionTotal += currentAmount;
+            var delta = finalSimulatedLiquidAmounts[offset + type]
+                - initialSimulatedLiquidAmounts[offset + type];
+            var targetAmount = currentAmount + delta;
+            if (targetAmount < -0.001f)
+            {
+                throw new System.InvalidOperationException(
+                    $"The simulation tried to remove more liquid '{liquidId}' than container "
+                    + $"{containerIndex + 1} holds.");
+            }
+
+            targetLiquidAmounts[offset + type] = Mathf.Max(0f, targetAmount);
+        }
+
+        if (Mathf.Abs(compositionTotal - currentTotal) > 0.01f)
+        {
+            throw new System.InvalidOperationException(
+                $"Container {containerIndex + 1} liquid stacks total {compositionTotal:F3} ml, "
+                + $"but the game reports {currentTotal:F3} ml.");
+        }
+
+        var initialSimulatedTotal = SumLiquidAmounts(
+            initialSimulatedLiquidAmounts,
+            offset,
+            typeCount);
+        var finalSimulatedTotal = SumLiquidAmounts(
+            finalSimulatedLiquidAmounts,
+            offset,
+            typeCount);
+        var clearUnrepresentedRemainder = finalSimulatedTotal <= 0.001f
+            && (drainOnly
+                || (initialSimulatedTotal > 0.001f && !NoLiquidLossSetting.IsEnabled));
+        if (clearUnrepresentedRemainder)
+        {
+            var unrepresentedRemainder = Mathf.Max(0f, currentTotal - initialSimulatedTotal);
+            if (unrepresentedRemainder > 0.001f)
+            {
+                DebugLog.Write(
+                    $"Clearing {unrepresentedRemainder:F2} ml below simulation resolution from "
+                    + $"container {containerIndex + 1}, whose simulated liquid is fully emptied.");
+            }
+
+            System.Array.Clear(targetLiquidAmounts, offset, typeCount);
+        }
+    }
+
+    private float GetLiquidAmount(WaterContainerItem container, string liquidId)
+    {
+        var amount = 0f;
+        foreach (var stack in container.stack)
+        {
+            if (stack != null && string.Equals(stack.liquidId, liquidId, System.StringComparison.Ordinal))
+            {
+                amount += stack.amount;
+            }
+        }
+
+        return amount;
+    }
+
+    private static float GetLiquidAmount(LiquidProfileEntry[] composition, string liquidId)
+    {
+        var amount = 0f;
+        foreach (var entry in composition)
+        {
+            if (string.Equals(entry.LiquidId, liquidId, System.StringComparison.Ordinal))
+            {
+                amount += entry.Amount;
+            }
+        }
+
+        return amount;
+    }
+
+    private float ClampLiquidAmountsToCapacity(
+        float[] amounts,
+        int offset,
+        int typeCount,
+        float capacity)
+    {
+        var total = SumLiquidAmounts(amounts, offset, typeCount);
+        var overflow = Mathf.Max(0f, total - capacity);
+        RemoveLiquidProportionally(amounts, offset, typeCount, overflow, total);
+        return overflow;
+    }
+
+    private float RouteLiquidCapacityOverflow(
+        float[] amounts,
+        int typeCount,
+        int stride,
+        float receiverCapacity,
+        float sourceCapacity)
+    {
+        var discarded = 0f;
+        var receiverTotal = SumLiquidAmounts(amounts, 0, typeCount);
+        var receiverOverflow = Mathf.Max(0f, receiverTotal - receiverCapacity);
+        if (receiverOverflow > 0f)
+        {
+            var sourceTotal = SumLiquidAmounts(amounts, stride, typeCount);
+            var moved = Mathf.Min(receiverOverflow, Mathf.Max(0f, sourceCapacity - sourceTotal));
+            MoveLiquidProportionally(amounts, 0, stride, typeCount, moved, receiverTotal);
+            RemoveLiquidProportionally(
+                amounts,
+                0,
+                typeCount,
+                receiverOverflow - moved,
+                receiverTotal - moved);
+            discarded += receiverOverflow - moved;
+        }
+
+        var sourceTotalAfterReceiverOverflow = SumLiquidAmounts(amounts, stride, typeCount);
+        var sourceOverflow = Mathf.Max(0f, sourceTotalAfterReceiverOverflow - sourceCapacity);
+        if (sourceOverflow > 0f)
+        {
+            var receiverTotalAfterRouting = SumLiquidAmounts(amounts, 0, typeCount);
+            var moved = Mathf.Min(sourceOverflow, Mathf.Max(0f, receiverCapacity - receiverTotalAfterRouting));
+            MoveLiquidProportionally(
+                amounts,
+                stride,
+                0,
+                typeCount,
+                moved,
+                sourceTotalAfterReceiverOverflow);
+            RemoveLiquidProportionally(
+                amounts,
+                stride,
+                typeCount,
+                sourceOverflow - moved,
+                sourceTotalAfterReceiverOverflow - moved);
+            discarded += sourceOverflow - moved;
+        }
+
+        return discarded;
+    }
+
+    private static float SumLiquidAmounts(float[] amounts, int offset, int typeCount)
+    {
+        var total = 0f;
+        for (var type = 0; type < typeCount; type++)
+        {
+            total += amounts[offset + type];
+        }
+
+        return total;
+    }
+
+    private static void MoveLiquidProportionally(
+        float[] amounts,
+        int sourceOffset,
+        int destinationOffset,
+        int typeCount,
+        float moved,
+        float sourceTotal)
+    {
+        if (moved <= 0f || sourceTotal <= 0f)
+        {
+            return;
+        }
+
+        var ratio = Mathf.Min(1f, moved / sourceTotal);
+        for (var type = 0; type < typeCount; type++)
+        {
+            var amount = amounts[sourceOffset + type] * ratio;
+            amounts[sourceOffset + type] -= amount;
+            amounts[destinationOffset + type] += amount;
+        }
+    }
+
+    private static void RemoveLiquidProportionally(
+        float[] amounts,
+        int offset,
+        int typeCount,
+        float removed,
+        float total)
+    {
+        if (removed <= 0f || total <= 0f)
+        {
+            return;
+        }
+
+        var remainingRatio = Mathf.Clamp01(1f - removed / total);
+        for (var type = 0; type < typeCount; type++)
+        {
+            amounts[offset + type] *= remainingRatio;
+        }
+    }
+
+    private void ApplyLiquidTargets(
+        WaterContainerItem container,
+        int containerIndex,
+        int typeCount,
+        int stride,
+        List<float> drainPlan)
+    {
+        var offset = containerIndex * stride;
+        if (drainPlan.Count != container.stack.Count)
+        {
+            throw new System.InvalidOperationException(
+                $"Container {containerIndex + 1} stack changed while the minigame was active.");
+        }
+
+        for (var stackIndex = 0; stackIndex < drainPlan.Count; stackIndex++)
+        {
+            drainPlan[stackIndex] = 0f;
+        }
+
+        for (var type = 0; type < typeCount; type++)
+        {
+            var liquidId = liquidSimulation.GetLiquidId(type);
+            var currentAmount = GetLiquidAmount(container, liquidId);
+            var drain = currentAmount - targetLiquidAmounts[offset + type];
+            if (drain <= 0.001f)
+            {
+                continue;
+            }
+
+            var remaining = drain;
+            for (var stackIndex = 0; stackIndex < container.stack.Count && remaining > 0.001f; stackIndex++)
+            {
+                var stack = container.stack[stackIndex];
+                if (stack == null || !string.Equals(
+                        stack.liquidId,
+                        liquidId,
+                        System.StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var available = Mathf.Max(0f, stack.amount - drainPlan[stackIndex]);
+                var portion = Mathf.Min(available, remaining);
+                drainPlan[stackIndex] += portion;
+                remaining -= portion;
+            }
+
+            if (remaining > 0.001f)
+            {
+                throw new System.InvalidOperationException(
+                    $"The container could not drain {drain:F3} ml of liquid '{liquidId}'.");
+            }
+        }
+
+        if (Sum(drainPlan) > 0.001f)
+        {
+            container.Drain(drainPlan);
+        }
+
+        for (var type = 0; type < typeCount; type++)
+        {
+            var liquidId = liquidSimulation.GetLiquidId(type);
+            var currentAmount = GetLiquidAmount(container, liquidId);
+            var addition = targetLiquidAmounts[offset + type] - currentAmount;
+            if (addition <= 0.001f)
+            {
+                continue;
+            }
+
+            var added = container.AddLiquid(liquidId, addition);
+            if (Mathf.Abs(added - addition) > 0.001f)
+            {
+                throw new System.InvalidOperationException(
+                    $"The container accepted {added:F3} of {addition:F3} ml of liquid '{liquidId}'.");
+            }
+        }
+
+    }
+
+    private static List<float> CreateDrainPlan(WaterContainerItem container)
+    {
+        var plan = new List<float>(container && container.stack != null ? container.stack.Count : 0);
+        if (container && container.stack != null)
+        {
+            for (var i = 0; i < container.stack.Count; i++)
+            {
+                plan.Add(0f);
+            }
+        }
+
+        return plan;
+    }
+
+    private static void ApplySingleContainerAmount(
+        WaterContainerItem container,
+        float targetAmount)
+    {
+        const float AmountTolerance = 0.001f;
+        var currentAmount = container.CurrentTotal;
+        var change = targetAmount - currentAmount;
+        if (change < -AmountTolerance)
+        {
+            DrainLiquid(container, -change);
+        }
+        else if (change > AmountTolerance)
+        {
+            AddLiquid(container, GetLiquidComposition(container), change);
+        }
+    }
+
+    private static void ApplyLiquidAmounts(
+        WaterContainerItem receiver,
+        WaterContainerItem source,
+        float targetReceiverAmount,
+        float targetSourceAmount)
+    {
+        const float AmountTolerance = 0.001f;
+        var receiverAmount = receiver.CurrentTotal;
+        var sourceAmount = source.CurrentTotal;
+        var receiverChange = targetReceiverAmount - receiverAmount;
+        var sourceChange = targetSourceAmount - sourceAmount;
+        var transferToReceiver = receiverChange > 0f && sourceChange < 0f
+            ? Mathf.Min(receiverChange, -sourceChange)
+            : 0f;
+        var transferToSource = sourceChange > 0f && receiverChange < 0f
+            ? Mathf.Min(sourceChange, -receiverChange)
+            : 0f;
+        var receiverAddition = Mathf.Max(0f, receiverChange - transferToReceiver);
+        var sourceAddition = Mathf.Max(0f, sourceChange - transferToSource);
+        var sourceComposition = GetLiquidComposition(source);
+        var receiverComposition = GetLiquidComposition(receiver);
+        var addedLiquidComposition = sourceComposition.Count > 0
+            ? sourceComposition
+            : receiverComposition;
+
+        if (addedLiquidComposition.Count == 0
+            && (receiverAddition > AmountTolerance || sourceAddition > AmountTolerance))
+        {
+            throw new System.InvalidOperationException(
+                "Cannot add simulated liquid because neither game container has a liquid type to use.");
+        }
+
+        if (transferToReceiver > AmountTolerance)
+        {
+            TransferLiquid(source, receiver, transferToReceiver);
+        }
+
+        if (transferToSource > AmountTolerance)
+        {
+            TransferLiquid(receiver, source, transferToSource);
+        }
+
+        var excessReceiver = receiver.CurrentTotal - targetReceiverAmount;
+        if (excessReceiver > AmountTolerance)
+        {
+            DrainLiquid(receiver, excessReceiver);
+        }
+
+        var excessSource = source.CurrentTotal - targetSourceAmount;
+        if (excessSource > AmountTolerance)
+        {
+            DrainLiquid(source, excessSource);
+        }
+
+        var missingReceiver = targetReceiverAmount - receiver.CurrentTotal;
+        if (missingReceiver > AmountTolerance)
+        {
+            AddLiquid(receiver, addedLiquidComposition, missingReceiver);
+        }
+
+        var missingSource = targetSourceAmount - source.CurrentTotal;
+        if (missingSource > AmountTolerance)
+        {
+            AddLiquid(source, addedLiquidComposition, missingSource);
+        }
+    }
+
+    private static List<LiquidPortion> GetLiquidComposition(WaterContainerItem container)
+    {
+        var composition = new List<LiquidPortion>(container.stack.Count);
+        foreach (var stack in container.stack)
+        {
+            if (stack != null
+                && !string.IsNullOrEmpty(stack.liquidId)
+                && stack.amount > 0f
+                && !float.IsNaN(stack.amount)
+                && !float.IsInfinity(stack.amount))
+            {
+                composition.Add(new LiquidPortion(stack.liquidId, stack.amount));
+            }
+        }
+
+        return composition;
+    }
+
+    private static void TransferLiquid(
+        WaterContainerItem donor,
+        WaterContainerItem receiver,
+        float amount)
+    {
+        var liquidIds = new List<string>(donor.stack.Count);
+        foreach (var stack in donor.stack)
+        {
+            liquidIds.Add(stack?.liquidId);
+        }
+
+        var drainedAmounts = donor.CalculateDrain(amount);
+        if (drainedAmounts.Count != liquidIds.Count)
+        {
+            throw new System.InvalidOperationException(
+                "The game's liquid stack changed while calculating the transfer.");
+        }
+
+        var drainedTotal = Sum(drainedAmounts);
+        donor.Drain(drainedAmounts);
+        for (var i = 0; i < drainedAmounts.Count; i++)
+        {
+            var drained = drainedAmounts[i];
+            if (drained <= 0f)
+            {
+                continue;
+            }
+
+            var added = receiver.AddLiquid(liquidIds[i], drained);
+            if (Mathf.Abs(added - drained) > 0.001f)
+            {
+                throw new System.InvalidOperationException(
+                    $"The receiver accepted {added:F3} of {drained:F3} ml of liquid '{liquidIds[i]}'.");
+            }
+        }
+
+        if (Mathf.Abs(drainedTotal - amount) > 0.001f)
+        {
+            throw new System.InvalidOperationException(
+                $"The donor could provide {drainedTotal:F3} of {amount:F3} ml for transfer.");
+        }
+    }
+
+    private static void DrainLiquid(WaterContainerItem container, float amount)
+    {
+        var drainedAmounts = container.CalculateDrain(amount);
+        var drainedTotal = Sum(drainedAmounts);
+        container.Drain(drainedAmounts);
+        if (Mathf.Abs(drainedTotal - amount) > 0.001f)
+        {
+            throw new System.InvalidOperationException(
+                $"The container could drain {drainedTotal:F3} of {amount:F3} ml.");
+        }
+    }
+
+    private static void AddLiquid(
+        WaterContainerItem container,
+        List<LiquidPortion> composition,
+        float amount)
+    {
+        const float AmountTolerance = 0.001f;
+        var totalComposition = 0f;
+        foreach (var portion in composition)
+        {
+            totalComposition += portion.Amount;
+        }
+
+        if (totalComposition <= 0f)
+        {
+            throw new System.InvalidOperationException("The selected liquid composition is empty.");
+        }
+
+        var remaining = amount;
+        for (var i = 0; i < composition.Count && remaining > AmountTolerance; i++)
+        {
+            var portionAmount = i == composition.Count - 1
+                ? remaining
+                : amount * (composition[i].Amount / totalComposition);
+            portionAmount = Mathf.Min(portionAmount, remaining);
+            var added = container.AddLiquid(composition[i].LiquidId, portionAmount);
+            remaining -= added;
+        }
+
+        if (remaining > AmountTolerance)
+        {
+            throw new System.InvalidOperationException(
+                $"The container could not accept {remaining:F3} ml of simulated liquid.");
+        }
+    }
+
+    private static float RouteCapacityOverflow(
+        ref float receiverAmount,
+        float receiverCapacity,
+        ref float sourceAmount,
+        float sourceCapacity)
+    {
+        receiverAmount = Mathf.Max(0f, receiverAmount);
+        sourceAmount = Mathf.Max(0f, sourceAmount);
+        var discarded = 0f;
+
+        if (receiverAmount > receiverCapacity)
+        {
+            var overflow = receiverAmount - receiverCapacity;
+            receiverAmount = receiverCapacity;
+            var accepted = Mathf.Min(overflow, Mathf.Max(0f, sourceCapacity - sourceAmount));
+            sourceAmount += accepted;
+            discarded += overflow - accepted;
+        }
+
+        if (sourceAmount > sourceCapacity)
+        {
+            var overflow = sourceAmount - sourceCapacity;
+            sourceAmount = sourceCapacity;
+            var accepted = Mathf.Min(overflow, Mathf.Max(0f, receiverCapacity - receiverAmount));
+            receiverAmount += accepted;
+            discarded += overflow - accepted;
+        }
+
+        return discarded;
+    }
+
+    private static float Sum(List<float> amounts)
+    {
+        var total = 0f;
+        foreach (var amount in amounts)
+        {
+            total += amount;
+        }
+
+        return total;
+    }
+
+    private static void ValidateAmount(float amount, string label)
+    {
+        if (amount < 0f || float.IsNaN(amount) || float.IsInfinity(amount))
+        {
+            throw new System.InvalidOperationException($"The game reported an invalid {label}: {amount}.");
+        }
+    }
+
+    private static void ValidateCapacity(float capacity, string label)
+    {
+        if (capacity < 0f || float.IsNaN(capacity) || float.IsInfinity(capacity))
+        {
+            throw new System.InvalidOperationException($"The game reported an invalid {label}: {capacity}.");
+        }
+    }
+
+    private readonly struct LiquidPortion
+    {
+        internal LiquidPortion(string liquidId, float amount)
+        {
+            LiquidId = liquidId;
+            Amount = amount;
+        }
+
+        internal string LiquidId { get; }
+        internal float Amount { get; }
+    }
+}

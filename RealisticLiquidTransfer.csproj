@@ -24,6 +24,8 @@
     <Compile Include="LiquidTransferMinigame.cs" />
     <Compile Include="LiquidTransferMinigame.Syringe.cs" />
     <Compile Include="LiquidTransferMinigame.Funnel.cs" />
+    <Compile Include="LiquidTransferMinigame.Container.cs" />
+    <Compile Include="LiquidTransferMinigame.ContainerCommit.cs" />
     <Compile Include="LiquidTransferMinigame.Debug.cs" />
     <Compile Include="LiquidTransferAudioController.cs" />
     <Compile Include="LiquidContainerLayout.cs" />
