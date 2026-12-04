@@ -6,6 +6,9 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private readonly byte[] frameStartContainerAssignments = new byte[MaximumDrops];
+    private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
+    private bool sweptOpeningChecked;
+    private bool geometryCorrectionNeeded;
 
     internal void Tick(float deltaTime)
     {
@@ -17,6 +20,17 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+        for (var drop = 0; drop < count; drop++)
+        {
+            frameStartPositions[drop] = positions[drop];
+        }
+        foreach (var container in containers)
+        {
+            container.BeginFrame();
+        }
+        sweptOpeningChecked = false;
+        geometryCorrectionNeeded = false;
+
         velocityRampElapsed = Mathf.Min(
             VelocityRampDuration,
             velocityRampElapsed + deltaTime);
@@ -27,6 +41,11 @@ internal sealed partial class LiquidSimulation
             Step(FixedStep);
             simulationTime -= FixedStep;
             steps++;
+        }
+
+        if (geometryCorrectionNeeded)
+        {
+            CorrectDropMembershipPositions();
         }
 
         ReportDebugSimulation(deltaTime);
@@ -52,6 +71,10 @@ internal sealed partial class LiquidSimulation
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
+            if (container.HasMovedThisFrame || container.FirstStoppedFrame)
+            {
+                geometryCorrectionNeeded = true;
+            }
         }
 
         var velocityRampRatio = Mathf.Lerp(
@@ -63,8 +86,15 @@ internal sealed partial class LiquidSimulation
             previousPositions[i] = positions[i];
             velocities[i].y -= Gravity * GravityMultiplier * deltaTime;
             velocities[i] *= velocityRampRatio;
+            velocities[i] *= DropDamping;
             positions[i] += velocities[i] * deltaTime;
         }
+
+        ResolveDropCollisions();
+        ResolveDropCollisions();
+        ResolveContainerWallCrossings();
+        ResolveOpeningCrossings();
+        ResolveSweptOpeningCrossings();
 
         for (var i = 0; i < count; i++)
         {
@@ -75,6 +105,396 @@ internal sealed partial class LiquidSimulation
         ReconcileDropAssignments();
     }
 
+    private void ResolveDropCollisions()
+    {
+        for (var first = 0; first < count - 1; first++)
+        {
+            for (var second = first + 1; second < count; second++)
+            {
+                var delta = positions[second] - positions[first];
+                var minimumDistance =
+                    GetDropRadius(first) + GetDropRadius(second);
+                var distanceSquared = delta.sqrMagnitude;
+                if (distanceSquared >= minimumDistance * minimumDistance)
+                {
+                    continue;
+                }
+
+                var distance = Mathf.Sqrt(distanceSquared);
+                Vector2 normal;
+                if (distanceSquared < 0.0001f)
+                {
+                    normal = Vector2.right;
+                }
+                else
+                {
+                    normal = delta / distance;
+                }
+
+                var inverseMassFirst = 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                var inverseMassSecond = 1f / Mathf.Max(0.01f, GetDropDensity(second));
+                var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                var overlap = minimumDistance - distance;
+                var correction = overlap * 0.82f / inverseMassSum;
+                positions[first] -= normal * correction * inverseMassFirst;
+                positions[second] += normal * correction * inverseMassSecond;
+
+                var relativeVelocity = velocities[second] - velocities[first];
+                var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                if (approachSpeed < 0f)
+                {
+                    var impulse = -(1f + DropRestitution) * approachSpeed
+                        / inverseMassSum;
+                    velocities[first] -= normal * impulse * inverseMassFirst;
+                    velocities[second] += normal * impulse * inverseMassSecond;
+                }
+            }
+        }
+    }
+
+    private float GetDropDensity(int drop)
+    {
+        var amount = 0f;
+        var weightedDensity = 0f;
+        var unit = dropUnitHeads[drop];
+        for (var member = 0; member < dropVolumes[drop] && unit >= 0; member++)
+        {
+            for (var component = unitComponentHeads[unit];
+                component >= 0;
+                component = componentNext[component])
+            {
+                var type = componentTypeIndices[component];
+                var componentAmount = Mathf.Max(0f, componentAmounts[component]);
+                amount += componentAmount;
+                weightedDensity += componentAmount
+                    * liquidTypeDensities[Mathf.Clamp(type, 0, liquidTypeDensities.Length - 1)];
+            }
+
+            unit = unitNext[unit];
+        }
+
+        return amount > 0f
+            ? weightedDensity / amount
+            : LiquidDensityCatalog.DefaultDensity;
+    }
+
+    private void ResolveContainerWallCrossings()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var start = previousPositions[drop];
+            var end = positions[drop];
+            var firstFraction = float.PositiveInfinity;
+            var firstNormal = Vector2.zero;
+            var found = false;
+
+            foreach (var container in containers)
+            {
+                if (container.TryGetWallCrossing(
+                    start,
+                    end,
+                    GetDropRadius(drop),
+                    out var fraction,
+                    out var normal)
+                    && fraction < firstFraction)
+                {
+                    firstFraction = fraction;
+                    firstNormal = normal;
+                    found = true;
+                }
+            }
+
+            if (funnelWallPoints != null)
+            {
+                for (var i = 0; i + 1 < funnelWallPoints.Length; i++)
+                {
+                    if (TrySegmentIntersection(
+                        start,
+                        end,
+                        funnelWallPoints[i],
+                        funnelWallPoints[i + 1],
+                        out var fraction)
+                        && fraction < firstFraction)
+                    {
+                        firstFraction = fraction;
+                        var segment = funnelWallPoints[i + 1] - funnelWallPoints[i];
+                        firstNormal = new Vector2(-segment.y, segment.x).normalized;
+                        found = true;
+                    }
+                }
+            }
+
+            if (!found)
+            {
+                continue;
+            }
+
+            var movement = end - start;
+            var movementLength = movement.magnitude;
+            if (movementLength <= Mathf.Epsilon)
+            {
+                continue;
+            }
+
+            var safeFraction = Mathf.Max(
+                0f,
+                firstFraction - WallContactEpsilon / movementLength);
+            positions[drop] = start + movement * safeFraction;
+
+            var inwardVelocity = Vector2.Dot(velocities[drop], firstNormal);
+            if (inwardVelocity < 0f)
+            {
+                velocities[drop] -= firstNormal * inwardVelocity;
+            }
+            velocities[drop] += firstNormal * wallRecoveryPushSpeed;
+        }
+    }
+
+    private void ResolveOpeningCrossings()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var start = previousPositions[drop];
+            var end = positions[drop];
+            var movement = end - start;
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            {
+                if (!containers[containerIndex].TryGetOpeningCrossing(
+                    start,
+                    end,
+                    out _,
+                    out var insideDirection))
+                {
+                    continue;
+                }
+
+                var membership = (byte)(1 << containerIndex);
+                if (Vector2.Dot(movement, insideDirection) > 0f)
+                {
+                    containerMemberships[drop] |= membership;
+                }
+                else
+                {
+                    containerMemberships[drop] &= (byte)~membership;
+                }
+            }
+            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
+        }
+    }
+
+    private void ResolveSweptOpeningCrossings()
+    {
+        if (sweptOpeningChecked)
+        {
+            return;
+        }
+
+        var moved = false;
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            if (containers[containerIndex].HasMovedThisFrame)
+            {
+                moved = true;
+                break;
+            }
+        }
+        if (!moved)
+        {
+            sweptOpeningChecked = true;
+            return;
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            var previous = frameStartPositions[drop];
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            {
+                var container = containers[containerIndex];
+                if (!container.HasMovedThisFrame
+                    || !container.HasPreviousOpening
+                    || !container.HasOpening)
+                {
+                    continue;
+                }
+
+                var swept = new[]
+                {
+                    container.PreviousOpeningStart,
+                    container.PreviousOpeningEnd,
+                    container.OpeningEnd,
+                    container.OpeningStart
+                };
+                if (!ContainerShape.IsInsidePolygon(previous, swept))
+                {
+                    continue;
+                }
+
+                var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
+                var opening = container.OpeningEnd - container.OpeningStart;
+                var inward = new Vector2(-opening.y, opening.x).normalized;
+                var containerSide = (container.Center - midpoint).normalized;
+                if (Vector2.Dot(containerSide, inward) < 0f)
+                {
+                    inward = -inward;
+                }
+
+                var side = Vector2.Dot(previous - midpoint, inward);
+                var membership = (byte)(1 << containerIndex);
+                if (side > 0f)
+                {
+                    containerMemberships[drop] |= membership;
+                }
+                else
+                {
+                    containerMemberships[drop] &= (byte)~membership;
+                }
+            }
+            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
+        }
+        sweptOpeningChecked = true;
+    }
+
+    private void CorrectDropMembershipPositions()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var assignment = containerAssignments[drop];
+            var isValid = assignment == 0
+                ? !containers[0].Contains(positions[drop])
+                    && !containers[1].Contains(positions[drop])
+                : containers[assignment - 1].Contains(positions[drop]);
+
+            if (isValid)
+            {
+                continue;
+            }
+
+            var original = positions[drop];
+            var found = TryGetNearestValidPosition(original, assignment, out var candidate, out var direction);
+            if (!found)
+            {
+                continue;
+            }
+
+            positions[drop] = candidate;
+            velocities[drop] = direction.normalized * wallRecoveryPushSpeed;
+            containerMemberships[drop] = GetContainerMemberships(candidate);
+            containerAssignments[drop] = GetContainerAssignment(containerMemberships[drop]);
+            RefreshDebugDropColor(drop);
+
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            {
+                if (containers[containerIndex].TryGetOpeningCrossing(
+                    original,
+                    candidate,
+                    out _,
+                    out var insideDirection))
+                {
+                    var membership = (byte)(1 << containerIndex);
+                    if (Vector2.Dot(candidate - original, insideDirection) > 0f)
+                    {
+                        containerMemberships[drop] |= membership;
+                    }
+                    else
+                    {
+                        containerMemberships[drop] &= (byte)~membership;
+                    }
+                    containerAssignments[drop] =
+                        GetContainerAssignment(containerMemberships[drop]);
+                }
+            }
+        }
+    }
+
+    private bool TryGetNearestValidPosition(
+        Vector2 point,
+        int assignment,
+        out Vector2 candidate,
+        out Vector2 direction)
+    {
+        candidate = point;
+        direction = Vector2.zero;
+        var bestDistanceSquared = float.PositiveInfinity;
+        var bestCandidate = point;
+        var bestDirection = Vector2.zero;
+        var epsilon = 0.01f;
+
+        bool IsValid(Vector2 position)
+        {
+            if (assignment == 0)
+            {
+                return !containers[0].Contains(position)
+                    && !containers[1].Contains(position);
+            }
+
+            var containerIndex = assignment - 1;
+            return (uint)containerIndex < containers.Length
+                && containers[containerIndex].Contains(position);
+        }
+
+        void Consider(Vector2 position, Vector2 candidateDirection)
+        {
+            if (!IsValid(position))
+            {
+                return;
+            }
+
+            var delta = position - point;
+            var distanceSquared = delta.sqrMagnitude;
+            if (distanceSquared < bestDistanceSquared)
+            {
+                bestCandidate = position;
+                bestDirection = candidateDirection.sqrMagnitude > 0f
+                    ? candidateDirection.normalized
+                    : delta.normalized;
+                bestDistanceSquared = distanceSquared;
+            }
+        }
+
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            var outline = containers[containerIndex].TransformedCenterWall;
+            if (outline.Length < 3)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < outline.Length; i++)
+            {
+                var start = outline[i];
+                var end = outline[(i + 1) % outline.Length];
+                var segment = end - start;
+                var lengthSquared = segment.sqrMagnitude;
+                if (lengthSquared <= Mathf.Epsilon)
+                {
+                    continue;
+                }
+
+                for (var sample = 0; sample <= 8; sample++)
+                {
+                    var amount = sample / 8f;
+                    var nearest = start + segment * amount;
+                    var segmentNormal = new Vector2(-segment.y, segment.x).normalized;
+                    Consider(nearest + segmentNormal * epsilon, segmentNormal);
+                    Consider(nearest - segmentNormal * epsilon, -segmentNormal);
+
+                    for (var angle = 0; angle < 16; angle++)
+                    {
+                        var radians = angle * Mathf.PI * 2f / 16f;
+                        var sampledDirection = new Vector2(
+                            Mathf.Cos(radians),
+                            Mathf.Sin(radians));
+                        Consider(nearest + sampledDirection * epsilon, sampledDirection);
+                    }
+                }
+            }
+        }
+
+        candidate = bestCandidate;
+        direction = bestDirection;
+        return bestDistanceSquared < float.PositiveInfinity;
+    }
+
     private void ReconcileDropAssignments()
     {
         for (var drop = 0; drop < count; drop++)
@@ -82,7 +502,7 @@ internal sealed partial class LiquidSimulation
             var startingAssignment = frameStartContainerAssignments[drop];
             var startingMemberships = containerMemberships[drop];
             var memberships = GetContainerMemberships(positions[drop]);
-            var assignment = containerAssignments[drop];
+            var assignment = GetContainerAssignment(memberships);
 
             if (startingAssignment != assignment)
             {
@@ -206,6 +626,44 @@ internal sealed partial class LiquidSimulation
         return first.x * second.y - first.y * second.x;
     }
 
+    private static bool TrySegmentIntersection(
+        Vector2 firstStart,
+        Vector2 firstEnd,
+        Vector2 secondStart,
+        Vector2 secondEnd,
+        out float fraction)
+    {
+        fraction = 0f;
+        var first = firstEnd - firstStart;
+        var second = secondEnd - secondStart;
+        var denominator = Cross(first, second);
+        if (Mathf.Abs(denominator) < 0.00000001f)
+        {
+            return false;
+        }
+
+        var offset = secondStart - firstStart;
+        fraction = Cross(offset, second) / denominator;
+        var openingFraction = Cross(offset, first) / denominator;
+        return fraction >= 0f
+            && fraction <= 1f
+            && openingFraction >= 0f
+            && openingFraction <= 1f;
+    }
+
+    private static bool Approximately(Vector2 first, Vector2 second)
+    {
+        return Mathf.Approximately(first.x, second.x)
+            && Mathf.Approximately(first.y, second.y);
+    }
+
+    private static bool Approximately(Vector3 first, Vector3 second)
+    {
+        return Approximately(new Vector2(first.x, first.y),
+            new Vector2(second.x, second.y))
+            && Mathf.Approximately(first.z, second.z);
+    }
+
     private float GetDropRadius(int index)
     {
         var assignment = containerAssignments[index];
@@ -279,20 +737,36 @@ internal sealed partial class LiquidSimulation
         private readonly RectTransform transform;
         private readonly Vector2[] transformedCenterWall;
         private readonly float openingWidth;
+        private readonly Vector2 localOpeningLeft;
+        private readonly Vector2 localOpeningRight;
         private Rect paddedInteriorRectangle;
         private float maximumDropRadius;
+        private Vector2 previousAnchoredPosition;
+        private float previousRotation;
+        private Vector3 previousScale;
+        private bool poseInitialized;
+        private bool movedLastFrame;
+        private bool movedPending;
+        private bool suppressStopFrame;
+        private Vector2 previousOpeningStart;
+        private Vector2 previousOpeningEnd;
+        private bool previousOpeningInitialized;
 
         internal ContainerShape(
             RectTransform root,
             RectTransform transform,
             Vector2[] centerWall,
-            float openingWidth)
+            float openingWidth,
+            Vector2 openingLeft = default,
+            Vector2 openingRight = default)
         {
             this.root = root;
             this.transform = transform;
             this.openingWidth = openingWidth;
             CenterWall = centerWall ?? Array.Empty<Vector2>();
             transformedCenterWall = new Vector2[CenterWall.Length];
+            localOpeningLeft = openingLeft;
+            localOpeningRight = openingRight;
             RefreshBoundaries();
         }
 
@@ -301,6 +775,15 @@ internal sealed partial class LiquidSimulation
         internal Vector2 Minimum { get; private set; }
         internal Vector2 Maximum { get; private set; }
         internal Vector2 Center { get; private set; }
+        internal bool HasMovedThisFrame { get; private set; }
+        internal bool FirstStoppedFrame { get; private set; }
+        internal bool HasOpening { get; private set; }
+        internal Vector2 OpeningStart { get; private set; }
+        internal Vector2 OpeningEnd { get; private set; }
+        internal Vector2 PreviousOpeningStart => previousOpeningStart;
+        internal Vector2 PreviousOpeningEnd => previousOpeningEnd;
+        internal bool HasPreviousOpening => previousOpeningInitialized;
+        internal Vector2[] TransformedCenterWall => transformedCenterWall;
 
         internal Vector2 ToRootPoint(Vector2 localPoint)
         {
@@ -312,8 +795,48 @@ internal sealed partial class LiquidSimulation
             maximumDropRadius = radius;
         }
 
+        internal void BeginFrame()
+        {
+            HasMovedThisFrame = movedPending;
+            suppressStopFrame = movedPending;
+            movedPending = false;
+            FirstStoppedFrame = false;
+        }
+
         internal void RefreshBoundaries()
         {
+            var position = transform.anchoredPosition;
+            var rotation = transform.localEulerAngles.z;
+            var scale = transform.localScale;
+            var movedAtFrameStart = HasMovedThisFrame;
+            HasMovedThisFrame = false;
+            FirstStoppedFrame = false;
+            if (poseInitialized)
+            {
+                if (!Approximately(position, previousAnchoredPosition)
+                    || !Mathf.Approximately(rotation, previousRotation)
+                    || !Approximately(scale, previousScale))
+                {
+                    HasMovedThisFrame = true;
+                    movedLastFrame = true;
+                    movedPending = true;
+                }
+                else if (movedLastFrame && !suppressStopFrame)
+                {
+                    FirstStoppedFrame = true;
+                    movedLastFrame = false;
+                }
+                else if (suppressStopFrame)
+                {
+                    suppressStopFrame = false;
+                    HasMovedThisFrame = movedAtFrameStart;
+                }
+            }
+            poseInitialized = true;
+            previousAnchoredPosition = position;
+            previousRotation = rotation;
+            previousScale = scale;
+
             Center = ToRootPoint(Vector2.zero);
             Minimum = Vector2.zero;
             Maximum = Vector2.zero;
@@ -332,6 +855,45 @@ internal sealed partial class LiquidSimulation
                 }
             }
 
+            var currentOpeningStart = Vector2.zero;
+            var currentOpeningEnd = Vector2.zero;
+            HasOpening = openingWidth > 0f;
+            if (HasOpening)
+            {
+                if (localOpeningLeft != Vector2.zero || localOpeningRight != Vector2.zero)
+                {
+                    currentOpeningStart = root.InverseTransformPoint(
+                        transform.TransformPoint(localOpeningLeft));
+                    currentOpeningEnd = root.InverseTransformPoint(
+                        transform.TransformPoint(localOpeningRight));
+                }
+                else if (transformedCenterWall.Length >= 2)
+                {
+                    currentOpeningStart = root.InverseTransformPoint(
+                        transform.TransformPoint(new Vector2(-openingWidth * 0.5f, Maximum.y)));
+                    currentOpeningEnd = root.InverseTransformPoint(
+                        transform.TransformPoint(new Vector2(openingWidth * 0.5f, Maximum.y)));
+                }
+            }
+
+            if (HasMovedThisFrame)
+            {
+                previousOpeningStart = OpeningStart;
+                previousOpeningEnd = OpeningEnd;
+                previousOpeningInitialized = HasOpening
+                    && previousOpeningInitialized
+                    && previousOpeningStart != Vector2.zero
+                    && previousOpeningEnd != Vector2.zero;
+            }
+            OpeningStart = currentOpeningStart;
+            OpeningEnd = currentOpeningEnd;
+            if (!previousOpeningInitialized)
+            {
+                previousOpeningStart = OpeningStart;
+                previousOpeningEnd = OpeningEnd;
+                previousOpeningInitialized = HasOpening;
+            }
+
             paddedInteriorRectangle = Rect.MinMaxRect(
                 Minimum.x + maximumDropRadius,
                 Minimum.y + maximumDropRadius,
@@ -342,6 +904,90 @@ internal sealed partial class LiquidSimulation
         internal bool IsInsidePaddedRectangle(Vector2 rootPoint)
         {
             return paddedInteriorRectangle.Contains(rootPoint);
+        }
+
+        internal bool TryGetOpeningCrossing(
+            Vector2 start,
+            Vector2 end,
+            out float crossingFraction,
+            out Vector2 insideDirection)
+        {
+            crossingFraction = 0f;
+            insideDirection = Vector2.zero;
+            if (!HasOpening)
+            {
+                return false;
+            }
+
+            var opening = OpeningEnd - OpeningStart;
+            var openingLengthSquared = opening.sqrMagnitude;
+            if (openingLengthSquared <= Mathf.Epsilon)
+            {
+                return false;
+            }
+
+            if (TrySegmentIntersection(
+                start,
+                end,
+                OpeningStart,
+                OpeningEnd,
+                out crossingFraction))
+            {
+                var openingNormal = new Vector2(-opening.y, opening.x)
+                    .normalized;
+                var openingMidpoint = (OpeningStart + OpeningEnd) * 0.5f;
+                var containerSide = (Center - openingMidpoint).normalized;
+                insideDirection = Vector2.Dot(containerSide, openingNormal) >= 0f
+                    ? openingNormal
+                    : -openingNormal;
+                return true;
+            }
+
+            return false;
+        }
+
+        internal bool TryGetWallCrossing(
+            Vector2 start,
+            Vector2 end,
+            float radius,
+            out float crossingFraction,
+            out Vector2 crossingNormal)
+        {
+            crossingFraction = float.PositiveInfinity;
+            crossingNormal = Vector2.zero;
+            if (transformedCenterWall.Length < 2)
+            {
+                return false;
+            }
+
+            var found = false;
+            for (var i = 0; i + 1 < transformedCenterWall.Length; i++)
+            {
+                if (TrySegmentIntersection(
+                    start,
+                    end,
+                    transformedCenterWall[i],
+                    transformedCenterWall[i + 1],
+                    out var segmentFraction))
+                {
+                    if (segmentFraction < crossingFraction)
+                    {
+                        crossingFraction = segmentFraction;
+                        var segment = transformedCenterWall[i + 1]
+                            - transformedCenterWall[i];
+                        var perpendicular = new Vector2(-segment.y, segment.x).normalized;
+                        var midpoint = (transformedCenterWall[i]
+                            + transformedCenterWall[i + 1]) * 0.5f;
+                        var towardContainer = Center - midpoint;
+                        crossingNormal = Vector2.Dot(perpendicular, towardContainer) >= 0f
+                            ? perpendicular
+                            : -perpendicular;
+                        found = true;
+                    }
+                }
+            }
+
+            return found;
         }
 
         internal bool IsSubContainerOf(ContainerShape other)
@@ -400,7 +1046,7 @@ internal sealed partial class LiquidSimulation
             return IsInsidePolygon(rootPoint, transformedCenterWall);
         }
 
-        private static bool IsInsidePolygon(Vector2 point, Vector2[] outline)
+        internal static bool IsInsidePolygon(Vector2 point, Vector2[] outline)
         {
             var inside = false;
             for (int i = 0, previous = outline.Length - 1;

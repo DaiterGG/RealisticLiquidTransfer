@@ -9,6 +9,17 @@ internal sealed partial class LiquidSimulation
     private const int MaximumDropVolume = (MaximumDrops + MillilitersPerDropTier - 1)
         / MillilitersPerDropTier;
 
+    internal float WallRecoveryPushSpeed
+    {
+        get => wallRecoveryPushSpeed;
+        set => wallRecoveryPushSpeed = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultWallRecoveryPushSpeed
+                : value,
+            0f,
+            MaximumWallRecoveryPushSpeed);
+    }
+
     private void SeedContainer(ContainerShape container, int amount)
     {
         if (amount <= 0)

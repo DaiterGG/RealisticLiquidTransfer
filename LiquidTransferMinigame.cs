@@ -192,7 +192,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 receivingContainer.RightOpeningPoint),
             secondOpeningWidth: Vector2.Distance(
                 sourceContainer.LeftOpeningPoint,
-                sourceContainer.RightOpeningPoint));
+                sourceContainer.RightOpeningPoint),
+            firstOpeningLeft: receivingContainer.LeftOpeningPoint,
+            firstOpeningRight: receivingContainer.RightOpeningPoint,
+            secondOpeningLeft: sourceContainer.LeftOpeningPoint,
+            secondOpeningRight: sourceContainer.RightOpeningPoint);
         if (leftFunnelSide)
         {
             leftFunnelSide.transform.SetAsLastSibling();

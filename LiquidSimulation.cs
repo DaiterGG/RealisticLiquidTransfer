@@ -43,6 +43,11 @@ internal sealed partial class LiquidSimulation
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
+    private const float WallContactEpsilon = 0.01f;
+    private const float DropRestitution = 0.08f;
+    private const float DropDamping = 0.998f;
+    internal const float DefaultWallRecoveryPushSpeed = 8f;
+    internal const float MaximumWallRecoveryPushSpeed = 24f;
     private const float VelocityRampDuration = 2f;
     private readonly bool headless;
     private readonly RectTransform root;
@@ -88,6 +93,7 @@ internal sealed partial class LiquidSimulation
     private int freeComponentHead;
     private float dropRadius = DefaultDropRadius;
     private float initialPacking = DefaultPackingTenths / 100f;
+    private float wallRecoveryPushSpeed = DefaultWallRecoveryPushSpeed;
     private int count;
     private int totalLiquidUnits;
     private int nextDropId = 1;
@@ -373,7 +379,11 @@ internal sealed partial class LiquidSimulation
         float firstContainerDropRadiusMultiplier = 1f,
         float secondContainerDropRadiusMultiplier = 1f,
         float firstOpeningWidth = 0f,
-        float secondOpeningWidth = 0f)
+        float secondOpeningWidth = 0f,
+        Vector2 firstOpeningLeft = default,
+        Vector2 firstOpeningRight = default,
+        Vector2 secondOpeningLeft = default,
+        Vector2 secondOpeningRight = default)
     {
         this.root = root;
         this.headless = headless;
@@ -461,8 +471,20 @@ internal sealed partial class LiquidSimulation
             MaximumPackingTenths / 100f);
         containers = new[]
         {
-            new ContainerShape(root, firstContainer, firstCenterWall, firstOpeningWidth),
-            new ContainerShape(root, secondContainer, secondCenterWall, secondOpeningWidth)
+            new ContainerShape(
+                root,
+                firstContainer,
+                firstCenterWall,
+                firstOpeningWidth,
+                firstOpeningLeft,
+                firstOpeningRight),
+            new ContainerShape(
+                root,
+                secondContainer,
+                secondCenterWall,
+                secondOpeningWidth,
+                secondOpeningLeft,
+                secondOpeningRight)
         };
         containerAmountState = new ContainerAmountState(
             containers.Length,
