@@ -5,8 +5,14 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
+    private const int DropCollisionGroupCount = 3;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
+    private readonly byte[] dropCollisionGroupByMembership = new byte[4];
+    private readonly int[] dropCollisionIndices = new int[MaximumDrops];
+    private readonly int[] dropCollisionGroupCounts = new int[DropCollisionGroupCount];
+    private readonly int[] dropCollisionGroupOffsets = new int[DropCollisionGroupCount + 1];
+    private readonly int[] dropCollisionGroupCursors = new int[DropCollisionGroupCount];
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
 
@@ -87,6 +93,7 @@ internal sealed partial class LiquidSimulation
             positions[i] += velocities[i] * deltaTime;
         }
 
+        BuildDropCollisionGroups();
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
             ResolveDropCollisions();
@@ -97,48 +104,92 @@ internal sealed partial class LiquidSimulation
         ResolveSweptOpeningCrossings();
     }
 
+    private void BuildDropCollisionGroups()
+    {
+        Array.Clear(dropCollisionGroupCounts, 0, dropCollisionGroupCounts.Length);
+        for (var membership = 0; membership < dropCollisionGroupByMembership.Length; membership++)
+        {
+            dropCollisionGroupByMembership[membership] =
+                GetContainerAssignment((byte)membership);
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            var memberships = containerMemberships[drop];
+            var group = memberships < dropCollisionGroupByMembership.Length
+                ? dropCollisionGroupByMembership[memberships]
+                : (byte)0;
+            dropCollisionGroupCounts[group]++;
+        }
+
+        dropCollisionGroupOffsets[0] = 0;
+        for (var group = 0; group < DropCollisionGroupCount; group++)
+        {
+            dropCollisionGroupOffsets[group + 1] =
+                dropCollisionGroupOffsets[group] + dropCollisionGroupCounts[group];
+            dropCollisionGroupCursors[group] = dropCollisionGroupOffsets[group];
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            var memberships = containerMemberships[drop];
+            var group = memberships < dropCollisionGroupByMembership.Length
+                ? dropCollisionGroupByMembership[memberships]
+                : (byte)0;
+            dropCollisionIndices[dropCollisionGroupCursors[group]++] = drop;
+        }
+    }
+
     private void ResolveDropCollisions()
     {
-        for (var first = 0; first < count - 1; first++)
+        // Assignment buckets can suppress collisions between drops touching opposite sides of a rim.
+        for (var group = 0; group < DropCollisionGroupCount; group++)
         {
-            for (var second = first + 1; second < count; second++)
+            var groupStart = dropCollisionGroupOffsets[group];
+            var groupEnd = dropCollisionGroupOffsets[group + 1];
+            for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
-                var delta = positions[second] - positions[first];
-                var minimumDistance =
-                    GetDropRadius(first) + GetDropRadius(second);
-                var distanceSquared = delta.sqrMagnitude;
-                if (distanceSquared >= minimumDistance * minimumDistance)
+                var first = dropCollisionIndices[firstIndex];
+                for (var secondIndex = firstIndex + 1; secondIndex < groupEnd; secondIndex++)
                 {
-                    continue;
-                }
+                    var second = dropCollisionIndices[secondIndex];
+                    var delta = positions[second] - positions[first];
+                    var minimumDistance =
+                        GetDropRadius(first) + GetDropRadius(second);
+                    var distanceSquared = delta.sqrMagnitude;
+                    if (distanceSquared >= minimumDistance * minimumDistance)
+                    {
+                        continue;
+                    }
 
-                var distance = Mathf.Sqrt(distanceSquared);
-                Vector2 normal;
-                if (distanceSquared < 0.0001f)
-                {
-                    normal = Vector2.right;
-                }
-                else
-                {
-                    normal = delta / distance;
-                }
+                    var distance = Mathf.Sqrt(distanceSquared);
+                    Vector2 normal;
+                    if (distanceSquared < 0.0001f)
+                    {
+                        normal = Vector2.right;
+                    }
+                    else
+                    {
+                        normal = delta / distance;
+                    }
 
-                var inverseMassFirst = 1f / Mathf.Max(0.01f, GetDropDensity(first));
-                var inverseMassSecond = 1f / Mathf.Max(0.01f, GetDropDensity(second));
-                var inverseMassSum = inverseMassFirst + inverseMassSecond;
-                var overlap = minimumDistance - distance;
-                var correction = overlap * 0.82f / inverseMassSum;
-                positions[first] -= normal * correction * inverseMassFirst;
-                positions[second] += normal * correction * inverseMassSecond;
+                    var inverseMassFirst = 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                    var inverseMassSecond = 1f / Mathf.Max(0.01f, GetDropDensity(second));
+                    var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                    var overlap = minimumDistance - distance;
+                    var correction = overlap * 0.82f / inverseMassSum;
+                    positions[first] -= normal * correction * inverseMassFirst;
+                    positions[second] += normal * correction * inverseMassSecond;
 
-                var relativeVelocity = velocities[second] - velocities[first];
-                var approachSpeed = Vector2.Dot(relativeVelocity, normal);
-                if (approachSpeed < 0f)
-                {
-                    var impulse = -(1f + DropRestitution) * approachSpeed
-                        / inverseMassSum;
-                    velocities[first] -= normal * impulse * inverseMassFirst;
-                    velocities[second] += normal * impulse * inverseMassSecond;
+                    var relativeVelocity = velocities[second] - velocities[first];
+                    var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                    if (approachSpeed < 0f)
+                    {
+                        var impulse = -(1f + DropRestitution) * approachSpeed
+                            / inverseMassSum;
+                        velocities[first] -= normal * impulse * inverseMassFirst;
+                        velocities[second] += normal * impulse * inverseMassSecond;
+                    }
                 }
             }
         }

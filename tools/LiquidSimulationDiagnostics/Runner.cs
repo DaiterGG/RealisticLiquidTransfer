@@ -28,6 +28,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float MembershipMaximumFrameMovement = 35f;
     private const float MembershipMaximumSourceRelativeDrift = 35f;
     private const float MembershipMaximumVelocity = 1000f;
+    private const float DropCollisionAssignmentMaximumFrameMovement = 35f;
+    private const float DropCollisionAssignmentMaximumSourceRelativeDrift = 500f;
+    private const float DropCollisionAssignmentMaximumVelocity = 900f;
     private const float WallRecoveryMaximumFrameMovement = 20f;
     private const float WallRecoveryMaximumSourceRelativeDrift = 20f;
     private const float WallRecoveryMaximumVelocity = 450f;
@@ -46,6 +49,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float CenterBottleSyringeSourceDistanceMultiplier = 4f;
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
+    private const string DropCollisionAssignmentGroupsScenario =
+        "drop-collision-assignment-groups";
     private const string DropContainerMembershipScenario = "drop-container-membership";
     private const string WallRecoveryPushScenario = "wall-recovery-push";
     private const string WaterBottleDownwardImpactScenario =
@@ -129,6 +134,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == DropContainerMembershipScenario)
             {
                 RunDropContainerMembershipScenario();
+                return;
+            }
+
+            if (scenario == DropCollisionAssignmentGroupsScenario)
+            {
+                RunDropCollisionAssignmentGroupsScenario();
                 return;
             }
 
@@ -2026,6 +2037,409 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine("PASS: all 100 drops remained inside and accounted to the moving square.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunDropCollisionAssignmentGroupsScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{DropCollisionAssignmentGroupsScenario}' started at {DateTime.Now:O}.");
+
+            var viewportSize = new Vector2(1920f, 1080f);
+            screenObject = new GameObject(
+                "DropCollisionAssignmentGroupsDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            var screenObjectRoot = new GameObject(
+                "DropCollisionAssignmentGroupsDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenObjectRoot.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject(
+                "DropCollisionAssignmentGroupsDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+            var outerContainer = CreateContainer(
+                root,
+                "OuterContainer",
+                new Vector2(400f, 400f));
+            var subContainer = CreateContainer(
+                root,
+                "SubContainer",
+                new Vector2(160f, 160f));
+            var outerBoundary = new[]
+            {
+                new Vector2(-200f, -200f),
+                new Vector2(200f, -200f),
+                new Vector2(200f, 200f),
+                new Vector2(-200f, 200f),
+                new Vector2(-200f, -200f)
+            };
+            var subBoundary = new[]
+            {
+                new Vector2(-80f, -80f),
+                new Vector2(80f, -80f),
+                new Vector2(80f, 80f),
+                new Vector2(-80f, 80f),
+                new Vector2(-80f, -80f)
+            };
+            var firstLiquids = new[]
+            {
+                new LiquidProfileEntry("water", 7f, new Color(0.16f, 0.5f, 0.95f))
+            };
+            var secondLiquids = new[]
+            {
+                new LiquidProfileEntry("water", 4f, new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                outerContainer,
+                outerBoundary,
+                100f,
+                subContainer,
+                subBoundary,
+                100f,
+                7f,
+                4f,
+                firstLiquids,
+                secondLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true,
+                firstOpeningWidth: 180f,
+                secondOpeningWidth: 40f);
+            simulation.ConfigureForMinigame(false);
+
+            var seededDrops = simulation.CaptureDropSnapshots();
+            var outerDrops = new List<LiquidDropSnapshot>();
+            var subDrops = new List<LiquidDropSnapshot>();
+            var sourcesByDropId = new Dictionary<int, RectTransform>();
+            foreach (var drop in seededDrops)
+            {
+                if (drop.ContainerAssignment == 1)
+                {
+                    outerDrops.Add(drop);
+                    sourcesByDropId.Add(drop.Id, outerContainer);
+                }
+                else if (drop.ContainerAssignment == 2)
+                {
+                    subDrops.Add(drop);
+                    sourcesByDropId.Add(drop.Id, subContainer);
+                }
+            }
+
+            if (outerDrops.Count != 7 || subDrops.Count != 4)
+            {
+                throw new InvalidOperationException(
+                    $"Expected seven outer and four sub-container drops; got "
+                    + $"{outerDrops.Count} outer and {subDrops.Count} sub.");
+            }
+
+            if (outerDrops.Exists(drop => drop.ContainerMemberships != 1)
+                || subDrops.Exists(drop => drop.ContainerMemberships != 3))
+            {
+                throw new InvalidOperationException(
+                    "The nested fixture did not seed outer-only and sub-container memberships.");
+            }
+
+            var outerPositions = new[]
+            {
+                new Vector2(-150f, 100f),
+                new Vector2(-138f, 100f),
+                new Vector2(84f, 40f),
+                new Vector2(196f, -100f),
+                new Vector2(204f, -100f),
+                new Vector2(240f, -100f),
+                new Vector2(252f, -100f)
+            };
+            var subPositions = new[]
+            {
+                new Vector2(-50f, 0f),
+                new Vector2(-38f, 0f),
+                new Vector2(76f, 40f),
+                new Vector2(-60f, -60f)
+            };
+            for (var index = 0; index < outerDrops.Count; index++)
+            {
+                if (!simulation.SetDropKinematicsForDiagnostics(
+                        outerDrops[index].Id,
+                        outerPositions[index],
+                        Vector2.zero))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not position outer drop {outerDrops[index].Id}.");
+                }
+            }
+
+            for (var index = 0; index < subDrops.Count; index++)
+            {
+                if (!simulation.SetDropKinematicsForDiagnostics(
+                        subDrops[index].Id,
+                        subPositions[index],
+                        Vector2.zero))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not position sub-container drop {subDrops[index].Id}.");
+                }
+            }
+
+            for (var index = 4; index < 7; index++)
+            {
+                if (!simulation.SetDropMembershipsForDiagnostics(
+                        outerDrops[index].Id,
+                        0))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not assign outside group to drop {outerDrops[index].Id}.");
+                }
+            }
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            var initialById = new Dictionary<int, LiquidDropSnapshot>();
+            var initialSourceLocalPositions = new Dictionary<int, Vector2>();
+            foreach (var drop in initialDrops)
+            {
+                initialById.Add(drop.Id, drop);
+                var sourceLocal = GetSourceLocalPosition(
+                    root,
+                    sourcesByDropId[drop.Id],
+                    drop.Position);
+                initialSourceLocalPositions.Add(drop.Id, sourceLocal);
+                WriteLine(
+                    $"initial frame=-1 t=0.000 id={drop.Id} "
+                    + $"memberships={drop.ContainerMemberships} owner={drop.ContainerAssignment} "
+                    + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                    + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                    + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) removed=false.");
+            }
+
+            var assignmentGroupCounts = new int[3];
+            foreach (var drop in initialDrops)
+            {
+                assignmentGroupCounts[drop.ContainerAssignment]++;
+            }
+
+            if (assignmentGroupCounts[0] != 3
+                || assignmentGroupCounts[1] != 4
+                || assignmentGroupCounts[2] != 4)
+            {
+                throw new InvalidOperationException(
+                    "The fixture must cover outside, outer-only, and sub-container assignment groups.");
+            }
+
+            var sameGroupPairs = new[]
+            {
+                new[] { outerDrops[0].Id, outerDrops[1].Id },
+                new[] { subDrops[0].Id, subDrops[1].Id },
+                new[] { outerDrops[5].Id, outerDrops[6].Id }
+            };
+            var crossGroupPairs = new[]
+            {
+                new[] { subDrops[2].Id, outerDrops[2].Id },
+                new[] { outerDrops[3].Id, outerDrops[4].Id }
+            };
+            var initialSameGroupDistances = new float[sameGroupPairs.Length];
+            var initialCrossGroupDistances = new float[crossGroupPairs.Length];
+            var maximumContactDistance =
+                LiquidSimulation.DefaultDropRadiusTenths / 10f * 2f;
+            for (var pair = 0; pair < sameGroupPairs.Length; pair++)
+            {
+                var first = initialById[sameGroupPairs[pair][0]];
+                var second = initialById[sameGroupPairs[pair][1]];
+                initialSameGroupDistances[pair] =
+                    Vector2.Distance(first.Position, second.Position);
+                if (initialSameGroupDistances[pair] >= maximumContactDistance)
+                {
+                    throw new InvalidOperationException(
+                        $"Same-assignment pair {first.Id}/{second.Id} does not begin in contact.");
+                }
+            }
+
+            for (var pair = 0; pair < crossGroupPairs.Length; pair++)
+            {
+                var first = initialById[crossGroupPairs[pair][0]];
+                var second = initialById[crossGroupPairs[pair][1]];
+                initialCrossGroupDistances[pair] =
+                    Vector2.Distance(first.Position, second.Position);
+                if (initialCrossGroupDistances[pair] >= maximumContactDistance)
+                {
+                    throw new InvalidOperationException(
+                        $"Cross-assignment pair {first.Id}/{second.Id} does not begin in contact.");
+                }
+            }
+
+            var previousById = initialById;
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var traceFrames = 16 * GameUpdatesPerSecond;
+            var behaviorVerified = false;
+            for (var frame = 0; frame < traceFrames; frame++)
+            {
+                simulation.Tick(UpdateDeltaTime);
+                var currentById = new Dictionary<int, LiquidDropSnapshot>();
+                foreach (var drop in simulation.CaptureDropSnapshots())
+                {
+                    currentById.Add(drop.Id, drop);
+                    var sourceLocal = GetSourceLocalPosition(
+                        root,
+                        sourcesByDropId[drop.Id],
+                        drop.Position);
+                    var frameMovement = previousById.TryGetValue(drop.Id, out var previousDrop)
+                        ? Vector2.Distance(previousDrop.Position, drop.Position)
+                        : 0f;
+                    var sourceRelativeDrift = Vector2.Distance(
+                        initialSourceLocalPositions[drop.Id],
+                        sourceLocal);
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        sourceRelativeDrift);
+                    maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
+                    WriteLine(
+                        $"frame={frame:D4} t={(frame + 1) * UpdateDeltaTime:F3} "
+                        + $"id={drop.Id} memberships={drop.ContainerMemberships} "
+                        + $"owner={drop.ContainerAssignment} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + $"frameMovement={frameMovement:F3} "
+                        + $"sourceRelativeDrift={sourceRelativeDrift:F3} removed=false.");
+                }
+
+                foreach (var previous in previousById)
+                {
+                    if (currentById.ContainsKey(previous.Key))
+                    {
+                        continue;
+                    }
+
+                    var removed = previous.Value;
+                    var sourceLocal = GetSourceLocalPosition(
+                        root,
+                        sourcesByDropId[previous.Key],
+                        removed.Position);
+                    WriteLine(
+                        $"frame={frame:D4} t={(frame + 1) * UpdateDeltaTime:F3} "
+                        + $"id={removed.Id} memberships={removed.ContainerMemberships} "
+                        + $"owner={removed.ContainerAssignment} "
+                        + $"position=({removed.Position.x:F3},{removed.Position.y:F3}) "
+                        + $"velocity=({removed.Velocity.x:F3},{removed.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + "removed=true (last observed state).");
+                }
+
+                previousById = currentById;
+                if (frame != 1)
+                {
+                    continue;
+                }
+
+                foreach (var pair in sameGroupPairs)
+                {
+                    var before = initialById[pair[0]].Position;
+                    var beforeSecond = initialById[pair[1]].Position;
+                    var afterFirst = currentById[pair[0]].Position;
+                    var afterSecond = currentById[pair[1]].Position;
+                    if (Vector2.Distance(afterFirst, afterSecond)
+                        <= Vector2.Distance(before, beforeSecond))
+                    {
+                        throw new InvalidOperationException(
+                            $"Same-assignment collision was not resolved for drops "
+                            + $"{pair[0]} and {pair[1]}.");
+                    }
+                }
+
+                for (var pair = 0; pair < crossGroupPairs.Length; pair++)
+                {
+                    var firstId = crossGroupPairs[pair][0];
+                    var secondId = crossGroupPairs[pair][1];
+                    var afterDistance = Vector2.Distance(
+                        currentById[firstId].Position,
+                        currentById[secondId].Position);
+                    if (Mathf.Abs(afterDistance - initialCrossGroupDistances[pair]) > 0.001f)
+                    {
+                        throw new InvalidOperationException(
+                            $"Cross-assignment drops {firstId} and {secondId} affected "
+                            + $"each other: separation {initialCrossGroupDistances[pair]:F3} "
+                            + $"-> {afterDistance:F3}.");
+                    }
+                }
+
+                behaviorVerified = true;
+            }
+
+            if (!behaviorVerified)
+            {
+                throw new InvalidOperationException(
+                    "The first simulation step did not run the collision-group assertions.");
+            }
+
+            WriteLine(
+                $"Observed maxima over {traceFrames} frames "
+                + $"({traceFrames * UpdateDeltaTime:F1}s): "
+                + $"frameMovement={maximumFrameMovement:F3}px, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"velocity={maximumVelocity:F3}px/s.");
+            if (maximumFrameMovement > DropCollisionAssignmentMaximumFrameMovement
+                || maximumSourceRelativeDrift
+                    > DropCollisionAssignmentMaximumSourceRelativeDrift
+                || maximumVelocity > DropCollisionAssignmentMaximumVelocity)
+            {
+                throw new InvalidOperationException(
+                    "Observed motion exceeded diagnostic limits based on the initial run: "
+                    + $"frameMovement={maximumFrameMovement:F3}/"
+                    + $"{DropCollisionAssignmentMaximumFrameMovement:F3}px, "
+                    + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}/"
+                    + $"{DropCollisionAssignmentMaximumSourceRelativeDrift:F3}px, "
+                    + $"velocity={maximumVelocity:F3}/"
+                    + $"{DropCollisionAssignmentMaximumVelocity:F3}px/s.");
+            }
+
+            WriteLine(
+                "PASS: same-assignment pairs collided in outer, sub-container, and outside "
+                + "groups; cross-assignment pairs did not collide.");
         }
         catch (Exception exception)
         {

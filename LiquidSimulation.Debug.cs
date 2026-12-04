@@ -316,6 +316,60 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
+    internal bool SetDropMembershipsForDiagnostics(int id, byte memberships)
+    {
+        if ((memberships & ~BothContainerMemberships) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(memberships));
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] != id)
+            {
+                continue;
+            }
+
+            var previousAssignment = GetContainerAssignment(containerMemberships[drop]);
+            var newAssignment = GetContainerAssignment(memberships);
+            if (previousAssignment != newAssignment)
+            {
+                Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+                var liquidAmount = AccumulateLiquidTypeAmounts(
+                    dropUnitHeads[drop],
+                    dropVolumes[drop],
+                    liquidTypeDeltaBuffer,
+                    0);
+
+                if (previousAssignment > 0)
+                {
+                    containerAmountState.Update(
+                        previousAssignment - 1,
+                        -dropVolumes[drop],
+                        -liquidAmount,
+                        liquidTypeDeltaBuffer,
+                        -1f);
+                }
+
+                if (newAssignment > 0)
+                {
+                    containerAmountState.Update(
+                        newAssignment - 1,
+                        dropVolumes[drop],
+                        liquidAmount,
+                        liquidTypeDeltaBuffer,
+                        1f);
+                }
+            }
+
+            containerMemberships[drop] = memberships;
+            RefreshDebugDropColor(drop);
+            return true;
+        }
+
+        return false;
+    }
+
     internal bool TryGetLastOffscreenRemovedDropState(
         int id,
         out Vector2 position,
