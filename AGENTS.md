@@ -5,6 +5,7 @@ player then can drag one container to spill into another, transferred liquid get
 After making changes commit all task changes on current branch.
 
 ## Headless liquid integration tests
+only run or add tests if explicitly asked
 
 - Add scenarios to `tools/LiquidSimulationDiagnostics/Runner.cs` and keep the
   scenario name in the `ValidateSet` in `tools/LiquidSimulationDiagnostics/Run.ps1`.
