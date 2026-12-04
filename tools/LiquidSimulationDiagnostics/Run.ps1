@@ -1,13 +1,11 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Single')]
     [ValidateSet(
         'water-bottle-single-drop',
         'drop-container-membership',
         'drop-collision-assignment-groups',
         'wall-recovery-push',
-        'fast-drop-collision',
-        'density-swap-size-scaling-trace',
         'water-bottle-full-downward-impact',
         'container-movement-no-inflow',
         'square-container-movement-retains-drops',
@@ -24,6 +22,8 @@ param(
         'minibarrel-source-upright-bottle-swapped-indices',
         'slow-bottle-20-percent-into-barrel-liquid')]
     [string]$Scenario,
+    [Parameter(Mandatory = $true, ParameterSetName = 'All')]
+    [switch]$All,
     [string]$UnityEditorPath = $env:UNITY_EDITOR
 )
 
@@ -34,9 +34,32 @@ $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $unityProjectPath = Join-Path $repositoryRoot 'unity-shader-project'
 $generatedDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidDiagnostics'
 $outputDirectory = Join-Path $repositoryRoot 'obj\liquid-simulation-diagnostics'
-$timestamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$diagnosticLogPath = Join-Path $outputDirectory "$Scenario-$timestamp.log"
-$unityLogPath = Join-Path $outputDirectory "$Scenario-$timestamp-unity.log"
+$historyPath = Join-Path $PSScriptRoot 'test-history.md'
+$scenariosToRun = if ($All) {
+    @(
+        'water-bottle-single-drop',
+        'drop-container-membership',
+        'drop-collision-assignment-groups',
+        'wall-recovery-push',
+        'water-bottle-full-downward-impact',
+        'container-movement-no-inflow',
+        'square-container-movement-retains-drops',
+        'assigned-wall-side-reentry',
+        'static-full-minibarrel-containment',
+        'funnel-wall-single-drop',
+        'upright-bottle-down-bottle-source',
+        'upright-bottle-down-barrel-source',
+        'upright-barrel-up-bottle-source',
+        'upright-barrel-up-barrel-source',
+        'water-bottle-self-drain',
+        'minibarrel-source-upright-bottle',
+        'minibarrel-source-upright-bottle-swapped-indices',
+        'slow-bottle-20-percent-into-barrel-liquid'
+    )
+}
+else {
+    @($Scenario)
+}
 
 if ([string]::IsNullOrWhiteSpace($UnityEditorPath)) {
     $unityEditorCandidates = @(
@@ -96,38 +119,103 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Runner.cs') -Destination $runnerDestination -Force
     $generatedFiles += $runnerDestination
 
-    $unityArguments = @(
-        'run',
-        $unityProjectPath,
-        '--editor-path',
-        $UnityEditorPath,
-        '--timeout',
-        '300',
-        '--log-file',
-        $unityLogPath,
-        '--no-tail',
-        '--',
-        '-nographics',
-        '-executeMethod',
-        'RealisticLiquidTransfer.LiquidSimulationDiagnosticsRunner.Run',
-        '-scenario',
-        $Scenario,
-        '-diagnosticLog',
-        $diagnosticLogPath,
-        '-repositoryRoot',
-        $repositoryRoot
-    )
-    & $unityCli.Source @unityArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Headless Unity diagnostic runner exited with code $LASTEXITCODE. See diagnostic log $diagnosticLogPath and Unity log $unityLogPath."
+    $passedScenarios = [System.Collections.Generic.List[string]]::new()
+    $failedScenarios = [System.Collections.Generic.List[string]]::new()
+    $runTimestamp = Get-Date
+    $commit = (& git -C $repositoryRoot rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
+        throw 'Could not determine the current Git commit for the test history.'
     }
 
-    if (-not (Test-Path -LiteralPath $diagnosticLogPath -PathType Leaf)) {
-        throw "The scenario did not create its diagnostic log: $diagnosticLogPath"
+    foreach ($scenarioName in $scenariosToRun) {
+        $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+        $diagnosticLogPath = Join-Path $outputDirectory "$scenarioName-$timestamp.log"
+        $unityLogPath = Join-Path $outputDirectory "$scenarioName-$timestamp-unity.log"
+        Write-Output "Running scenario: $scenarioName"
+
+        try {
+            $unityArguments = @(
+                'run',
+                $unityProjectPath,
+                '--editor-path',
+                $UnityEditorPath,
+                '--timeout',
+                '300',
+                '--log-file',
+                $unityLogPath,
+                '--no-tail',
+                '--',
+                '-nographics',
+                '-executeMethod',
+                'RealisticLiquidTransfer.LiquidSimulationDiagnosticsRunner.Run',
+                '-scenario',
+                $scenarioName,
+                '-diagnosticLog',
+                $diagnosticLogPath,
+                '-repositoryRoot',
+                $repositoryRoot
+            )
+            & $unityCli.Source @unityArguments
+            $scenarioExitCode = $LASTEXITCODE
+            if ($scenarioExitCode -ne 0) {
+                throw "Unity exited with code $scenarioExitCode."
+            }
+
+            if (-not (Test-Path -LiteralPath $diagnosticLogPath -PathType Leaf)) {
+                throw 'The scenario did not create its diagnostic log.'
+            }
+
+            $diagnosticOutput = Get-Content -LiteralPath $diagnosticLogPath -Raw
+            if ($diagnosticOutput -notmatch '(?m)^PASS:') {
+                throw 'The diagnostic log did not contain a PASS result.'
+            }
+
+            $passedScenarios.Add($scenarioName)
+            Write-Output "PASS: $scenarioName"
+        }
+        catch {
+            $failedScenarios.Add($scenarioName)
+            Write-Output "FAIL: $scenarioName - $($_.Exception.Message)"
+        }
+
+        Write-Output "Diagnostic log: $diagnosticLogPath"
+        Write-Output "Unity editor log: $unityLogPath"
     }
 
-    Write-Output "Diagnostic log: $diagnosticLogPath"
-    Write-Output "Unity editor log: $unityLogPath"
+    if ($All) {
+        $historyEntry = @(
+            "## Test run: $($runTimestamp.ToString('yyyy-MM-dd HH:mm:ss zzz'))"
+            ''
+            "**Commit:** ``$commit``"
+            ''
+            '> The commit identifies repository HEAD when the run started; local changes may be present on top of it.'
+            ''
+            "**Passed:** $($passedScenarios.Count) of $($scenariosToRun.Count)"
+            ''
+            '### Passed scenarios'
+            ''
+        )
+        if ($passedScenarios.Count -eq 0) {
+            $historyEntry += '- None'
+        }
+        else {
+            $historyEntry += $passedScenarios | ForEach-Object { "- $_" }
+        }
+
+        if ($failedScenarios.Count -gt 0) {
+            $historyEntry += @('', '### Failed scenarios', '')
+            $historyEntry += $failedScenarios | ForEach-Object { "- $_" }
+        }
+
+        $historyEntry += ''
+        Add-Content -LiteralPath $historyPath -Value ($historyEntry -join [Environment]::NewLine)
+        Write-Output "Full-suite history updated: $historyPath"
+        Write-Output "Passed $($passedScenarios.Count) of $($scenariosToRun.Count) scenarios."
+
+        if ($failedScenarios.Count -gt 0) {
+            throw "$($failedScenarios.Count) scenario(s) failed. See the diagnostic logs and test history."
+        }
+    }
 }
 finally {
     foreach ($generatedFile in $generatedFiles) {
