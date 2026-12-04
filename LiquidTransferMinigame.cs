@@ -197,6 +197,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             firstOpeningRight: receivingContainer.RightOpeningPoint,
             secondOpeningLeft: sourceContainer.LeftOpeningPoint,
             secondOpeningRight: sourceContainer.RightOpeningPoint);
+        liquidSimulation.WallRecoveryPushSpeed = WallRecoveryPushSpeedSetting.Value;
         if (leftFunnelSide)
         {
             leftFunnelSide.transform.SetAsLastSibling();

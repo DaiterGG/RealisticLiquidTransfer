@@ -47,7 +47,7 @@ internal sealed partial class LiquidSimulation
     private const float DropRestitution = 0.08f;
     private const float DropDamping = 0.998f;
     internal const float DefaultWallRecoveryPushSpeed = 8f;
-    internal const float MaximumWallRecoveryPushSpeed = 24f;
+    internal const float MaximumWallRecoveryPushSpeed = 1000f;
     private const float VelocityRampDuration = 2f;
     private readonly bool headless;
     private readonly RectTransform root;

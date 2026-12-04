@@ -96,12 +96,6 @@ internal sealed partial class LiquidSimulation
         ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
-
-        for (var i = 0; i < count; i++)
-        {
-            velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
-        }
-
     }
 
     private void ResolveDropCollisions()
@@ -184,7 +178,8 @@ internal sealed partial class LiquidSimulation
             var start = previousPositions[drop];
             var end = positions[drop];
             var firstFraction = float.PositiveInfinity;
-            var firstNormal = Vector2.zero;
+            var firstWallStart = Vector2.zero;
+            var firstWallEnd = Vector2.zero;
             var found = false;
 
             foreach (var container in containers)
@@ -192,13 +187,14 @@ internal sealed partial class LiquidSimulation
                 if (container.TryGetWallCrossing(
                     start,
                     end,
-                    GetDropRadius(drop),
                     out var fraction,
-                    out var normal)
+                    out var wallStart,
+                    out var wallEnd)
                     && fraction < firstFraction)
                 {
                     firstFraction = fraction;
-                    firstNormal = normal;
+                    firstWallStart = wallStart;
+                    firstWallEnd = wallEnd;
                     found = true;
                 }
             }
@@ -216,8 +212,8 @@ internal sealed partial class LiquidSimulation
                         && fraction < firstFraction)
                     {
                         firstFraction = fraction;
-                        var segment = funnelWallPoints[i + 1] - funnelWallPoints[i];
-                        firstNormal = new Vector2(-segment.y, segment.x).normalized;
+                        firstWallStart = funnelWallPoints[i];
+                        firstWallEnd = funnelWallPoints[i + 1];
                         found = true;
                     }
                 }
@@ -240,13 +236,46 @@ internal sealed partial class LiquidSimulation
                 firstFraction - WallContactEpsilon / movementLength);
             positions[drop] = start + movement * safeFraction;
 
-            var inwardVelocity = Vector2.Dot(velocities[drop], firstNormal);
-            if (inwardVelocity < 0f)
+            var recoveryDirection = positions[drop]
+                - ClosestPointOnSegment(positions[drop], firstWallStart, firstWallEnd);
+            var recoveryLength = recoveryDirection.magnitude;
+            if (recoveryLength < 0.000001f)
             {
-                velocities[drop] -= firstNormal * inwardVelocity;
+                var wall = firstWallEnd - firstWallStart;
+                recoveryDirection = new Vector2(-wall.y, wall.x);
+                if (Vector2.Dot(recoveryDirection, movement) > 0f)
+                {
+                    recoveryDirection = -recoveryDirection;
+                }
+
+                recoveryLength = recoveryDirection.magnitude;
             }
-            velocities[drop] += firstNormal * wallRecoveryPushSpeed;
+
+            if (recoveryLength > 0f)
+            {
+                var recoveryNormal = recoveryDirection / recoveryLength;
+                var inwardVelocity = Vector2.Dot(velocities[drop], recoveryNormal);
+                if (inwardVelocity < 0f)
+                {
+                    velocities[drop] -= recoveryNormal * inwardVelocity;
+                }
+
+                velocities[drop] += recoveryNormal * wallRecoveryPushSpeed;
+            }
         }
+    }
+
+    private static Vector2 ClosestPointOnSegment(Vector2 point, Vector2 start, Vector2 end)
+    {
+        var segment = end - start;
+        var lengthSquared = segment.sqrMagnitude;
+        if (lengthSquared <= Mathf.Epsilon)
+        {
+            return start;
+        }
+
+        var fraction = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
+        return start + segment * fraction;
     }
 
     private void ResolveOpeningCrossings()
@@ -1002,12 +1031,13 @@ internal sealed partial class LiquidSimulation
         internal bool TryGetWallCrossing(
             Vector2 start,
             Vector2 end,
-            float radius,
             out float crossingFraction,
-            out Vector2 crossingNormal)
+            out Vector2 crossingWallStart,
+            out Vector2 crossingWallEnd)
         {
             crossingFraction = float.PositiveInfinity;
-            crossingNormal = Vector2.zero;
+            crossingWallStart = Vector2.zero;
+            crossingWallEnd = Vector2.zero;
             if (transformedCenterWall.Length < 2)
             {
                 return false;
@@ -1026,15 +1056,8 @@ internal sealed partial class LiquidSimulation
                     if (segmentFraction < crossingFraction)
                     {
                         crossingFraction = segmentFraction;
-                        var segment = transformedCenterWall[i + 1]
-                            - transformedCenterWall[i];
-                        var perpendicular = new Vector2(-segment.y, segment.x).normalized;
-                        var midpoint = (transformedCenterWall[i]
-                            + transformedCenterWall[i + 1]) * 0.5f;
-                        var towardContainer = Center - midpoint;
-                        crossingNormal = Vector2.Dot(perpendicular, towardContainer) >= 0f
-                            ? perpendicular
-                            : -perpendicular;
+                        crossingWallStart = transformedCenterWall[i];
+                        crossingWallEnd = transformedCenterWall[i + 1];
                         found = true;
                     }
                 }

@@ -403,6 +403,29 @@ internal static class NoLiquidLossSetting
     }
 }
 
+internal static class WallRecoveryPushSpeedSetting
+{
+    internal const string Name = "realliquidtransfer.wallrecoverypushspeed";
+    internal const string Label = "[Liquid] Wall recovery push speed";
+    internal const string Description =
+        "Set how strongly liquid drops are nudged away after crossing a container or funnel wall.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -434,6 +457,20 @@ internal static class LiquidTransferSettingsPatch
                 category = Setting.SettingCategory.Game
             });
         }
+
+        if (!__result.Exists(
+                setting => setting != null && setting.name == WallRecoveryPushSpeedSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = WallRecoveryPushSpeedSetting.Name,
+                value = LiquidSimulation.DefaultWallRecoveryPushSpeed,
+                min = 0f,
+                max = LiquidSimulation.MaximumWallRecoveryPushSpeed,
+                formatValue = speed => $"{speed:F1} px/s",
+                category = Setting.SettingCategory.Game
+            });
+        }
     }
 }
 
@@ -446,6 +483,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
         if (string.Equals(__result, DrainReleasePrompt.LocaleKey, StringComparison.Ordinal))
         {
             __result = DrainReleasePrompt.Text;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + WallRecoveryPushSpeedSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = WallRecoveryPushSpeedSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + WallRecoveryPushSpeedSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = WallRecoveryPushSpeedSetting.Description;
         }
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name, StringComparison.Ordinal))
         {

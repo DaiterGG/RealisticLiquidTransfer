@@ -4,6 +4,7 @@ param(
     [ValidateSet(
         'water-bottle-single-drop',
         'drop-container-membership',
+        'wall-recovery-push',
         'fast-drop-collision',
         'density-swap-size-scaling-trace',
         'water-bottle-full-downward-impact',

@@ -28,6 +28,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float MembershipMaximumFrameMovement = 35f;
     private const float MembershipMaximumSourceRelativeDrift = 35f;
     private const float MembershipMaximumVelocity = 1000f;
+    private const float WallRecoveryMaximumFrameMovement = 20f;
+    private const float WallRecoveryMaximumSourceRelativeDrift = 20f;
+    private const float WallRecoveryMaximumVelocity = 450f;
     private const int BottleImpactDurationSeconds = 20;
     private const int BottleImpactCycleSeconds = 2;
     private const float BottleImpactApproachDistance = 160f;
@@ -44,6 +47,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string DropContainerMembershipScenario = "drop-container-membership";
+    private const string WallRecoveryPushScenario = "wall-recovery-push";
     private const string WaterBottleDownwardImpactScenario =
         "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
@@ -102,6 +106,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == DropContainerMembershipScenario)
             {
                 RunDropContainerMembershipScenario();
+                return;
+            }
+
+            if (scenario == WallRecoveryPushScenario)
+            {
+                RunWallRecoveryPushScenario();
                 return;
             }
 
@@ -1974,6 +1984,251 @@ public static class LiquidSimulationDiagnosticsRunner
 
             WriteLine(
                 "PASS: frame assignment changes kept container count, mL, and liquid-type totals in sync.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunWallRecoveryPushScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine($"Scenario '{WallRecoveryPushScenario}' started at {DateTime.Now:O}.");
+
+            var viewportSize = new Vector2(1920f, 1080f);
+            screenObject = new GameObject(
+                "WallRecoveryPushDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            var screenObjectRoot = new GameObject(
+                "WallRecoveryPushDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenObjectRoot.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject(
+                "WallRecoveryPushDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var firstContainer = CreateContainer(root, "WallTestContainer", new Vector2(220f, 220f));
+            var secondContainer = CreateContainer(root, "UnusedContainer", new Vector2(220f, 220f));
+            secondContainer.anchoredPosition = new Vector2(600f, 0f);
+            var boundary = new[]
+            {
+                new Vector2(-100f, -100f),
+                new Vector2(100f, -100f),
+                new Vector2(100f, 100f),
+                new Vector2(-100f, 100f),
+                new Vector2(-100f, -100f)
+            };
+            var water = new[]
+            {
+                new LiquidProfileEntry("water", 1f, new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                firstContainer,
+                boundary,
+                100f,
+                secondContainer,
+                boundary,
+                100f,
+                1f,
+                0f,
+                water,
+                Array.Empty<LiquidProfileEntry>(),
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+            const float recoveryPushSpeed = 123f;
+            simulation.WallRecoveryPushSpeed = recoveryPushSpeed;
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Expected one seeded drop; found {initialDrops.Length}.");
+            }
+
+            var trackedId = initialDrops[0].Id;
+            var previousPosition = initialDrops[0].Position;
+            var previousSourceLocal = GetSourceLocalPosition(
+                root,
+                firstContainer,
+                previousPosition);
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = initialDrops[0].Velocity.magnitude;
+            var recoveryTestFrame = 2 * GameUpdatesPerSecond;
+            var traceFrames = 16 * GameUpdatesPerSecond;
+            var recoveryCrossingObserved = false;
+            var recoveryPushObserved = false;
+            var removed = false;
+
+            WriteLine(
+                $"Fixture: one water drop in a closed 200px square; "
+                + $"wallRecoveryPushSpeed={simulation.WallRecoveryPushSpeed:F1}px/s; "
+                + $"test frame={recoveryTestFrame}; trace duration="
+                + $"{traceFrames * UpdateDeltaTime:F1}s.");
+
+            for (var frame = 0; frame <= traceFrames; frame++)
+            {
+                if (frame > 0)
+                {
+                    if (frame == recoveryTestFrame
+                        && !simulation.SetDropKinematicsForDiagnostics(
+                            trackedId,
+                            new Vector2(90f, 0f),
+                            new Vector2(900f, 0f)))
+                    {
+                        throw new InvalidOperationException(
+                            "Could not set drop kinematics for the wall recovery test.");
+                    }
+                    if (frame == recoveryTestFrame)
+                    {
+                        previousPosition = new Vector2(90f, 0f);
+                        previousSourceLocal = GetSourceLocalPosition(
+                            root,
+                            firstContainer,
+                            previousPosition);
+                        WriteLine(
+                            $"Test setup at frame {frame}: set position to "
+                            + $"({previousPosition.x:F3},{previousPosition.y:F3}) and "
+                            + "velocity to (900.000,0.000); setup teleport excluded from "
+                            + "frame-movement measurements.");
+                    }
+
+                    simulation.Tick(UpdateDeltaTime);
+                }
+
+                var dropFound = false;
+                var snapshot = default(LiquidDropSnapshot);
+                foreach (var drop in simulation.CaptureDropSnapshots())
+                {
+                    if (drop.Id == trackedId)
+                    {
+                        snapshot = drop;
+                        dropFound = true;
+                        break;
+                    }
+                }
+
+                if (!dropFound)
+                {
+                    removed = true;
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={trackedId} positionMemberships=0 accountingOwner=0 "
+                        + $"position=({previousPosition.x:F3},{previousPosition.y:F3}) "
+                        + "velocity=(0.000,0.000) "
+                        + $"sourceLocal=({previousSourceLocal.x:F3},{previousSourceLocal.y:F3}) "
+                        + "removed=true.");
+                    continue;
+                }
+
+                var positionMemberships = (byte)(
+                    (simulation.ContainsContainer(0, snapshot.Position) ? 1 : 0)
+                    | (simulation.ContainsContainer(1, snapshot.Position) ? 2 : 0));
+                var sourceLocal = GetSourceLocalPosition(root, firstContainer, snapshot.Position);
+                var frameMovement = Vector2.Distance(previousPosition, snapshot.Position);
+                var sourceRelativeDrift = Vector2.Distance(previousSourceLocal, sourceLocal);
+                maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                maximumSourceRelativeDrift = Mathf.Max(
+                    maximumSourceRelativeDrift,
+                    sourceRelativeDrift);
+                maximumVelocity = Mathf.Max(maximumVelocity, snapshot.Velocity.magnitude);
+
+                if (frame == recoveryTestFrame)
+                {
+                    recoveryCrossingObserved = snapshot.Position.x > 99f
+                        && snapshot.Position.x < 100f
+                        && positionMemberships == 1;
+                    recoveryPushObserved = Mathf.Abs(
+                        snapshot.Velocity.x + recoveryPushSpeed) < 0.1f;
+                    WriteLine(
+                        $"wall-crossing result: crossing={recoveryCrossingObserved}, "
+                        + $"pushVelocityObserved={recoveryPushObserved}, "
+                        + $"expectedXVelocity={-recoveryPushSpeed:F3}, "
+                        + $"actualXVelocity={snapshot.Velocity.x:F3}.");
+                }
+
+                WriteLine(
+                    $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={snapshot.Id} "
+                    + $"positionMemberships={positionMemberships} "
+                    + $"assignmentMemberships={snapshot.ContainerMemberships} "
+                    + $"accountingOwner={snapshot.ContainerAssignment} "
+                    + $"position=({snapshot.Position.x:F3},{snapshot.Position.y:F3}) "
+                    + $"velocity=({snapshot.Velocity.x:F3},{snapshot.Velocity.y:F3}) "
+                    + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                    + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
+                    + "removed=false.");
+                previousPosition = snapshot.Position;
+                previousSourceLocal = sourceLocal;
+            }
+
+            WriteLine(
+                $"Observed maxima: frameMovement={maximumFrameMovement:F3}px, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"velocity={maximumVelocity:F3}px/s, removed={removed}.");
+            if (!recoveryCrossingObserved || !recoveryPushObserved || removed)
+            {
+                throw new InvalidOperationException(
+                    $"Wall recovery push check failed: crossing={recoveryCrossingObserved}, "
+                    + $"push={recoveryPushObserved}, removed={removed}.");
+            }
+
+            if (maximumFrameMovement > WallRecoveryMaximumFrameMovement
+                || maximumSourceRelativeDrift > WallRecoveryMaximumSourceRelativeDrift
+                || maximumVelocity > WallRecoveryMaximumVelocity)
+            {
+                throw new InvalidOperationException(
+                    $"Wall recovery movement exceeded observed limits: "
+                    + $"frameMovement={maximumFrameMovement:F3}/"
+                    + $"{WallRecoveryMaximumFrameMovement:F3}px, "
+                    + $"sourceDrift={maximumSourceRelativeDrift:F3}/"
+                    + $"{WallRecoveryMaximumSourceRelativeDrift:F3}px, "
+                    + $"velocity={maximumVelocity:F3}/{WallRecoveryMaximumVelocity:F3}px/s.");
+            }
+
+            WriteLine("PASS: wall crossing rolled back and retained the configured recovery push.");
         }
         catch (Exception exception)
         {
