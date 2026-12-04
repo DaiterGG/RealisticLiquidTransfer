@@ -1417,12 +1417,16 @@ public static class LiquidSimulationDiagnosticsRunner
                 new Vector2(-80f, 80f),
                 new Vector2(-80f, -80f)
             };
-            var water = new[]
+            var sourceLiquids = new[]
             {
                 new LiquidProfileEntry(
                     "water",
-                    2f,
-                    new Color(0.16f, 0.5f, 0.95f))
+                    1f,
+                    new Color(0.16f, 0.5f, 0.95f)),
+                new LiquidProfileEntry(
+                    "olive oil",
+                    1f,
+                    new Color(0.85f, 0.75f, 0.2f))
             };
             var simulation = new LiquidSimulation(
                 root,
@@ -1435,7 +1439,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 0f,
                 2f,
                 Array.Empty<LiquidProfileEntry>(),
-                water,
+                sourceLiquids,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true,
                 firstOpeningWidth: 180f,
@@ -1454,8 +1458,23 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var containerAmounts = new float[2];
             var containerInflows = new float[2];
+            var liquidTypeCapacity = simulation.LiquidTypeBufferLength;
+            var finalLiquidTypeAmounts = new float[2 * liquidTypeCapacity];
             simulation.GetContainerLiquidAmounts(containerAmounts);
             simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
+            if (simulation.LiquidTypeCount != 2
+                || simulation.GetLiquidId(0) != "water"
+                || simulation.GetLiquidId(1) != "olive oil"
+                || Mathf.Abs(finalLiquidTypeAmounts[0]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity + 1] - 1f) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Initial liquid type state did not match the two seeded liquid types.");
+            }
+
             if (simulation.GetContainerDropCount(0) != 0
                 || simulation.GetContainerDropCount(1) != 2
                 || Mathf.Abs(simulation.GetContainerLiquidAmount(0)) > 0.001f
@@ -1506,6 +1525,7 @@ public static class LiquidSimulationDiagnosticsRunner
             initialDrops = simulation.CaptureDropSnapshots();
             simulation.GetContainerLiquidAmounts(containerAmounts);
             simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
             if (transferredUnits != 1
                 || initialDrops.Length != 2
                 || simulation.GetContainerDropCount(0) != 1
@@ -1515,7 +1535,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 || Mathf.Abs(containerAmounts[0] - 1f) > 0.001f
                 || Mathf.Abs(containerAmounts[1] - 1f) > 0.001f
                 || Mathf.Abs(containerInflows[0] - 1f) > 0.001f
-                || Mathf.Abs(containerInflows[1]) > 0.001f)
+                || Mathf.Abs(containerInflows[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity + 1] - 1f) > 0.001f)
             {
                 throw new InvalidOperationException(
                     "Partial transfer did not split container counts and mL amounts or record "
@@ -1547,6 +1571,7 @@ public static class LiquidSimulationDiagnosticsRunner
             initialDrops = simulation.CaptureDropSnapshots();
             simulation.GetContainerLiquidAmounts(containerAmounts);
             simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
             finalDropCounts = simulation.GetFinalContainerDropCounts();
             if (movedRemainingUnits != 1
                 || initialDrops.Length != 1
@@ -1557,6 +1582,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 || Mathf.Abs(containerAmounts[1]) > 0.001f
                 || Mathf.Abs(containerInflows[0] - 1f) > 0.001f
                 || Mathf.Abs(containerInflows[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[0] - 1f) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity]) > 0.001f
+                || Mathf.Abs(finalLiquidTypeAmounts[liquidTypeCapacity + 1]) > 0.001f
                 || finalDropCounts[0] != 1
                 || finalDropCounts[1] != 0)
             {
