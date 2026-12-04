@@ -52,6 +52,7 @@ internal sealed partial class LiquidSimulation
     private readonly bool headless;
     private readonly RectTransform root;
     private readonly ContainerShape[] containers;
+    private int subContainerIndex = -1;
     private readonly float[] containerDropRadiusMultipliers;
     private readonly Vector2[] funnelWallPoints;
     private readonly float[] syringePistonLocalY = { float.NaN, float.NaN };
@@ -486,6 +487,11 @@ internal sealed partial class LiquidSimulation
                 secondOpeningLeft,
                 secondOpeningRight)
         };
+        subContainerIndex = containers[0].IsSubContainerOf(containers[1])
+            ? 0
+            : containers[1].IsSubContainerOf(containers[0])
+                ? 1
+                : -1;
         containerAmountState = new ContainerAmountState(
             containers.Length,
             liquidTypeCapacity,

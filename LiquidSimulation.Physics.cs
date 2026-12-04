@@ -725,12 +725,7 @@ internal sealed partial class LiquidSimulation
 
     private int GetSubContainerIndex()
     {
-        if (containers[0].IsSubContainerOf(containers[1]))
-        {
-            return 0;
-        }
-
-        return containers[1].IsSubContainerOf(containers[0]) ? 1 : -1;
+        return subContainerIndex;
     }
 
     private void UpdateDropContainerMembership(int drop)
