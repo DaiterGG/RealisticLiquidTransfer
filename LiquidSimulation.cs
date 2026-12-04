@@ -1262,8 +1262,63 @@ internal sealed partial class LiquidSimulation
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
         SimulationProfiler.End(SimulationProfileStage.VelocityReconstruction, profilingStart);
+        RemoveOffscreenDrops();
 
     }
+
+    private void RemoveOffscreenDrops()
+    {
+        var removedAny = false;
+        for (var drop = 0; drop < count;)
+        {
+            if (!IsOutsideScreen(positions[drop], GetDropRadius(drop))
+                || containerMemberships[drop] != 0)
+            {
+                drop++;
+                continue;
+            }
+
+#if LIQUID_TRANSFER_DEBUG_SUPPORT || LIQUID_TRANSFER_DIAGNOSTICS
+            lastOffscreenRemovedDropId = dropIds[drop];
+            lastOffscreenRemovedPosition = positions[drop];
+            lastOffscreenRemovedVelocity = velocities[drop];
+            lastOffscreenRemovedMemberships = containerMemberships[drop];
+            lastOffscreenRemovedAssignment = containerAssignments[drop];
+#endif
+            totalLiquidUnits -= dropVolumes[drop];
+            ReleaseDropLiquidUnits(drop);
+            count--;
+            if (drop != count)
+            {
+                positions[drop] = positions[count];
+                previousPositions[drop] = previousPositions[count];
+                velocities[drop] = velocities[count];
+                dropIds[drop] = dropIds[count];
+                dropVolumes[drop] = dropVolumes[count];
+                containerMemberships[drop] = containerMemberships[count];
+                containerAssignments[drop] = containerAssignments[count];
+                dropColors[drop] = dropColors[count];
+                dropUnitHeads[drop] = dropUnitHeads[count];
+                dropUnitTails[drop] = dropUnitTails[count];
+            }
+
+            removedAny = true;
+        }
+
+        if (removedAny)
+        {
+            graphicsDirty = true;
+        }
+    }
+
+    private bool IsOutsideScreen(Vector2 position, float radius)
+    {
+        return position.x < minimumScreenX - radius
+            || position.x > maximumScreenX + radius
+            || position.y < minimumScreenY - radius
+            || position.y > maximumScreenY + radius;
+    }
+
     private static float Cross(Vector2 first, Vector2 second)
     {
         return first.x * second.y - first.y * second.x;

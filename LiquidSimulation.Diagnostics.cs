@@ -38,6 +38,11 @@ internal sealed partial class LiquidSimulation
 {
     private int topSeededDropId;
     private float diagnosticTimer;
+    private int lastOffscreenRemovedDropId;
+    private Vector2 lastOffscreenRemovedPosition;
+    private Vector2 lastOffscreenRemovedVelocity;
+    private byte lastOffscreenRemovedMemberships;
+    private byte lastOffscreenRemovedAssignment;
 
     private int CountParticleUnits(
         out int singleParticles,
@@ -153,6 +158,29 @@ internal sealed partial class LiquidSimulation
             return true;
         }
 
+        return false;
+    }
+
+    internal bool TryGetLastOffscreenRemovedDropState(
+        int id,
+        out Vector2 position,
+        out Vector2 velocity,
+        out byte memberships,
+        out byte owner)
+    {
+        if (lastOffscreenRemovedDropId == id)
+        {
+            position = lastOffscreenRemovedPosition;
+            velocity = lastOffscreenRemovedVelocity;
+            memberships = lastOffscreenRemovedMemberships;
+            owner = lastOffscreenRemovedAssignment;
+            return true;
+        }
+
+        position = Vector2.zero;
+        velocity = Vector2.zero;
+        memberships = 0;
+        owner = 0;
         return false;
     }
 }

@@ -25,9 +25,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float MovementMaximumFrameMovement = 12f;
     private const float MovementMaximumSourceRelativeDrift = 120f;
     private const float MovementMaximumTrackedSpeed = 400f;
-    private const float MembershipMaximumFrameMovement = 450f;
-    private const float MembershipMaximumSourceRelativeDrift = 450f;
-    private const float MembershipMaximumVelocity = 13000f;
+    private const float MembershipMaximumFrameMovement = 35f;
+    private const float MembershipMaximumSourceRelativeDrift = 35f;
+    private const float MembershipMaximumVelocity = 1000f;
     private const int BottleImpactDurationSeconds = 20;
     private const int BottleImpactCycleSeconds = 2;
     private const float BottleImpactApproachDistance = 160f;
@@ -1453,6 +1453,9 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var trackedId = initialDrops[0].Id;
             var previousPosition = initialDrops[0].Position;
+            var previousVelocity = initialDrops[0].Velocity;
+            var previousMemberships = initialDrops[0].ContainerMemberships;
+            var previousOwner = initialDrops[0].ContainerAssignment;
             var previousSourceLocal = GetSourceLocalPosition(
                 root,
                 subContainer,
@@ -1491,10 +1494,53 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (!dropFound)
                 {
+                    var removalPosition = previousPosition;
+                    var removalVelocity = previousVelocity;
+                    var removalMemberships = (byte)0;
+                    var removalOwner = (byte)0;
+                    if (!simulation.TryGetLastOffscreenRemovedDropState(
+                        trackedId,
+                        out removalPosition,
+                        out removalVelocity,
+                        out removalMemberships,
+                        out removalOwner))
+                    {
+                        removalPosition = previousPosition;
+                        removalVelocity = previousVelocity;
+                        removalMemberships = previousMemberships;
+                        removalOwner = previousOwner;
+                    }
+                    var removalSourceLocal = GetSourceLocalPosition(
+                        root,
+                        subContainer,
+                        removalPosition);
+                    var removalMovement = removed
+                        ? 0f
+                        : Vector2.Distance(previousPosition, removalPosition);
+                    var removalDrift = removed
+                        ? 0f
+                        : Vector2.Distance(previousSourceLocal, removalSourceLocal);
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, removalMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        removalDrift);
+                    maximumVelocity = Mathf.Max(maximumVelocity, removalVelocity.magnitude);
                     removed = true;
                     WriteLine(
                         $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
-                        + $"id={trackedId} removed=true.");
+                        + $"id={trackedId} insideOuter={(removalMemberships & 1) != 0} "
+                        + $"insideSub={(removalMemberships & 2) != 0} "
+                        + $"memberships={removalMemberships} owner={removalOwner} "
+                        + $"position=({removalPosition.x:F3},{removalPosition.y:F3}) "
+                        + $"velocity=({removalVelocity.x:F3},{removalVelocity.y:F3}) "
+                        + $"sourceLocal=({removalSourceLocal.x:F3},{removalSourceLocal.y:F3}) "
+                        + $"frameMove={removalMovement:F3} sourceDrift={removalDrift:F3} "
+                        + "removed=true.");
+                    previousPosition = removalPosition;
+                    previousVelocity = removalVelocity;
+                    previousMemberships = removalMemberships;
+                    previousOwner = removalOwner;
+                    previousSourceLocal = removalSourceLocal;
                     continue;
                 }
 
@@ -1534,6 +1580,9 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
                     + "removed=false.");
                 previousPosition = snapshot.Position;
+                previousVelocity = snapshot.Velocity;
+                previousMemberships = snapshot.ContainerMemberships;
+                previousOwner = snapshot.ContainerAssignment;
                 previousSourceLocal = sourceLocal;
             }
 
@@ -1542,11 +1591,12 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"velocity={maximumVelocity:F3}px/s, removed={removed}, "
                 + $"outerOnlyObserved={sawOuterOnly}, outsideObserved={sawOutside}.");
-            if (!sawOuterOnly || !sawOutside || removed)
+            if (!sawOuterOnly || !sawOutside || !removed || simulation.Count != 0)
             {
                 throw new InvalidOperationException(
-                    $"Expected one drop to transition through outer-only and outside states; "
-                    + $"outerOnly={sawOuterOnly}, outside={sawOutside}, removed={removed}.");
+                    $"Expected one drop to transition through outer-only and outside states, "
+                    + $"then be removed; outerOnly={sawOuterOnly}, outside={sawOutside}, "
+                    + $"removed={removed}, remainingUnits={simulation.Count}.");
             }
 
             if (maximumFrameMovement > MembershipMaximumFrameMovement
