@@ -1630,7 +1630,15 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 throw new InvalidOperationException(
                     "Entering the sub-container did not transfer the assigned drop and its "
-                    + "liquid type totals to that container.");
+                    + $"liquid type totals to that container. Snapshot="
+                    + (initialDrops.Length == 1
+                        ? $"membership={initialDrops[0].ContainerMemberships},owner="
+                            + $"{initialDrops[0].ContainerAssignment},position="
+                            + $"{initialDrops[0].Position}"
+                        : "none")
+                    + $", counts=({simulation.GetContainerDropCount(0)},"
+                    + $"{simulation.GetContainerDropCount(1)}), amounts="
+                    + $"({containerAmounts[0]:F3},{containerAmounts[1]:F3}).");
             }
 
             if (!simulation.SetDropKinematicsForDiagnostics(
