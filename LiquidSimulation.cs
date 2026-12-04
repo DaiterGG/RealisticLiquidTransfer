@@ -114,8 +114,6 @@ internal sealed partial class LiquidSimulation
     partial void HandleDebugFrozenTick(ref bool shouldReturn);
     partial void LogSimulationInitialized();
     partial void LogSurfaceShaderMode();
-    partial void BeginDebugProfile(SimulationProfileStage stage, ref long timestamp);
-    partial void EndDebugProfile(SimulationProfileStage stage, long timestamp);
 
     internal LiquidSimulation(
         RectTransform root,
@@ -1081,10 +1079,7 @@ internal sealed partial class LiquidSimulation
 
         if (graphicsDirty && !headless)
         {
-            var profilingStart = 0L;
-            BeginDebugProfile(SimulationProfileStage.RenderScheduling, ref profilingStart);
             UpdateGraphics();
-            EndDebugProfile(SimulationProfileStage.RenderScheduling, profilingStart);
         }
 
         if (!headless)
@@ -1192,8 +1187,6 @@ internal sealed partial class LiquidSimulation
 
     private void Step(float deltaTime)
     {
-        var profilingStart = 0L;
-        BeginDebugProfile(SimulationProfileStage.GeometryRefreshAndIntegration, ref profilingStart);
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
@@ -1210,14 +1203,10 @@ internal sealed partial class LiquidSimulation
             positions[i] += velocities[i] * deltaTime;
         }
         UpdateDropContainerMemberships();
-        EndDebugProfile(SimulationProfileStage.GeometryRefreshAndIntegration, profilingStart);
-        profilingStart = 0L;
-        BeginDebugProfile(SimulationProfileStage.VelocityReconstruction, ref profilingStart);
         for (var i = 0; i < count; i++)
         {
             velocities[i] = (positions[i] - previousPositions[i]) / deltaTime;
         }
-        EndDebugProfile(SimulationProfileStage.VelocityReconstruction, profilingStart);
         RemoveOffscreenDrops();
 
     }

@@ -64,7 +64,6 @@ $sourceFiles = @(
     'FunnelGeometry.cs',
     'ContainerShapeCollision.cs',
     'LiquidDensityCatalog.cs',
-    'SimulationProfiler.cs',
     'ContainerBoundaryData.cs',
     'Generated\ContainerBoundaries.g.cs'
 )

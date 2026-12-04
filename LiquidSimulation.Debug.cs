@@ -199,20 +199,6 @@ internal sealed partial class LiquidSimulation
             + $"individual drop rendering {(surfaceShaderEnabled ? "disabled" : "enabled")}.");
     }
 
-    partial void BeginDebugProfile(SimulationProfileStage stage, ref long timestamp)
-    {
-#if LIQUID_TRANSFER_PROFILING
-        timestamp = SimulationProfiler.Begin();
-#endif
-    }
-
-    partial void EndDebugProfile(SimulationProfileStage stage, long timestamp)
-    {
-#if LIQUID_TRANSFER_PROFILING
-        SimulationProfiler.End(stage, timestamp);
-#endif
-    }
-
     private int CountParticleUnits(
         out int singleParticles,
         out int aggregateParticles,
@@ -259,7 +245,6 @@ internal sealed partial class LiquidSimulation
             $"Simulation: particles={count}, tracked units={totalLiquidUnits}/{MaximumDrops}, "
             + $"particle units={particleUnits} ({singleParticles} singles, {aggregateParticles} aggregates, "
             + $"{invalidVolumeParticles} invalid).");
-        SimulationProfiler.Report(count);
         diagnosticTimer %= 1f;
     }
     internal int GetInitialContainerDropCount(int containerIndex)
