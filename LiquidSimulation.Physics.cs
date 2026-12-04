@@ -36,12 +36,10 @@ internal sealed partial class LiquidSimulation
             VelocityRampDuration,
             velocityRampElapsed + deltaTime);
         simulationTime = Mathf.Min(simulationTime + deltaTime, FixedStep * 3f);
-        var steps = 0;
-        while (simulationTime >= FixedStep && steps < 3)
+        if (simulationTime >= FixedStep)
         {
             Step(FixedStep);
             simulationTime -= FixedStep;
-            steps++;
         }
 
         if (geometryCorrectionNeeded)
