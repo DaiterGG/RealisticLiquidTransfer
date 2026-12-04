@@ -451,6 +451,7 @@ internal sealed class LiquidTransferMinigame : Minigame
         CreateContainerDebugVisuals(receivingContainer);
         CreateContainerDebugVisuals(sourceContainer);
         UpdateContainerDebugLines();
+        liquidSimulation.SetContainerAssignmentColoringEnabled(showContainerWallsToggle.isOn);
         liquidSimulation.SetSurfaceShaderEnabled(!surfaceShaderToggle.isOn);
 #endif
         liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
@@ -846,11 +847,12 @@ internal sealed class LiquidTransferMinigame : Minigame
             PlayerPrefs.SetInt(ContainerWallsDebugVisiblePref, showWalls ? 1 : 0);
             PlayerPrefs.Save();
             SetContainerDebugLinesVisible(showWalls);
+            liquidSimulation.SetContainerAssignmentColoringEnabled(showWalls);
         });
 
         var wallsToggleLabel = CreateDebugLabel(
             "ShowContainerWallsToggleLabel",
-            "Show walls & opening",
+            "Show walls & color drops",
             panelRect,
             new Vector2(42f, -42f),
             new Vector2(220f, 24f),

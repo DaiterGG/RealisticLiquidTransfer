@@ -1451,6 +1451,25 @@ public static class LiquidSimulationDiagnosticsRunner
                     "The seeded drop must belong to both outlines and be accounted to the sub-container.");
             }
 
+            var compositionColor = initialDrops[0].Color;
+            simulation.SetContainerAssignmentColoringEnabled(true);
+            var bothContainerColor = simulation.CaptureDropSnapshots()[0].Color;
+            if (Vector4.Distance(bothContainerColor, new Vector4(1f, 1f, 0f, 1f)) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    $"A drop in both containers was not colored yellow: {bothContainerColor}.");
+            }
+
+            simulation.SetContainerAssignmentColoringEnabled(false);
+            var restoredColor = simulation.CaptureDropSnapshots()[0].Color;
+            if (Vector4.Distance(restoredColor, compositionColor) > 0.001f)
+            {
+                throw new InvalidOperationException(
+                    "Disabling assignment coloring did not restore the liquid composition color.");
+            }
+
+            simulation.SetContainerAssignmentColoringEnabled(true);
+            initialDrops = simulation.CaptureDropSnapshots();
             var trackedId = initialDrops[0].Id;
             var previousPosition = initialDrops[0].Position;
             var previousVelocity = initialDrops[0].Velocity;
@@ -1557,6 +1576,20 @@ public static class LiquidSimulationDiagnosticsRunner
                     throw new InvalidOperationException(
                         $"Drop {trackedId} has memberships={membership} but owner="
                         + $"{snapshot.ContainerAssignment}, expected {expectedOwner}.");
+                }
+
+                var expectedColor = membership == 3
+                    ? new Vector4(1f, 1f, 0f, 1f)
+                    : snapshot.ContainerAssignment == 1
+                        ? new Vector4(1f, 0f, 0f, 1f)
+                        : snapshot.ContainerAssignment == 2
+                            ? new Vector4(0f, 1f, 0f, 1f)
+                            : new Vector4(0f, 0f, 1f, 1f);
+                if (Vector4.Distance(snapshot.Color, expectedColor) > 0.001f)
+                {
+                    throw new InvalidOperationException(
+                        $"Drop {trackedId} color {snapshot.Color} did not match membership "
+                        + $"{membership} and owner {snapshot.ContainerAssignment}.");
                 }
 
                 sawOuterOnly |= membership == 1 && snapshot.ContainerAssignment == 1;

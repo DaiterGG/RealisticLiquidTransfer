@@ -11,6 +11,7 @@ internal readonly struct LiquidDropSnapshot
         int id,
         Vector2 position,
         Vector2 velocity,
+        Vector4 color,
         byte containerMemberships,
         byte containerAssignment,
         int volume,
@@ -19,6 +20,7 @@ internal readonly struct LiquidDropSnapshot
         Id = id;
         Position = position;
         Velocity = velocity;
+        Color = color;
         ContainerMemberships = containerMemberships;
         ContainerAssignment = containerAssignment;
         Volume = volume;
@@ -28,6 +30,7 @@ internal readonly struct LiquidDropSnapshot
     internal int Id { get; }
     internal Vector2 Position { get; }
     internal Vector2 Velocity { get; }
+    internal Vector4 Color { get; }
     internal byte ContainerMemberships { get; }
     internal byte ContainerAssignment { get; }
     internal int Volume { get; }
@@ -130,6 +133,7 @@ internal sealed partial class LiquidSimulation
                 dropIds[drop],
                 positions[drop],
                 velocities[drop],
+                dropColors[drop],
                 containerMemberships[drop],
                 containerAssignments[drop],
                 dropVolumes[drop],

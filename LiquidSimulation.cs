@@ -40,6 +40,14 @@ internal sealed partial class LiquidSimulation
     private const byte SecondContainerMembership = 2;
     private const byte BothContainerMemberships =
         FirstContainerMembership | SecondContainerMembership;
+    private static readonly Vector4[] ContainerAssignmentColors =
+    {
+        new Vector4(0f, 0f, 1f, 1f),
+        new Vector4(1f, 0f, 0f, 1f),
+        new Vector4(0f, 1f, 0f, 1f)
+    };
+    private static readonly Vector4 BothContainersAssignmentColor =
+        new Vector4(1f, 1f, 0f, 1f);
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
@@ -90,10 +98,12 @@ internal sealed partial class LiquidSimulation
     private int count;
     private int totalLiquidUnits;
     private bool simulationFrozen;
+    private bool containerAssignmentColoringEnabled;
     private int nextDropId = 1;
     private float simulationTime;
     private float velocityRampElapsed;
     private uint randomState = 0xA341316Cu;
+    private bool surfaceShaderRequested;
     private bool surfaceShaderEnabled;
     private readonly float minimumScreenX;
     private readonly float maximumScreenX;
@@ -567,7 +577,7 @@ internal sealed partial class LiquidSimulation
 
         dropUnitHeads[dropIndex] = head;
         dropUnitTails[dropIndex] = tail;
-        dropColors[dropIndex] = GetColorForUnits(head);
+        dropColors[dropIndex] = GetDropColor(dropIndex);
     }
 
     private int SelectInitialProfileEntry(int containerIndex, ref int cursor)
@@ -653,7 +663,7 @@ internal sealed partial class LiquidSimulation
 
         dropUnitHeads[dropIndex] = head;
         dropUnitTails[dropIndex] = tail;
-        dropColors[dropIndex] = GetColorForUnits(head);
+        dropColors[dropIndex] = GetDropColor(dropIndex);
     }
 
     private int SelectSpawnLiquidType(int assignment)
@@ -765,6 +775,24 @@ internal sealed partial class LiquidSimulation
             : new Vector4(0.16f, 0.5f, 0.95f, 1f);
     }
 
+    private Vector4 GetDropColor(int drop)
+    {
+        if (!containerAssignmentColoringEnabled)
+        {
+            return GetColorForUnits(dropUnitHeads[drop]);
+        }
+
+        if (containerMemberships[drop] == BothContainerMemberships)
+        {
+            return BothContainersAssignmentColor;
+        }
+
+        var assignment = containerAssignments[drop];
+        return assignment < ContainerAssignmentColors.Length
+            ? ContainerAssignmentColors[assignment]
+            : ContainerAssignmentColors[0];
+    }
+
     private static float GetLiquidAlpha(string liquidId)
     {
         if (LiquidOpacityCatalog.TryGetAlpha(liquidId, out var alpha))
@@ -847,6 +875,22 @@ internal sealed partial class LiquidSimulation
         SetSimulationFrozen(frozen);
     }
 
+    internal void SetContainerAssignmentColoringEnabled(bool enabled)
+    {
+        if (containerAssignmentColoringEnabled == enabled)
+        {
+            return;
+        }
+
+        containerAssignmentColoringEnabled = enabled;
+        for (var drop = 0; drop < count; drop++)
+        {
+            dropColors[drop] = GetDropColor(drop);
+        }
+
+        UpdateSurfaceShaderMode();
+    }
+
     internal void SetSimulationFrozen(bool frozen)
     {
         simulationFrozen = frozen;
@@ -860,7 +904,14 @@ internal sealed partial class LiquidSimulation
 
     internal void SetSurfaceShaderEnabled(bool enabled)
     {
-        surfaceShaderEnabled = enabled
+        surfaceShaderRequested = enabled;
+        UpdateSurfaceShaderMode();
+    }
+
+    private void UpdateSurfaceShaderMode()
+    {
+        surfaceShaderEnabled = surfaceShaderRequested
+            && !containerAssignmentColoringEnabled
             && useComputeRendering
             && LiquidShaderAssets.SurfaceMaterial;
         graphicsDirty = true;
@@ -991,7 +1042,7 @@ internal sealed partial class LiquidSimulation
             unitNext[movedTail] = -1;
             dropUnitHeads[closestDrop] = remainingHead;
             dropVolumes[closestDrop] = (byte)(sourceVolume - transferVolume);
-            dropColors[closestDrop] = GetColorForUnits(remainingHead);
+            dropColors[closestDrop] = GetDropColor(closestDrop);
 
             var transferredDrop = count++;
             positions[transferredDrop] = destinationPosition;
@@ -1000,9 +1051,9 @@ internal sealed partial class LiquidSimulation
             dropIds[transferredDrop] = nextDropId++;
             dropVolumes[transferredDrop] = (byte)transferVolume;
             UpdateDropContainerMembership(transferredDrop);
-            dropColors[transferredDrop] = GetColorForUnits(movedHead);
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
+            dropColors[transferredDrop] = GetDropColor(transferredDrop);
         }
         else
         {
@@ -1010,7 +1061,7 @@ internal sealed partial class LiquidSimulation
             previousPositions[closestDrop] = destinationPosition;
             velocities[closestDrop] = outsideVelocity;
             UpdateDropContainerMembership(closestDrop);
-            dropColors[closestDrop] = GetColorForUnits(dropUnitHeads[closestDrop]);
+            dropColors[closestDrop] = GetDropColor(closestDrop);
         }
 
         if (destinationContainerIndex >= 0)
@@ -1388,6 +1439,10 @@ internal sealed partial class LiquidSimulation
         var memberships = GetContainerMemberships(positions[drop]);
         containerMemberships[drop] = memberships;
         containerAssignments[drop] = GetContainerAssignment(memberships);
+        if (containerAssignmentColoringEnabled)
+        {
+            dropColors[drop] = GetDropColor(drop);
+        }
     }
 
     private void UpdateDropContainerMemberships()
@@ -1398,6 +1453,10 @@ internal sealed partial class LiquidSimulation
             var memberships = GetContainerMemberships(positions[drop]);
             containerMemberships[drop] = memberships;
             containerAssignments[drop] = GetContainerAssignment(memberships, subContainerIndex);
+            if (containerAssignmentColoringEnabled)
+            {
+                dropColors[drop] = GetDropColor(drop);
+            }
         }
     }
 
