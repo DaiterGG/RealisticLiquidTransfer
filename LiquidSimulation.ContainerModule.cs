@@ -3,6 +3,42 @@ using UnityEngine;
 
 namespace RealisticLiquidTransfer;
 
+internal static class ContainerMovementSystem
+{
+    internal static bool TryMove(
+        RectTransform transform,
+        Vector2 targetPosition,
+        Func<bool> wouldOverlap,
+        out Vector2 lastNonOverlappingPosition,
+        out Vector2 firstOverlappingPosition)
+    {
+        if (!transform)
+        {
+            throw new ArgumentNullException(nameof(transform));
+        }
+
+        if (wouldOverlap == null)
+        {
+            throw new ArgumentNullException(nameof(wouldOverlap));
+        }
+
+        var startPosition = transform.anchoredPosition;
+        var encounteredOverlap = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
+            startPosition,
+            targetPosition,
+            ContainerShapeCollision.MovementStep,
+            candidatePosition =>
+            {
+                transform.anchoredPosition = candidatePosition;
+                return wouldOverlap();
+            },
+            out lastNonOverlappingPosition,
+            out firstOverlappingPosition);
+        transform.anchoredPosition = lastNonOverlappingPosition;
+        return encounteredOverlap;
+    }
+}
+
 internal sealed partial class LiquidSimulation
 {
     private const int MillilitersPerDropTier = 500;

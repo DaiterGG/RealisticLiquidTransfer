@@ -51,6 +51,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string WaterBottleDownwardImpactScenario =
         "water-bottle-full-downward-impact";
     private const string ContainerMovementNoInflowScenario = "container-movement-no-inflow";
+    private const string SquareContainerMovementScenario =
+        "square-container-movement-retains-drops";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
     private const string UprightBottleDownBottleSourceScenario =
         "upright-bottle-down-bottle-source";
@@ -82,6 +84,12 @@ public static class LiquidSimulationDiagnosticsRunner
         try
         {
             var scenario = GetArgument("-scenario");
+            if (scenario == SquareContainerMovementScenario)
+            {
+                RunSquareContainerMovementScenario();
+                return;
+            }
+
             if (scenario == UprightBottleDownBottleSourceScenario
                 || scenario == UprightBottleDownBarrelSourceScenario
                 || scenario == UprightBarrelUpBottleSourceScenario
@@ -1339,6 +1347,350 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(singleDropScenario
                 ? "PASS: single-drop diagnostic completed; inspect observed movement metrics above."
                 : "PASS: full water bottle retained all liquid and settled.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunSquareContainerMovementScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{SquareContainerMovementScenario}' started at {DateTime.Now:O}.");
+
+            const float expectedUnits = 100f;
+            const int movementFrames = 2 * GameUpdatesPerSecond;
+            const int stopFrames = 2 * GameUpdatesPerSecond;
+            const int stageFrames = movementFrames + stopFrames;
+            const int movementStageCount = 4;
+            const float containerHalfSize = 240f;
+            var durationFrames = stageFrames * movementStageCount;
+            var canvasObject = new GameObject(
+                "SquareContainerMovementDiagnosticsCanvas",
+                typeof(RectTransform));
+            screenObject = canvasObject;
+            var canvasRoot = canvasObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, new Vector2(2400f, 1800f), Vector2.zero);
+            var rootObject = new GameObject(
+                "SquareContainerMovementDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, canvasRoot, new Vector2(2400f, 1800f), Vector2.zero);
+
+            var movingContainer = CreateContainer(
+                root,
+                "MovingClosedSquare",
+                new Vector2(containerHalfSize * 2f, containerHalfSize * 2f));
+            var stationaryContainer = CreateContainer(
+                root,
+                "StationaryClosedSquare",
+                new Vector2(containerHalfSize * 2f, containerHalfSize * 2f));
+            stationaryContainer.anchoredPosition = new Vector2(900f, 0f);
+            var squareBoundary = new[]
+            {
+                new Vector2(-containerHalfSize, -containerHalfSize),
+                new Vector2(containerHalfSize, -containerHalfSize),
+                new Vector2(containerHalfSize, containerHalfSize),
+                new Vector2(-containerHalfSize, containerHalfSize),
+                new Vector2(-containerHalfSize, -containerHalfSize)
+            };
+            var movementTargets = new[]
+            {
+                new Vector2(120f, 60f),
+                new Vector2(-120f, 120f),
+                new Vector2(-150f, -110f),
+                new Vector2(100f, -100f)
+            };
+            var water = new[]
+            {
+                new LiquidProfileEntry(
+                    "water",
+                    expectedUnits,
+                    new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                movingContainer,
+                squareBoundary,
+                expectedUnits,
+                stationaryContainer,
+                squareBoundary,
+                expectedUnits,
+                expectedUnits,
+                0f,
+                water,
+                Array.Empty<LiquidProfileEntry>(),
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != (int)expectedUnits
+                || simulation.Count != (int)expectedUnits
+                || simulation.GetInitialContainerDropCount(0) != expectedUnits
+                || simulation.GetInitialContainerDropCount(1) != 0f)
+            {
+                throw new InvalidOperationException(
+                    $"Square fixture seeded {initialDrops.Length} drops and {simulation.Count} units; "
+                    + $"expected 100 drops and 100 units in the moving container only.");
+            }
+
+            WriteLine(
+                $"Fixture: closed square boundary={containerHalfSize * 2f:F0}x"
+                + $"{containerHalfSize * 2f:F0}px, seededDrops={initialDrops.Length}, "
+                + $"units={simulation.Count}, movementStages={movementStageCount}, "
+                + $"moveDuration={movementFrames * UpdateDeltaTime:F1}s each, "
+                + $"stopDuration={stopFrames * UpdateDeltaTime:F1}s each.");
+            WriteLine(
+                $"Simulation: updateDelta={UpdateDeltaTime:F6}s, "
+                + $"physicsStep={LiquidSimulation.FixedStep:F6}s, "
+                + $"duration={durationFrames * UpdateDeltaTime:F1}s.");
+
+            var expectedDropIds = new HashSet<int>();
+            var initialSourceLocalPositions = new Dictionary<int, Vector2>();
+            var previousPositions = new Dictionary<int, Vector2>();
+            var lastKnownDrops = new Dictionary<int, LiquidDropSnapshot>();
+            foreach (var drop in initialDrops)
+            {
+                expectedDropIds.Add(drop.Id);
+                var sourceLocalPosition = GetSourceLocalPosition(root, movingContainer, drop.Position);
+                initialSourceLocalPositions.Add(drop.Id, sourceLocalPosition);
+                previousPositions.Add(drop.Id, drop.Position);
+                lastKnownDrops.Add(drop.Id, drop);
+            }
+
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumDropSpeed = 0f;
+            var framesWithLostDrops = 0;
+            var framesWithEscapedDrops = 0;
+            var framesWithOwnershipMismatch = 0;
+            var framesWithUnitMismatch = 0;
+            var blockedMovementFrames = 0;
+            var firstInvariantFailureFrame = -1;
+
+            for (var frame = 0; frame <= durationFrames; frame++)
+            {
+                if (frame > 0)
+                {
+                    var elapsedFrame = frame - 1;
+                    var stageIndex = elapsedFrame / stageFrames;
+                    var stageFrame = elapsedFrame % stageFrames;
+                    if (stageIndex < movementStageCount && stageFrame < movementFrames)
+                    {
+                        var startPosition = stageIndex == 0
+                            ? Vector2.zero
+                            : movementTargets[stageIndex - 1];
+                        var targetPosition = Vector2.Lerp(
+                            startPosition,
+                            movementTargets[stageIndex],
+                            (stageFrame + 1f) / movementFrames);
+                        var blocked = ContainerMovementSystem.TryMove(
+                            movingContainer,
+                            targetPosition,
+                            () => ContainerShapeCollision.CenterWallsIntersect(
+                                squareBoundary,
+                                movingContainer.anchoredPosition,
+                                movingContainer.localScale.x,
+                                movingContainer.localEulerAngles.z,
+                                false,
+                                squareBoundary,
+                                stationaryContainer.anchoredPosition,
+                                stationaryContainer.localScale.x,
+                                stationaryContainer.localEulerAngles.z,
+                                false),
+                            out _,
+                            out _);
+                        if (blocked
+                            || Vector2.Distance(movingContainer.anchoredPosition, targetPosition) > 0.01f)
+                        {
+                            blockedMovementFrames++;
+                        }
+
+                        simulation.RefreshContainerGeometry(movingContainer);
+                    }
+
+                    simulation.Tick(UpdateDeltaTime);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var frameIds = new HashSet<int>();
+                var frameUnits = 0;
+                var escapedDrops = 0;
+                var ownershipMismatches = 0;
+                var frameMaximumSpeed = 0f;
+                foreach (var drop in drops)
+                {
+                    frameIds.Add(drop.Id);
+                    frameUnits += drop.Volume;
+                    var insideMovingContainer = simulation.ContainsContainer(0, drop.Position);
+                    escapedDrops += insideMovingContainer ? 0 : 1;
+                    ownershipMismatches += drop.ContainerAssignment == 1 ? 0 : 1;
+                    frameMaximumSpeed = Mathf.Max(frameMaximumSpeed, drop.Velocity.magnitude);
+                    maximumDropSpeed = Mathf.Max(maximumDropSpeed, drop.Velocity.magnitude);
+                    var sourceLocalPosition = GetSourceLocalPosition(
+                        root,
+                        movingContainer,
+                        drop.Position);
+                    var frameMovement = previousPositions.TryGetValue(drop.Id, out var previousPosition)
+                        ? Vector2.Distance(previousPosition, drop.Position)
+                        : 0f;
+                    var sourceRelativeDrift = initialSourceLocalPositions.TryGetValue(
+                        drop.Id,
+                        out var initialSourceLocalPosition)
+                        ? Vector2.Distance(initialSourceLocalPosition, sourceLocalPosition)
+                        : 0f;
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        sourceRelativeDrift);
+
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={drop.Id} "
+                        + $"memberships={drop.ContainerMemberships} owner={drop.ContainerAssignment} "
+                        + $"insideMovingContainer={insideMovingContainer} "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
+                        + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
+                        + "removed=false.");
+                    previousPositions[drop.Id] = drop.Position;
+                    lastKnownDrops[drop.Id] = drop;
+                }
+
+                var missingDrops = 0;
+                foreach (var dropId in expectedDropIds)
+                {
+                    if (frameIds.Contains(dropId))
+                    {
+                        continue;
+                    }
+
+                    missingDrops++;
+                    var lastDrop = lastKnownDrops[dropId];
+                    var sourceLocalPosition = GetSourceLocalPosition(
+                        root,
+                        movingContainer,
+                        lastDrop.Position);
+                    var sourceRelativeDrift = Vector2.Distance(
+                        initialSourceLocalPositions[dropId],
+                        sourceLocalPosition);
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={dropId} "
+                        + "memberships=removed owner=removed insideMovingContainer=false "
+                        + $"position=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
+                        + $"velocity=({lastDrop.Velocity.x:F3},{lastDrop.Velocity.y:F3}) "
+                        + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
+                        + $"frameMove=0.000 sourceDrift={sourceRelativeDrift:F3} removed=true.");
+                }
+
+                if (missingDrops > 0 || frameIds.Count != expectedUnits)
+                {
+                    framesWithLostDrops++;
+                }
+
+                if (escapedDrops > 0)
+                {
+                    framesWithEscapedDrops++;
+                }
+
+                if (ownershipMismatches > 0)
+                {
+                    framesWithOwnershipMismatch++;
+                }
+
+                if (frameUnits != expectedUnits || simulation.Count != (int)expectedUnits)
+                {
+                    framesWithUnitMismatch++;
+                }
+
+                if (firstInvariantFailureFrame < 0
+                    && (missingDrops > 0
+                        || frameIds.Count != expectedUnits
+                        || escapedDrops > 0
+                        || ownershipMismatches > 0
+                        || frameUnits != expectedUnits
+                        || simulation.Count != (int)expectedUnits))
+                {
+                    firstInvariantFailureFrame = frame;
+                }
+
+                if (frame % GameUpdatesPerSecond == 0 || frame == durationFrames)
+                {
+                    WriteLine(
+                        $"frame={frame} t={frame * UpdateDeltaTime:F1}s "
+                        + $"drops={frameIds.Count}/{expectedUnits:F0} "
+                        + $"units={frameUnits}/{expectedUnits:F0} "
+                        + $"simulationUnits={simulation.Count} escapedDrops={escapedDrops} "
+                        + $"ownerMismatches={ownershipMismatches} maxSpeed={frameMaximumSpeed:F3}px/s.");
+                }
+            }
+
+            WriteLine(
+                $"Movement observations: maxFrameMovement={maximumFrameMovement:F3}px, "
+                + $"maxSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"maxVelocity={maximumDropSpeed:F3}px/s, "
+                + $"blockedMovementFrames={blockedMovementFrames}.");
+            WriteLine(
+                $"Assertion summary: lostDropFrames={framesWithLostDrops}, "
+                + $"escapedDropFrames={framesWithEscapedDrops}, "
+                + $"ownershipMismatchFrames={framesWithOwnershipMismatch}, "
+                + $"unitMismatchFrames={framesWithUnitMismatch}, "
+                + $"firstInvariantFailureFrame={firstInvariantFailureFrame}.");
+            if (framesWithLostDrops > 0
+                || framesWithEscapedDrops > 0
+                || framesWithOwnershipMismatch > 0
+                || framesWithUnitMismatch > 0
+                || blockedMovementFrames > 0)
+            {
+                throw new InvalidOperationException(
+                    "The moving closed square failed to retain all 100 drops and units: "
+                    + $"lostDropFrames={framesWithLostDrops}, "
+                    + $"escapedDropFrames={framesWithEscapedDrops}, "
+                    + $"ownershipMismatchFrames={framesWithOwnershipMismatch}, "
+                    + $"unitMismatchFrames={framesWithUnitMismatch}, "
+                    + $"blockedMovementFrames={blockedMovementFrames}, "
+                    + $"firstInvariantFailureFrame={firstInvariantFailureFrame}.");
+            }
+
+            WriteLine("PASS: all 100 drops remained inside and accounted to the moving square.");
         }
         catch (Exception exception)
         {

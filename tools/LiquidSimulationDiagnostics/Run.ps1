@@ -9,6 +9,7 @@ param(
         'density-swap-size-scaling-trace',
         'water-bottle-full-downward-impact',
         'container-movement-no-inflow',
+        'square-container-movement-retains-drops',
         'funnel-wall-single-drop',
         # 'syringe-center-bottle-intake',
         'upright-bottle-down-bottle-source',
