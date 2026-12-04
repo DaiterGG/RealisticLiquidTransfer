@@ -91,6 +91,26 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private ContainerVisual GetContainerUnderPointer(List<RaycastResult> uiCasts)
     {
         var pointerPosition = Minigame.game.handPos / fitScale;
+        var priorityContainerIndex = liquidSimulation.GetContainerIndexAtPoint(pointerPosition);
+        var priorityContainer = priorityContainerIndex == 0
+            ? receivingContainer
+            : priorityContainerIndex == 1
+                ? sourceContainer
+                : null;
+
+        if (priorityContainer != null
+            && !priorityContainer.IsSyringe
+            && priorityContainer.Transform.gameObject.activeInHierarchy)
+        {
+            foreach (var uiCast in uiCasts)
+            {
+                if (uiCast.gameObject == priorityContainer.Transform.gameObject)
+                {
+                    return priorityContainer;
+                }
+            }
+        }
+
         foreach (var uiCast in uiCasts)
         {
             if (uiCast.gameObject == receivingContainer.Transform.gameObject

@@ -342,14 +342,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (Input.GetMouseButtonDown(1))
         {
-            var container = GetSyringeBodyUnderPointer(pointerPosition)
-                ?? GetContainerUnderPointer(uiCasts);
-            if (container != null)
+            if (!GetFunnelUnderPointer(uiCasts, pointerPosition))
             {
-                heldContainer = null;
-                heldVisual = null;
-                StartRotating(container, game.handPos);
-                rotatingWithRightMouse = true;
+                var container = GetSyringeBodyUnderPointer(pointerPosition)
+                    ?? GetContainerUnderPointer(uiCasts);
+                if (container != null)
+                {
+                    heldContainer = null;
+                    heldVisual = null;
+                    StartRotating(container, game.handPos);
+                    rotatingWithRightMouse = true;
+                }
             }
         }
 
