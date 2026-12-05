@@ -377,9 +377,9 @@ internal sealed partial class LiquidSimulation
             maximumRadius = Mathf.Max(maximumRadius, dropRadii[drop]);
         }
 
-        // Double the minimum pair-width cell size; colliding centers remain in the
-        // same or an adjacent cell on each axis.
-        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 4f, 0.01f);
+        // A cell spans the largest possible pair distance; colliding centers must be
+        // in the same or an adjacent cell on each axis.
+        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 2f, 0.01f);
         dropCollisionGridOriginX = minimumScreenX - dropCollisionGridCellSize;
         dropCollisionGridOriginY = minimumScreenY - dropCollisionGridCellSize;
         dropCollisionGridColumns = Mathf.Max(
