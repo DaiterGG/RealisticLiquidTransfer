@@ -341,11 +341,53 @@ internal sealed partial class LiquidTransferMinigame
         });
         collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSlider.value).ToString();
 
+        var containerVelocityLabel = CreateDebugLabel(
+            "ContainerMovementVelocityLabel",
+            "Carry velocity",
+            panelRect,
+            new Vector2(280f, -82f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        containerVelocityLabel.fontSize = 13;
+        var containerVelocityValue = CreateDebugLabel(
+            "ContainerMovementVelocityValue",
+            string.Empty,
+            panelRect,
+            new Vector2(510f, -82f),
+            new Vector2(45f, 24f),
+            TextAnchor.MiddleRight);
+        containerVelocityValue.fontSize = 13;
+        // Cubic mapping keeps low values adjustable while retaining the full 1000x debug range.
+        var containerVelocitySliderValue = Mathf.Pow(
+            liquidSimulation.ContainerMovementVelocityScale
+                / LiquidSimulation.MaximumContainerMovementVelocityScale,
+            1f / 3f);
+        var containerVelocitySlider = CreateDebugSlider(
+            "ContainerMovementVelocitySlider",
+            panelRect,
+            new Vector2(385f, -85f),
+            new Vector2(120f, 18f),
+            0f,
+            1f,
+            containerVelocitySliderValue,
+            false,
+            saveSettingsOnPointerUp: false);
+        containerVelocitySlider.onValueChanged.AddListener(normalized =>
+        {
+            liquidSimulation.ContainerMovementVelocityScale =
+                normalized * normalized * normalized
+                * LiquidSimulation.MaximumContainerMovementVelocityScale;
+            containerVelocityValue.text =
+                $"{liquidSimulation.ContainerMovementVelocityScale:F1}x";
+        });
+        containerVelocityValue.text =
+            $"{liquidSimulation.ContainerMovementVelocityScale:F1}x";
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",
             panelRect,
-            new Vector2(10f, -82f),
+            new Vector2(10f, -116f),
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;

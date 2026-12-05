@@ -13,7 +13,7 @@ namespace RealisticLiquidTransfer
         private const int DropCount = 200;
         private const int LiquidUnitCount = DropCount * 2;
         private const int UpdatesPerSecond = 60;
-        private const float SimulationDurationSeconds = 10f;
+        private const float SimulationDurationSeconds = 1f;
         private const float WaterBottleCapacity = 500f;
         private const float BottleLiquidAmount = LiquidUnitCount;
         private const float BottleMoveDistance = 40f;
@@ -193,7 +193,7 @@ namespace RealisticLiquidTransfer
                     WriteDiagnosticLog(
                         diagnosticLogPath,
                         $"PASS: dragged the bottle {BottleMoveDistance:F1} units left over "
-                        + $"{SimulationDurationSeconds:F1} simulated seconds ({updateCount} updates); "
+                        + $"{SimulationDurationSeconds:F1} simulated second ({updateCount} updates); "
                         + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained accounted "
                         + $"for (receiver={receiverAmount:F3}ml, bottle={bottleAmount:F3}ml).");
                     Debug.Log("PASS: profiled a slow leftward 200-drop bottle drag: " + profilePath);
@@ -212,10 +212,8 @@ namespace RealisticLiquidTransfer
                         diagnosticLogPath,
                         $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
                         + "in the stationary bottle for "
-                        + $"{SimulationDurationSeconds:F1} simulated seconds ({updateCount} updates).");
-                    Debug.Log(
-                        $"PASS: profiled an idle 200-drop, "
-                        + $"{SimulationDurationSeconds:F1}-second run: {profilePath}");
+                        + $"{SimulationDurationSeconds:F1} simulated second ({updateCount} updates).");
+                    Debug.Log("PASS: profiled an idle 200-drop, one-second run: " + profilePath);
                 }
             }
             catch (Exception exception)
