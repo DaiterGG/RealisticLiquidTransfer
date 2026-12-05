@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$CapturePath,
+    [string[]]$CapturePath,
     [string]$OutputPath,
     [string]$ModIdentifier = 'RealisticLiquidTransfer',
     [ValidateRange(1, 100)]
@@ -17,7 +17,7 @@ $generatedDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidP
 $outputDirectory = Join-Path $repositoryRoot 'obj\unity-profiler-reports'
 $sourcePath = Join-Path $PSScriptRoot 'UnityProfilerReportExporter.cs'
 
-if ([string]::IsNullOrWhiteSpace($CapturePath)) {
+if ($null -eq $CapturePath -or $CapturePath.Count -eq 0 -or [string]::IsNullOrWhiteSpace($CapturePath[0])) {
     $captureDirectory = Join-Path $repositoryRoot 'obj\unity-profiler-captures'
     $capture = Get-ChildItem -LiteralPath $captureDirectory -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '\.data(?:\.raw)?$' } |
@@ -27,17 +27,25 @@ if ([string]::IsNullOrWhiteSpace($CapturePath)) {
         throw "No Unity Profiler .data or .data.raw capture found in '$captureDirectory'. Pass -CapturePath with a saved capture."
     }
 
-    $resolvedCapturePath = $capture.FullName
+    $resolvedCapturePaths = @($capture.FullName)
 }
 else {
-    $resolvedCapturePath = (Resolve-Path -LiteralPath $CapturePath -ErrorAction Stop).Path
-    if (Test-Path -LiteralPath $resolvedCapturePath -PathType Container) {
-        throw "CapturePath must name a Unity Profiler .data file, not a directory: $resolvedCapturePath"
-    }
+    $resolvedCapturePaths = @(
+        foreach ($path in $CapturePath) {
+            $resolvedPath = (Resolve-Path -LiteralPath $path -ErrorAction Stop).Path
+            if (Test-Path -LiteralPath $resolvedPath -PathType Container) {
+                throw "CapturePath must name a Unity Profiler .data file, not a directory: $resolvedPath"
+            }
+
+            $resolvedPath
+        }
+    )
 }
 
-if ($resolvedCapturePath -notmatch '(?i)\.data(?:\.raw)?$') {
-    throw "CapturePath must be a Unity Profiler .data or .data.raw capture: $resolvedCapturePath"
+foreach ($resolvedCapturePath in $resolvedCapturePaths) {
+    if ($resolvedCapturePath -notmatch '(?i)\.data(?:\.raw)?$') {
+        throw "CapturePath must be a Unity Profiler .data or .data.raw capture: $resolvedCapturePath"
+    }
 }
 if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
     throw "Profiler report exporter source was not found: $sourcePath"
@@ -66,7 +74,10 @@ if (Test-Path -LiteralPath $generatedDirectory) {
 New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $generatedSource = Join-Path $generatedDirectory 'UnityProfilerReportExporter.cs'
-$captureName = [System.IO.Path]::GetFileNameWithoutExtension($resolvedCapturePath)
+$captureName = [System.IO.Path]::GetFileNameWithoutExtension($resolvedCapturePaths[0])
+if ($resolvedCapturePaths.Count -gt 1) {
+    $captureName += "-$($resolvedCapturePaths.Count)-segments"
+}
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $reportPath = Join-Path $outputDirectory "$captureName-$ModIdentifier-report.md"
 }
@@ -86,41 +97,84 @@ $methodCsvPath = "$reportBasePath-methods.csv"
 $frameCsvPath = "$reportBasePath-frames.csv"
 $exportCsvPath = "$reportBasePath-export.csv"
 $unityLogPath = "$reportBasePath-unity.log"
+$temporaryExportPaths = [System.Collections.Generic.List[string]]::new()
 
 try {
     Copy-Item -LiteralPath $sourcePath -Destination $generatedSource -Force
-    $unityArguments = @(
-        'run',
-        $unityProjectPath,
-        '--editor-path',
-        $UnityEditorPath,
-        '--timeout',
-        '300',
-        '--log-file',
-        $unityLogPath,
-        '--no-tail',
-        '--',
-        '-nographics',
-        '-executeMethod',
-        'RealisticLiquidTransfer.UnityProfilerReportExporter.Run',
-        '-profileCapture',
-        $resolvedCapturePath,
-        '-profileCsv',
-        $exportCsvPath,
-        '-modIdentifier',
-        $ModIdentifier
-    )
-    & $unityCli.Source @unityArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Unity exited with code $LASTEXITCODE while reading the profiler capture. See: $unityLogPath"
-    }
-    if (-not (Test-Path -LiteralPath $exportCsvPath -PathType Leaf)) {
-        throw "Unity did not export profiler rows. See: $unityLogPath"
+    $allRows = [System.Collections.Generic.List[object]]::new()
+    $frameOffset = 0
+    for ($captureIndex = 0; $captureIndex -lt $resolvedCapturePaths.Count; $captureIndex++) {
+        $resolvedCapturePath = $resolvedCapturePaths[$captureIndex]
+        $captureLogPath = if ($resolvedCapturePaths.Count -eq 1) {
+            $unityLogPath
+        }
+        else {
+            "$reportBasePath-segment-$('{0:D3}' -f ($captureIndex + 1))-unity.log"
+        }
+        $segmentExportPath = if ($resolvedCapturePaths.Count -eq 1) {
+            $exportCsvPath
+        }
+        else {
+            $temporaryExportPaths.Add(
+                "$reportBasePath-segment-$('{0:D3}' -f ($captureIndex + 1))-export.csv")
+            $temporaryExportPaths[$temporaryExportPaths.Count - 1]
+        }
+        $unityArguments = @(
+            'run',
+            $unityProjectPath,
+            '--editor-path',
+            $UnityEditorPath,
+            '--timeout',
+            '300',
+            '--log-file',
+            $captureLogPath,
+            '--no-tail',
+            '--',
+            '-nographics',
+            '-profiler-maxusedmemory',
+            '2147483647',
+            '-executeMethod',
+            'RealisticLiquidTransfer.UnityProfilerReportExporter.Run',
+            '-profileCapture',
+            $resolvedCapturePath,
+            '-profileCsv',
+            $segmentExportPath,
+            '-modIdentifier',
+            $ModIdentifier
+        )
+        & $unityCli.Source @unityArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unity exited with code $LASTEXITCODE while reading '$resolvedCapturePath'. See: $captureLogPath"
+        }
+        if (-not (Test-Path -LiteralPath $segmentExportPath -PathType Leaf)) {
+            throw "Unity did not export profiler rows for '$resolvedCapturePath'. See: $captureLogPath"
+        }
+
+        $segmentRows = @(Import-Csv -LiteralPath $segmentExportPath)
+        if ($segmentRows.Count -eq 0) {
+            throw "Unity profiler export is empty for '$resolvedCapturePath': $segmentExportPath"
+        }
+        $segmentFrameCount = [int](($segmentRows | Measure-Object -Property Frame -Maximum).Maximum) + 1
+        foreach ($row in $segmentRows) {
+            $allRows.Add([pscustomobject]@{
+                Capture = [System.IO.Path]::GetFileName($resolvedCapturePath)
+                Frame = [int]$row.Frame + $frameOffset
+                Thread = [string]$row.Thread
+                Method = [string]$row.Method
+                CallPath = [string]$row.CallPath
+                Calls = [string]$row.Calls
+                TotalTimeMs = [string]$row.TotalTimeMs
+                SelfTimeMs = [string]$row.SelfTimeMs
+                AllocatedBytes = [string]$row.AllocatedBytes
+            })
+        }
+
+        $frameOffset += $segmentFrameCount
     }
 
-    $rows = @(Import-Csv -LiteralPath $exportCsvPath)
-    if ($rows.Count -eq 0) {
-        throw "Unity profiler export is empty: $exportCsvPath"
+    $rows = @($allRows)
+    if ($resolvedCapturePaths.Count -gt 1) {
+        $rows | Export-Csv -LiteralPath $exportCsvPath -NoTypeInformation -Encoding UTF8
     }
 
     $invariantCulture = [System.Globalization.CultureInfo]::InvariantCulture
@@ -138,6 +192,7 @@ try {
         }
 
         [pscustomobject]@{
+            Capture = [string]$first.Capture
             Frame = [int]$first.Frame
             Thread = [string]$first.Thread
             Method = [string]$first.Method
@@ -196,7 +251,7 @@ try {
     $reportLines = [System.Collections.Generic.List[string]]::new()
     $reportLines.Add("# Unity Profiler report: $ModIdentifier")
     $reportLines.Add('')
-    $reportLines.Add("- Capture: ``$resolvedCapturePath``")
+    $reportLines.Add("- Capture(s): $($resolvedCapturePaths -join ', ')")
     $reportLines.Add("- Frames with matching samples: $frameCount")
     $reportLines.Add("- Matching method rows: $($rows.Count)")
     $reportLines.Add("- Unique methods: $($methodSummaries.Count)")
@@ -266,6 +321,11 @@ try {
     Write-Output "Per-frame details: $frameCsvPath"
 }
 finally {
+    foreach ($temporaryExportPath in $temporaryExportPaths) {
+        if (Test-Path -LiteralPath $temporaryExportPath -PathType Leaf) {
+            Remove-Item -LiteralPath $temporaryExportPath -Force
+        }
+    }
     foreach ($path in @($generatedSource, "$generatedSource.meta")) {
         if (Test-Path -LiteralPath $path -PathType Leaf) {
             Remove-Item -LiteralPath $path -Force

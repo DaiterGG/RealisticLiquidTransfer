@@ -154,32 +154,45 @@ namespace RealisticLiquidTransfer
                     Directory.CreateDirectory(profileDirectory);
                 }
 
-                ProfilerDriver.deepProfiling = true;
-                ProfilerDriver.enabled = true;
-                Profiler.logFile = profilePath;
-                Profiler.enableBinaryLog = true;
-                Profiler.enabled = true;
-                if (!ProfilerDriver.deepProfiling || !Profiler.enabled)
-                {
-                    throw new InvalidOperationException("Unity Deep Profile could not be enabled.");
-                }
-
                 var updateDeltaTime = 1f / UpdatesPerSecond;
                 var updateCount = durationSeconds * UpdatesPerSecond;
                 var initialBottlePosition = bottle.anchoredPosition;
-                for (var update = 0; update < updateCount; update++)
+                ProfilerDriver.deepProfiling = true;
+                var profilePaths = new System.Collections.Generic.List<string>();
+                for (var segmentIndex = 0; segmentIndex < durationSeconds; segmentIndex++)
                 {
-                    if (moveBottleLeft)
+                    var segmentPath = GetProfileSegmentPath(
+                        profilePath,
+                        segmentIndex,
+                        durationSeconds);
+                    ProfilerDriver.enabled = true;
+                    Profiler.logFile = segmentPath;
+                    Profiler.enableBinaryLog = true;
+                    Profiler.enabled = true;
+                    if (!ProfilerDriver.deepProfiling || !Profiler.enabled)
                     {
-                        bottle.anchoredPosition = initialBottlePosition
-                            + Vector2.left * (BottleMoveDistance * (update + 1f) / updateCount);
+                        throw new InvalidOperationException("Unity Deep Profile could not be enabled.");
                     }
 
-                    simulation.Tick(updateDeltaTime);
+                    var firstUpdate = segmentIndex * UpdatesPerSecond;
+                    var lastUpdate = Math.Min(updateCount, firstUpdate + UpdatesPerSecond);
+                    for (var update = firstUpdate; update < lastUpdate; update++)
+                    {
+                        if (moveBottleLeft)
+                        {
+                            bottle.anchoredPosition = initialBottlePosition
+                                + Vector2.left
+                                * (BottleMoveDistance * (update + 1f) / updateCount);
+                        }
+
+                        simulation.Tick(updateDeltaTime);
+                    }
+
+                    Profiler.enabled = false;
+                    ProfilerDriver.enabled = false;
+                    profilePaths.Add(segmentPath);
                 }
 
-                Profiler.enabled = false;
-                ProfilerDriver.enabled = false;
                 var remainingUnits = simulation.Count;
                 var receiverAmount = simulation.GetContainerLiquidAmount(0);
                 var bottleAmount = simulation.GetContainerLiquidAmount(1);
@@ -207,9 +220,12 @@ namespace RealisticLiquidTransfer
                         diagnosticLogPath,
                         $"PASS: dragged the bottle {BottleMoveDistance:F1} units left over "
                         + $"{durationSeconds:F1} simulated seconds ({updateCount} updates); "
-                        + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained accounted "
-                        + $"for (receiver={receiverAmount:F3}ml, bottle={bottleAmount:F3}ml).");
-                    Debug.Log("PASS: profiled a slow leftward 200-drop bottle drag: " + profilePath);
+                        + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
+                        + $"accounted for (receiver={receiverAmount:F3}ml, "
+                        + $"bottle={bottleAmount:F3}ml).");
+                    Debug.Log(
+                        $"PASS: profiled a slow leftward 200-drop bottle drag over "
+                        + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
                 }
                 else
                 {
@@ -224,9 +240,11 @@ namespace RealisticLiquidTransfer
                     WriteDiagnosticLog(
                         diagnosticLogPath,
                         $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
-                        + "in the stationary bottle for "
-                        + $"{durationSeconds:F1} simulated seconds ({updateCount} updates).");
-                    Debug.Log("PASS: profiled an idle 200-drop, one-second run: " + profilePath);
+                        + $"in the stationary bottle for {durationSeconds:F1} simulated "
+                        + $"seconds ({updateCount} updates).");
+                    Debug.Log(
+                        $"PASS: profiled an idle 200-drop bottle run for "
+                        + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
                 }
             }
             catch (Exception exception)
@@ -258,9 +276,33 @@ namespace RealisticLiquidTransfer
                 {
                     UnityEngine.Object.DestroyImmediate(canvasObject);
                 }
+
+                EditorApplication.Exit(exitCode);
+            }
+        }
+
+        private static string GetProfileSegmentPath(
+            string profilePath,
+            int segmentIndex,
+            int segmentCount)
+        {
+            if (segmentCount == 1)
+            {
+                return profilePath;
             }
 
-            EditorApplication.Exit(exitCode);
+            const string rawExtension = ".data.raw";
+            var pathWithoutExtension = profilePath.EndsWith(
+                rawExtension,
+                StringComparison.OrdinalIgnoreCase)
+                ? profilePath.Substring(0, profilePath.Length - rawExtension.Length)
+                : Path.Combine(
+                    Path.GetDirectoryName(profilePath),
+                    Path.GetFileNameWithoutExtension(profilePath));
+            return pathWithoutExtension
+                + "-segment-"
+                + (segmentIndex + 1).ToString("D3")
+                + rawExtension;
         }
 
         private static double EstimateArea(Vector2[] points)

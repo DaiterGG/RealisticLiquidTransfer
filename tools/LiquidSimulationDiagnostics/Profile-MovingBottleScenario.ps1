@@ -56,6 +56,16 @@ New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $resultDirectory -Force | Out-Null
 $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $capturePath = Join-Path $resultDirectory "$scenarioName-$timestamp.data.raw"
+$capturePaths = @()
+if ($DurationSeconds -eq 1) {
+    $capturePaths = @($capturePath)
+}
+else {
+    $captureStem = $capturePath.Substring(0, $capturePath.Length - '.data.raw'.Length)
+    for ($segment = 1; $segment -le $DurationSeconds; $segment++) {
+        $capturePaths += "$captureStem-segment-$('{0:D3}' -f $segment).data.raw"
+    }
+}
 $diagnosticLogPath = Join-Path $resultDirectory "$scenarioName-$timestamp-diagnostics.log"
 $unityLogPath = Join-Path $resultDirectory "$scenarioName-$timestamp-unity.log"
 $reportPath = Join-Path $resultDirectory "$scenarioName-$timestamp-report.md"
@@ -108,6 +118,8 @@ try {
         '--no-tail',
         '--',
         '-nographics',
+        '-profiler-maxusedmemory',
+        '2147483647',
         '-executeMethod',
         'RealisticLiquidTransfer.LiquidSimulationProfilerRunner.Run',
         '-diagnosticLog',
@@ -130,23 +142,25 @@ try {
     if ((Get-Content -LiteralPath $diagnosticLogPath -Raw) -notmatch '(?m)^PASS:') {
         throw "The moving-bottle diagnostic did not pass. See: $diagnosticLogPath"
     }
-    if (-not (Test-Path -LiteralPath $capturePath -PathType Leaf)) {
-        throw "Unity did not create a profiler capture: $capturePath"
-    }
-    if ((Get-Item -LiteralPath $capturePath).Length -le 0) {
-        throw "Unity created an empty profiler capture: $capturePath"
+    foreach ($segmentPath in $capturePaths) {
+        if (-not (Test-Path -LiteralPath $segmentPath -PathType Leaf)) {
+            throw "Unity did not create a profiler capture segment: $segmentPath"
+        }
+        if ((Get-Item -LiteralPath $segmentPath).Length -le 0) {
+            throw "Unity created an empty profiler capture segment: $segmentPath"
+        }
     }
     if ($scenarioExitCode -ne 0) {
         Write-Warning "Unity exited with code $scenarioExitCode after writing PASS and a valid capture. Continuing report export; see $unityLogPath"
     }
 
     & $reportScript `
-        -CapturePath $capturePath `
+        -CapturePath $capturePaths `
         -OutputPath $reportPath `
         -ModIdentifier 'LiquidSimulation.' `
         -UnityEditorPath $UnityEditorPath
 
-    Write-Output "Profiler capture: $capturePath"
+    Write-Output "Profiler captures: $($capturePaths -join ', ')"
     Write-Output "Diagnostic log: $diagnosticLogPath"
     Write-Output "Unity log: $unityLogPath"
     Write-Output "Report: $reportPath"
