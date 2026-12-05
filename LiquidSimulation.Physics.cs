@@ -8,6 +8,9 @@ internal sealed partial class LiquidSimulation
     private const int DropCollisionGroupCount = 3;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
+    private readonly Vector2[] containerMovementVelocities = new Vector2[MaximumDrops];
+    private readonly Vector2[] lastContainerMovementVelocities = new Vector2[MaximumDrops];
+    private readonly byte[] lastContainerMovementAssignments = new byte[MaximumDrops];
     private readonly byte[] dropCollisionGroupByMembership = new byte[4];
     private readonly int[] dropCollisionIndices = new int[MaximumDrops];
     private readonly int[] dropCollisionGroupCounts = new int[DropCollisionGroupCount];
@@ -15,6 +18,7 @@ internal sealed partial class LiquidSimulation
     private readonly int[] dropCollisionGroupCursors = new int[DropCollisionGroupCount];
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
+    private float elapsedSinceLastPhysicsStep;
 
     internal void Tick(float deltaTime)
     {
@@ -26,6 +30,7 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+        elapsedSinceLastPhysicsStep += deltaTime;
         for (var drop = 0; drop < count; drop++)
         {
             frameStartPositions[drop] = positions[drop];
@@ -44,7 +49,8 @@ internal sealed partial class LiquidSimulation
         simulationTime = Mathf.Min(simulationTime + deltaTime, FixedStep * 3f);
         if (simulationTime >= FixedStep)
         {
-            Step(FixedStep);
+            Step(FixedStep, elapsedSinceLastPhysicsStep);
+            elapsedSinceLastPhysicsStep = 0f;
             simulationTime -= FixedStep;
         }
 
@@ -69,7 +75,7 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void Step(float deltaTime)
+    private void Step(float deltaTime, float movementElapsedTime)
     {
         foreach (var container in containers)
         {
@@ -79,6 +85,9 @@ internal sealed partial class LiquidSimulation
                 geometryCorrectionNeeded = true;
             }
         }
+
+        BuildDropCollisionGroups();
+        ApplyContainerPoseChanges(movementElapsedTime);
 
         var velocityRampRatio = Mathf.Lerp(
             0f,
@@ -91,9 +100,9 @@ internal sealed partial class LiquidSimulation
             velocities[i] *= velocityRampRatio;
             velocities[i] *= DropDamping;
             positions[i] += velocities[i] * deltaTime;
+            velocities[i] += containerMovementVelocities[i];
         }
 
-        BuildDropCollisionGroups();
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
             ResolveDropCollisions();
@@ -102,6 +111,71 @@ internal sealed partial class LiquidSimulation
         ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
+    }
+
+    private void ApplyContainerPoseChanges(float movementElapsedTime)
+    {
+        var movementDuration = movementElapsedTime > Mathf.Epsilon
+            ? movementElapsedTime
+            : FixedStep;
+        var firstContainerMoved = containers[0].HasUnappliedPhysicsPose;
+        var secondContainerMoved = containers[1].HasUnappliedPhysicsPose;
+        for (var drop = 0; drop < count; drop++)
+        {
+            containerMovementVelocities[drop] = Vector2.zero;
+            var memberships = containerMemberships[drop];
+            var assignment = memberships < dropCollisionGroupByMembership.Length
+                ? dropCollisionGroupByMembership[memberships]
+                : (byte)0;
+            if (assignment == 0)
+            {
+                lastContainerMovementVelocities[drop] = Vector2.zero;
+                lastContainerMovementAssignments[drop] = 0;
+                continue;
+            }
+
+            var container = containers[assignment - 1];
+            var containerMoved = assignment == 1
+                ? firstContainerMoved
+                : secondContainerMoved;
+            if (!containerMoved)
+            {
+                lastContainerMovementVelocities[drop] = Vector2.zero;
+                lastContainerMovementAssignments[drop] = 0;
+                continue;
+            }
+
+            var previousPosition = positions[drop];
+            var currentPosition =
+                container.TransformPointFromPreviousPhysicsPose(previousPosition);
+            var displacement = currentPosition - previousPosition;
+            positions[drop] = currentPosition;
+            frameStartPositions[drop] = currentPosition;
+
+            var relativeVelocity = velocities[drop];
+            if (lastContainerMovementAssignments[drop] == assignment)
+            {
+                relativeVelocity -= lastContainerMovementVelocities[drop];
+            }
+
+            velocities[drop] =
+                container.TransformVectorFromPreviousPhysicsPose(relativeVelocity);
+            containerMovementVelocities[drop] = displacement / movementDuration;
+            lastContainerMovementVelocities[drop] = containerMovementVelocities[drop];
+            lastContainerMovementAssignments[drop] = assignment;
+        }
+
+        foreach (var container in containers)
+        {
+            container.CommitPhysicsPose();
+        }
+    }
+
+    private void ResetContainerMotionForDrop(int drop)
+    {
+        containerMovementVelocities[drop] = Vector2.zero;
+        lastContainerMovementVelocities[drop] = Vector2.zero;
+        lastContainerMovementAssignments[drop] = 0;
     }
 
     private void BuildDropCollisionGroups()
@@ -742,6 +816,11 @@ internal sealed partial class LiquidSimulation
                 positions[drop] = positions[count];
                 previousPositions[drop] = previousPositions[count];
                 velocities[drop] = velocities[count];
+                containerMovementVelocities[drop] = containerMovementVelocities[count];
+                lastContainerMovementVelocities[drop] =
+                    lastContainerMovementVelocities[count];
+                lastContainerMovementAssignments[drop] =
+                    lastContainerMovementAssignments[count];
                 dropIds[drop] = dropIds[count];
                 dropVolumes[drop] = dropVolumes[count];
                 containerMemberships[drop] = containerMemberships[count];
@@ -810,6 +889,19 @@ internal sealed partial class LiquidSimulation
         return Approximately(new Vector2(first.x, first.y),
             new Vector2(second.x, second.y))
             && Mathf.Approximately(first.z, second.z);
+    }
+
+    private static bool Approximately(Matrix4x4 first, Matrix4x4 second)
+    {
+        for (var element = 0; element < 16; element++)
+        {
+            if (!Mathf.Approximately(first[element], second[element]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private float GetDropRadius(int index)
@@ -891,7 +983,12 @@ internal sealed partial class LiquidSimulation
         private Vector2 previousAnchoredPosition;
         private float previousRotation;
         private Vector3 previousScale;
+        private Matrix4x4 previousBoundaryLocalToRootMatrix;
+        private Matrix4x4 currentLocalToRootMatrix;
+        private Matrix4x4 previousPhysicsLocalToRootMatrix;
+        private Matrix4x4 previousPhysicsRootToLocalMatrix;
         private bool poseInitialized;
+        private bool physicsPoseInitialized;
         private bool movedLastFrame;
         private bool movedPending;
         private bool suppressStopFrame;
@@ -924,6 +1021,8 @@ internal sealed partial class LiquidSimulation
         internal Vector2 Center { get; private set; }
         internal bool HasMovedThisFrame { get; private set; }
         internal bool FirstStoppedFrame { get; private set; }
+        internal bool HasUnappliedPhysicsPose =>
+            !currentLocalToRootMatrix.Equals(previousPhysicsLocalToRootMatrix);
         internal bool HasOpening { get; private set; }
         internal Vector2 OpeningStart { get; private set; }
         internal Vector2 OpeningEnd { get; private set; }
@@ -931,6 +1030,32 @@ internal sealed partial class LiquidSimulation
         internal Vector2 PreviousOpeningEnd => previousOpeningEnd;
         internal bool HasPreviousOpening => previousOpeningInitialized;
         internal Vector2[] TransformedCenterWall => transformedCenterWall;
+
+        internal Vector2 TransformPointFromPreviousPhysicsPose(Vector2 point)
+        {
+            var localPoint = previousPhysicsRootToLocalMatrix.MultiplyPoint3x4(
+                new Vector3(point.x, point.y, 0f));
+            var transformedPoint =
+                currentLocalToRootMatrix.MultiplyPoint3x4(localPoint);
+            return new Vector2(transformedPoint.x, transformedPoint.y);
+        }
+
+        internal Vector2 TransformVectorFromPreviousPhysicsPose(Vector2 vector)
+        {
+            var localVector = previousPhysicsRootToLocalMatrix.MultiplyVector(
+                new Vector3(vector.x, vector.y, 0f));
+            var transformedVector =
+                currentLocalToRootMatrix.MultiplyVector(localVector);
+            return new Vector2(transformedVector.x, transformedVector.y);
+        }
+
+        internal void CommitPhysicsPose()
+        {
+            previousPhysicsLocalToRootMatrix = currentLocalToRootMatrix;
+            previousPhysicsRootToLocalMatrix =
+                previousPhysicsLocalToRootMatrix.inverse;
+            physicsPoseInitialized = true;
+        }
 
         internal Vector2 ToRootPoint(Vector2 localPoint)
         {
@@ -955,6 +1080,8 @@ internal sealed partial class LiquidSimulation
             var position = transform.anchoredPosition;
             var rotation = transform.localEulerAngles.z;
             var scale = transform.localScale;
+            var localToRootMatrix =
+                root.worldToLocalMatrix * transform.localToWorldMatrix;
             var movedAtFrameStart = HasMovedThisFrame;
             HasMovedThisFrame = false;
             FirstStoppedFrame = false;
@@ -962,7 +1089,10 @@ internal sealed partial class LiquidSimulation
             {
                 if (!Approximately(position, previousAnchoredPosition)
                     || !Mathf.Approximately(rotation, previousRotation)
-                    || !Approximately(scale, previousScale))
+                    || !Approximately(scale, previousScale)
+                    || !Approximately(
+                        localToRootMatrix,
+                        previousBoundaryLocalToRootMatrix))
                 {
                     HasMovedThisFrame = true;
                     movedLastFrame = true;
@@ -983,6 +1113,12 @@ internal sealed partial class LiquidSimulation
             previousAnchoredPosition = position;
             previousRotation = rotation;
             previousScale = scale;
+            previousBoundaryLocalToRootMatrix = localToRootMatrix;
+            currentLocalToRootMatrix = localToRootMatrix;
+            if (!physicsPoseInitialized)
+            {
+                CommitPhysicsPose();
+            }
 
             Center = ToRootPoint(Vector2.zero);
             Minimum = Vector2.zero;

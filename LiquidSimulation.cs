@@ -1251,6 +1251,7 @@ internal sealed partial class LiquidSimulation
             positions[transferredDrop] = destinationPosition;
             previousPositions[transferredDrop] = destinationPosition;
             velocities[transferredDrop] = outsideVelocity;
+            ResetContainerMotionForDrop(transferredDrop);
             dropIds[transferredDrop] = nextDropId++;
             dropVolumes[transferredDrop] = (byte)transferVolume;
             UpdateDropContainerMembership(transferredDrop);
@@ -1263,6 +1264,7 @@ internal sealed partial class LiquidSimulation
             positions[closestDrop] = destinationPosition;
             previousPositions[closestDrop] = destinationPosition;
             velocities[closestDrop] = outsideVelocity;
+            ResetContainerMotionForDrop(closestDrop);
             UpdateDropContainerMembership(closestDrop);
             dropColors[closestDrop] = GetDropColor(closestDrop);
         }
@@ -1419,6 +1421,7 @@ internal sealed partial class LiquidSimulation
         positions[count] = position;
         previousPositions[count] = position;
         velocities[count] = velocity;
+        ResetContainerMotionForDrop(count);
         dropIds[count] = nextDropId++;
         dropVolumes[count] = (byte)volume;
         var assignment = containerAssignment == 0

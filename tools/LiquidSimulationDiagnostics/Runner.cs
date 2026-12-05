@@ -25,6 +25,11 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float MovementMaximumFrameMovement = 12f;
     private const float MovementMaximumSourceRelativeDrift = 120f;
     private const float MovementMaximumTrackedSpeed = 400f;
+    private const float ContainerPoseCarryMaximumFrameMovement = 20f;
+    private const float ContainerPoseCarryMaximumSourceRelativeDrift = 170f;
+    private const float ContainerPoseCarryMaximumVelocity = 550f;
+    private const float ContainerPoseCarryPositionTolerance = 0.01f;
+    private const float ContainerPoseCarryVelocityTolerance = 0.1f;
     private const float MembershipMaximumFrameMovement = 35f;
     private const float MembershipMaximumSourceRelativeDrift = 35f;
     private const float MembershipMaximumVelocity = 1000f;
@@ -51,6 +56,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string DropCollisionAssignmentGroupsScenario =
         "drop-collision-assignment-groups";
+    private const string ContainerPoseCarryScenario = "container-pose-carries-drops";
     private const string DropContainerMembershipScenario = "drop-container-membership";
     private const string WallRecoveryPushScenario = "wall-recovery-push";
     private const string WaterBottleDownwardImpactScenario =
@@ -134,6 +140,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == DropContainerMembershipScenario)
             {
                 RunDropContainerMembershipScenario();
+                return;
+            }
+
+            if (scenario == ContainerPoseCarryScenario)
+            {
+                RunContainerPoseCarryScenario();
                 return;
             }
 
@@ -1677,6 +1689,407 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine("PASS: the outside drop crossed into and stayed in its assigned container.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunContainerPoseCarryScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{ContainerPoseCarryScenario}' started at {DateTime.Now:O}.");
+
+            var viewportSize = new Vector2(2400f, 1800f);
+            screenObject = new GameObject(
+                "ContainerPoseCarryDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            var screenObjectRoot = new GameObject(
+                "ContainerPoseCarryDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenObjectRoot.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject(
+                "ContainerPoseCarryDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+            var movingContainer = CreateContainer(
+                root,
+                "MovingClosedSquare",
+                new Vector2(480f, 480f));
+            var stationaryContainer = CreateContainer(
+                root,
+                "StationaryClosedSquare",
+                new Vector2(480f, 480f));
+            stationaryContainer.anchoredPosition = new Vector2(800f, 0f);
+            var boundary = new[]
+            {
+                new Vector2(-240f, -240f),
+                new Vector2(240f, -240f),
+                new Vector2(240f, 240f),
+                new Vector2(-240f, 240f),
+                new Vector2(-240f, -240f)
+            };
+            var water = new[]
+            {
+                new LiquidProfileEntry(
+                    "water",
+                    1f,
+                    new Color(0.16f, 0.5f, 0.95f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                movingContainer,
+                boundary,
+                100f,
+                stationaryContainer,
+                boundary,
+                100f,
+                1f,
+                0f,
+                water,
+                Array.Empty<LiquidProfileEntry>(),
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (initialDrops.Length != 1
+                || initialDrops[0].ContainerMemberships != 1
+                || initialDrops[0].ContainerAssignment != 1)
+            {
+                throw new InvalidOperationException(
+                    "The pose-carry fixture must start with one drop owned by the moving container.");
+            }
+
+            var dropId = initialDrops[0].Id;
+            var lastDrop = initialDrops[0];
+            var initialSourceLocalPosition = GetSourceLocalPosition(
+                root,
+                movingContainer,
+                lastDrop.Position);
+            var lastSourceLocalPosition = initialSourceLocalPosition;
+            var removed = false;
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var frame = 0;
+            var previousFramePosition = lastDrop.Position;
+
+            WriteLine(
+                $"initial frame=0 t=0.000 id={dropId} "
+                + $"memberships={lastDrop.ContainerMemberships} "
+                + $"owner={lastDrop.ContainerAssignment} "
+                + $"position=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
+                + $"velocity=({lastDrop.Velocity.x:F3},{lastDrop.Velocity.y:F3}) "
+                + $"sourceLocal=({lastSourceLocalPosition.x:F3},"
+                + $"{lastSourceLocalPosition.y:F3}) removed=false.");
+
+            void TraceFrame(string phase)
+            {
+                var drops = simulation.CaptureDropSnapshots();
+                if (drops.Length > 1)
+                {
+                    throw new InvalidOperationException(
+                        $"Expected one tracked drop, but found {drops.Length}.");
+                }
+
+                if (drops.Length == 0)
+                {
+                    var position = lastDrop.Position;
+                    var velocity = lastDrop.Velocity;
+                    var memberships = lastDrop.ContainerMemberships;
+                    var owner = lastDrop.ContainerAssignment;
+                    if (!removed && simulation.TryGetLastOffscreenRemovedDropState(
+                            dropId,
+                            out var removedPosition,
+                            out var removedVelocity,
+                            out var removedMemberships,
+                            out var removedOwner))
+                    {
+                        position = removedPosition;
+                        velocity = removedVelocity;
+                        memberships = removedMemberships;
+                        owner = removedOwner;
+                        lastSourceLocalPosition = GetSourceLocalPosition(
+                            root,
+                            movingContainer,
+                            position);
+                    }
+
+                    removed = true;
+                    WriteLine(
+                        $"trace frame={frame:D3} t={frame * LiquidSimulation.FixedStep:F3}s "
+                        + $"phase={phase} id={dropId} memberships={memberships} owner={owner} "
+                        + $"position=({position.x:F3},{position.y:F3}) "
+                        + $"velocity=({velocity.x:F3},{velocity.y:F3}) "
+                        + $"sourceLocal=({lastSourceLocalPosition.x:F3},"
+                        + $"{lastSourceLocalPosition.y:F3}) removed=true.");
+                    return;
+                }
+
+                lastDrop = drops[0];
+                lastSourceLocalPosition = GetSourceLocalPosition(
+                    root,
+                    movingContainer,
+                    lastDrop.Position);
+                var frameMovement = Vector2.Distance(
+                    lastDrop.Position,
+                    previousFramePosition);
+                var sourceRelativeDrift = Vector2.Distance(
+                    initialSourceLocalPosition,
+                    lastSourceLocalPosition);
+                maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                maximumSourceRelativeDrift = Mathf.Max(
+                    maximumSourceRelativeDrift,
+                    sourceRelativeDrift);
+                maximumVelocity = Mathf.Max(maximumVelocity, lastDrop.Velocity.magnitude);
+                previousFramePosition = lastDrop.Position;
+                WriteLine(
+                    $"trace frame={frame:D3} t={frame * LiquidSimulation.FixedStep:F3}s "
+                    + $"phase={phase} id={dropId} "
+                    + $"memberships={lastDrop.ContainerMemberships} "
+                    + $"owner={lastDrop.ContainerAssignment} "
+                    + $"position=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
+                    + $"velocity=({lastDrop.Velocity.x:F3},{lastDrop.Velocity.y:F3}) "
+                    + $"sourceLocal=({lastSourceLocalPosition.x:F3},"
+                    + $"{lastSourceLocalPosition.y:F3}) "
+                    + $"frameMovement={frameMovement:F3} "
+                    + $"sourceRelativeDrift={sourceRelativeDrift:F3} removed=false.");
+            }
+
+            void Advance(string phase)
+            {
+                simulation.Tick(LiquidSimulation.FixedStep);
+                frame++;
+                TraceFrame(phase);
+            }
+
+            var totalFrames = Mathf.RoundToInt(16f / LiquidSimulation.FixedStep);
+            for (var settleFrame = 0; settleFrame < 70; settleFrame++)
+            {
+                Advance("settle");
+            }
+
+            var testLocalPosition = new Vector2(-150f, -150f);
+            var startPosition = GetRootPosition(
+                root,
+                movingContainer.TransformPoint(testLocalPosition));
+            if (!simulation.SetDropKinematicsForDiagnostics(
+                    dropId,
+                    startPosition,
+                    Vector2.zero))
+            {
+                throw new InvalidOperationException("Could not position the tracked drop for calibration.");
+            }
+
+            WriteLine(
+                $"fixture reposition id={dropId} sourceLocal="
+                + $"({testLocalPosition.x:F3},{testLocalPosition.y:F3}) "
+                + $"from=({lastDrop.Position.x:F3},{lastDrop.Position.y:F3}) "
+                + $"to=({startPosition.x:F3},{startPosition.y:F3}).");
+            previousFramePosition = startPosition;
+            Advance("stationary-calibration");
+            var calibration = simulation.CaptureDropSnapshots();
+            if (calibration.Length != 1)
+            {
+                throw new InvalidOperationException("The tracked drop was removed during calibration.");
+            }
+
+            var calibrationDisplacement = calibration[0].Position - startPosition;
+            var calibrationVelocity = calibration[0].Velocity;
+            var targetPositions = new[]
+            {
+                new Vector2(4f, 2f),
+                new Vector2(7f, -1f),
+                new Vector2(8f, 0f)
+            };
+            var targetAngles = new[] { 0f, 2f, 4f };
+            var maximumPositionError = 0f;
+            var maximumVelocityError = 0f;
+            for (var pose = 0; pose < targetPositions.Length; pose++)
+            {
+                startPosition = GetRootPosition(
+                    root,
+                    movingContainer.TransformPoint(testLocalPosition));
+                var priorAngle = movingContainer.localEulerAngles.z;
+                var rotationDelta = Mathf.DeltaAngle(priorAngle, targetAngles[pose]);
+                var inputVelocity = new Vector2(24f, -13f);
+                var expectedRotatedVelocity3 = Quaternion.Euler(
+                    0f,
+                    0f,
+                    rotationDelta) * new Vector3(inputVelocity.x, inputVelocity.y, 0f);
+                var expectedRotatedVelocity = new Vector2(
+                    expectedRotatedVelocity3.x,
+                    expectedRotatedVelocity3.y);
+
+                if (!simulation.SetDropKinematicsForDiagnostics(
+                        dropId,
+                        startPosition,
+                        expectedRotatedVelocity))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not position the tracked drop for pose {pose} calibration.");
+                }
+
+                Advance($"pose-{pose}-velocity-control");
+                var control = simulation.CaptureDropSnapshots();
+                if (control.Length != 1)
+                {
+                    throw new InvalidOperationException(
+                        $"The tracked drop was removed during pose {pose} control.");
+                }
+
+                var controlDisplacement = control[0].Position - startPosition;
+                var controlVelocity = control[0].Velocity;
+                if (!simulation.SetDropKinematicsForDiagnostics(
+                        dropId,
+                        startPosition,
+                        inputVelocity))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not reset the tracked drop for pose {pose}.");
+                }
+
+                previousFramePosition = startPosition;
+                movingContainer.anchoredPosition = targetPositions[pose];
+                movingContainer.localEulerAngles = new Vector3(
+                    0f,
+                    0f,
+                    targetAngles[pose]);
+                simulation.RefreshContainerGeometry(movingContainer);
+                var expectedCarriedPosition = GetRootPosition(
+                    root,
+                    movingContainer.TransformPoint(testLocalPosition));
+                var inducedVelocity =
+                    (expectedCarriedPosition - startPosition) / LiquidSimulation.FixedStep;
+                Advance($"pose-{pose}-carry");
+
+                var carriedDrops = simulation.CaptureDropSnapshots();
+                if (carriedDrops.Length != 1)
+                {
+                    throw new InvalidOperationException(
+                        $"The tracked drop was removed during pose {pose} carry.");
+                }
+
+                var expectedPosition = expectedCarriedPosition + controlDisplacement;
+                var expectedVelocity = controlVelocity + inducedVelocity;
+                var actualPosition = carriedDrops[0].Position;
+                var actualVelocity = carriedDrops[0].Velocity;
+                var positionError = Vector2.Distance(actualPosition, expectedPosition);
+                var velocityError = Vector2.Distance(actualVelocity, expectedVelocity);
+                maximumPositionError = Mathf.Max(maximumPositionError, positionError);
+                maximumVelocityError = Mathf.Max(maximumVelocityError, velocityError);
+                var expectedLocalPosition = GetSourceLocalPosition(
+                    root,
+                    movingContainer,
+                    expectedPosition);
+                var actualLocalPosition = GetSourceLocalPosition(
+                    root,
+                    movingContainer,
+                    actualPosition);
+                var localPositionError =
+                    Vector2.Distance(actualLocalPosition, expectedLocalPosition);
+                WriteLine(
+                    $"pose-check index={pose} angleDelta={rotationDelta:F3}deg "
+                    + $"expectedLocal=({expectedLocalPosition.x:F4},"
+                    + $"{expectedLocalPosition.y:F4}) "
+                    + $"actualLocal=({actualLocalPosition.x:F4},"
+                    + $"{actualLocalPosition.y:F4}) "
+                    + $"positionError={positionError:F5}px "
+                    + $"localPositionError={localPositionError:F5}px "
+                    + $"velocityError={velocityError:F5}px/s "
+                    + $"inducedVelocity=({inducedVelocity.x:F3},"
+                    + $"{inducedVelocity.y:F3})px/s.");
+                if (positionError > ContainerPoseCarryPositionTolerance
+                    || localPositionError > ContainerPoseCarryPositionTolerance
+                    || velocityError > ContainerPoseCarryVelocityTolerance
+                    || carriedDrops[0].ContainerMemberships != 1
+                    || carriedDrops[0].ContainerAssignment != 1)
+                {
+                    throw new InvalidOperationException(
+                        $"Container pose {pose} did not preserve the local drop pose and velocity: "
+                        + $"positionError={positionError:F5}px, "
+                        + $"localPositionError={localPositionError:F5}px, "
+                        + $"velocityError={velocityError:F5}px/s, "
+                        + $"membership={carriedDrops[0].ContainerMemberships}, "
+                        + $"owner={carriedDrops[0].ContainerAssignment}.");
+                }
+            }
+
+            while (frame < totalFrames)
+            {
+                Advance("settle-after-motion");
+            }
+
+            WriteLine(
+                $"Observed maxima over {frame} fixed steps "
+                + $"({frame * LiquidSimulation.FixedStep:F1}s): "
+                + $"frameMovement={maximumFrameMovement:F3}px, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"velocity={maximumVelocity:F3}px/s, "
+                + $"posePositionError={maximumPositionError:F5}px, "
+                + $"poseVelocityError={maximumVelocityError:F5}px/s, "
+                + $"removed={removed}.");
+            if (maximumFrameMovement > ContainerPoseCarryMaximumFrameMovement
+                || maximumSourceRelativeDrift
+                    > ContainerPoseCarryMaximumSourceRelativeDrift
+                || maximumVelocity > ContainerPoseCarryMaximumVelocity
+                || removed)
+            {
+                throw new InvalidOperationException(
+                    "Container pose carry exceeded bounds based on the initial trace: "
+                    + $"frameMovement={maximumFrameMovement:F3}/"
+                    + $"{ContainerPoseCarryMaximumFrameMovement:F3}px, "
+                    + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}/"
+                    + $"{ContainerPoseCarryMaximumSourceRelativeDrift:F3}px, "
+                    + $"velocity={maximumVelocity:F3}/"
+                    + $"{ContainerPoseCarryMaximumVelocity:F3}px/s, removed={removed}.");
+            }
+
+            WriteLine(
+                "PASS: translation and rotation preserved the container-local position; "
+                + "drops received the corresponding container movement velocity.");
         }
         catch (Exception exception)
         {
@@ -6743,6 +7156,12 @@ public static class LiquidSimulationDiagnosticsRunner
         Vector2 rootPosition)
     {
         return source.InverseTransformPoint(root.TransformPoint(rootPosition));
+    }
+
+    private static Vector2 GetRootPosition(RectTransform root, Vector3 worldPosition)
+    {
+        var rootPosition = root.InverseTransformPoint(worldPosition);
+        return new Vector2(rootPosition.x, rootPosition.y);
     }
 
     private static void ConfigureRect(
