@@ -26,11 +26,21 @@ internal sealed partial class LiquidSimulation
     private readonly int[] dropCollisionGridPrevious = new int[MaximumDrops];
     private readonly int[] dropCollisionGridCellByDrop = new int[MaximumDrops];
     private readonly int[] dropCollisionCandidates = new int[MaximumDrops];
+    private bool[] wallProximityCellFlags = Array.Empty<bool>();
+    private int[] wallProximityCellIndices = Array.Empty<int>();
+    private int wallProximityCellCount;
     private float dropCollisionGridCellSize;
     private float dropCollisionGridOriginX;
     private float dropCollisionGridOriginY;
     private int dropCollisionGridColumns;
     private int dropCollisionGridRows;
+    private float wallProximityGridCellSize;
+    private float wallProximityGridOriginX;
+    private float wallProximityGridOriginY;
+    private int wallProximityGridColumns;
+    private int wallProximityGridRows;
+    private bool dropCollisionGridBuilt;
+    private bool wallProximityGridCacheValid;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
     private float elapsedSinceLastPhysicsStep;
@@ -101,6 +111,7 @@ internal sealed partial class LiquidSimulation
 
     private void Step(float deltaTime, float movementElapsedTime)
     {
+        dropCollisionGridBuilt = false;
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
@@ -427,6 +438,8 @@ internal sealed partial class LiquidSimulation
             var cell = GetDropCollisionGridCell(positions[drop]);
             InsertDropIntoCollisionGrid(drop, cell);
         }
+
+        dropCollisionGridBuilt = true;
     }
 
     private int CollectDropCollisionCandidates(
@@ -549,6 +562,407 @@ internal sealed partial class LiquidSimulation
     }
 
     private void ResolveContainerWallCrossings()
+    {
+        if (count == 0)
+        {
+            return;
+        }
+
+        if (!dropCollisionGridBuilt)
+        {
+            for (var drop = 0; drop < count; drop++)
+            {
+                ResolveDropWallCrossing(drop);
+            }
+
+            return;
+        }
+
+        BuildWallProximityGridIfNeeded();
+        for (var cellIndex = 0; cellIndex < wallProximityCellCount; cellIndex++)
+        {
+            var cell = wallProximityCellIndices[cellIndex];
+            for (var drop = dropCollisionGridHeads[cell] - 1;
+                drop >= 0;
+                drop = dropCollisionGridNext[drop])
+            {
+                ResolveDropWallCrossing(drop);
+            }
+        }
+    }
+
+    // Retained as the previous full-scan implementation; intentionally unused.
+    private void ResolveContainerWallCrossingsLegacy()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            ResolveDropWallCrossing(drop);
+        }
+    }
+
+    private void BuildWallProximityGridIfNeeded()
+    {
+        var rebuild = !wallProximityGridCacheValid
+            || wallProximityGridCellSize != dropCollisionGridCellSize
+            || wallProximityGridOriginX != dropCollisionGridOriginX
+            || wallProximityGridOriginY != dropCollisionGridOriginY
+            || wallProximityGridColumns != dropCollisionGridColumns
+            || wallProximityGridRows != dropCollisionGridRows;
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            if (containers[containerIndex].HasMovedThisFrame)
+            {
+                rebuild = true;
+                break;
+            }
+        }
+
+        if (!rebuild)
+        {
+            return;
+        }
+
+        var cellCount = dropCollisionGridColumns * dropCollisionGridRows;
+        if (wallProximityCellFlags.Length < cellCount)
+        {
+            Array.Resize(ref wallProximityCellFlags, cellCount);
+            Array.Resize(ref wallProximityCellIndices, cellCount);
+        }
+
+        Array.Clear(wallProximityCellFlags, 0, cellCount);
+        wallProximityCellCount = 0;
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            var wall = containers[containerIndex].TransformedCenterWall;
+            for (var point = 0; point + 1 < wall.Length; point++)
+            {
+                AddWallSegmentToProximityGrid(wall[point], wall[point + 1]);
+            }
+        }
+
+        if (funnelWallPoints != null)
+        {
+            for (var point = 0; point + 1 < funnelWallPoints.Length; point++)
+            {
+                AddWallSegmentToProximityGrid(
+                    funnelWallPoints[point],
+                    funnelWallPoints[point + 1]);
+            }
+        }
+
+        wallProximityGridCellSize = dropCollisionGridCellSize;
+        wallProximityGridOriginX = dropCollisionGridOriginX;
+        wallProximityGridOriginY = dropCollisionGridOriginY;
+        wallProximityGridColumns = dropCollisionGridColumns;
+        wallProximityGridRows = dropCollisionGridRows;
+        wallProximityGridCacheValid = true;
+    }
+
+    private void AddWallSegmentToProximityGrid(Vector2 start, Vector2 end)
+    {
+        if (!TryClipWallSegmentToCollisionGrid(
+                start,
+                end,
+                out var clippedStart,
+                out var clippedEnd))
+        {
+            return;
+        }
+
+        var startGridX =
+            (clippedStart.x - dropCollisionGridOriginX) / dropCollisionGridCellSize;
+        var startGridY =
+            (clippedStart.y - dropCollisionGridOriginY) / dropCollisionGridCellSize;
+        var endGridX =
+            (clippedEnd.x - dropCollisionGridOriginX) / dropCollisionGridCellSize;
+        var endGridY =
+            (clippedEnd.y - dropCollisionGridOriginY) / dropCollisionGridCellSize;
+        var deltaX = endGridX - startGridX;
+        var deltaY = endGridY - startGridY;
+        var cellX = Mathf.Clamp(
+            Mathf.FloorToInt(startGridX),
+            0,
+            dropCollisionGridColumns - 1);
+        var cellY = Mathf.Clamp(
+            Mathf.FloorToInt(startGridY),
+            0,
+            dropCollisionGridRows - 1);
+        var endCellX = Mathf.Clamp(
+            Mathf.FloorToInt(endGridX),
+            0,
+            dropCollisionGridColumns - 1);
+        var endCellY = Mathf.Clamp(
+            Mathf.FloorToInt(endGridY),
+            0,
+            dropCollisionGridRows - 1);
+        var stepX = deltaX > 0f ? 1 : deltaX < 0f ? -1 : 0;
+        var stepY = deltaY > 0f ? 1 : deltaY < 0f ? -1 : 0;
+        var nextBoundaryX = stepX > 0 ? cellX + 1f : cellX;
+        var nextBoundaryY = stepY > 0 ? cellY + 1f : cellY;
+        var maximumFractionX = stepX == 0
+            ? float.PositiveInfinity
+            : (nextBoundaryX - startGridX) / deltaX;
+        var maximumFractionY = stepY == 0
+            ? float.PositiveInfinity
+            : (nextBoundaryY - startGridY) / deltaY;
+        var fractionStepX = stepX == 0
+            ? float.PositiveInfinity
+            : 1f / Mathf.Abs(deltaX);
+        var fractionStepY = stepY == 0
+            ? float.PositiveInfinity
+            : 1f / Mathf.Abs(deltaY);
+        var maximumSteps = dropCollisionGridColumns + dropCollisionGridRows + 2;
+
+        for (var step = 0; step < maximumSteps; step++)
+        {
+            AddWallProximityCellAndNeighbors(cellX, cellY);
+            if (cellX == endCellX && cellY == endCellY)
+            {
+                break;
+            }
+
+            if (maximumFractionX < maximumFractionY)
+            {
+                cellX += stepX;
+                maximumFractionX += fractionStepX;
+            }
+            else if (maximumFractionY < maximumFractionX)
+            {
+                cellY += stepY;
+                maximumFractionY += fractionStepY;
+            }
+            else
+            {
+                cellX += stepX;
+                cellY += stepY;
+                maximumFractionX += fractionStepX;
+                maximumFractionY += fractionStepY;
+            }
+
+            if ((uint)cellX >= dropCollisionGridColumns
+                || (uint)cellY >= dropCollisionGridRows)
+            {
+                break;
+            }
+        }
+    }
+
+    private bool TryClipWallSegmentToCollisionGrid(
+        Vector2 start,
+        Vector2 end,
+        out Vector2 clippedStart,
+        out Vector2 clippedEnd)
+    {
+        var delta = end - start;
+        var firstFraction = 0f;
+        var lastFraction = 1f;
+        var maximumX = dropCollisionGridOriginX
+            + dropCollisionGridColumns * dropCollisionGridCellSize;
+        var maximumY = dropCollisionGridOriginY
+            + dropCollisionGridRows * dropCollisionGridCellSize;
+        if (!ClipWallSegmentAxis(
+                start.x,
+                delta.x,
+                dropCollisionGridOriginX,
+                maximumX,
+                ref firstFraction,
+                ref lastFraction)
+            || !ClipWallSegmentAxis(
+                start.y,
+                delta.y,
+                dropCollisionGridOriginY,
+                maximumY,
+                ref firstFraction,
+                ref lastFraction))
+        {
+            clippedStart = Vector2.zero;
+            clippedEnd = Vector2.zero;
+            return false;
+        }
+
+        clippedStart = start + delta * firstFraction;
+        clippedEnd = start + delta * lastFraction;
+        return true;
+    }
+
+    private static bool ClipWallSegmentAxis(
+        float start,
+        float delta,
+        float minimum,
+        float maximum,
+        ref float firstFraction,
+        ref float lastFraction)
+    {
+        if (Mathf.Abs(delta) <= Mathf.Epsilon)
+        {
+            return start >= minimum && start <= maximum;
+        }
+
+        var first = (minimum - start) / delta;
+        var last = (maximum - start) / delta;
+        if (first > last)
+        {
+            (first, last) = (last, first);
+        }
+
+        firstFraction = Mathf.Max(firstFraction, first);
+        lastFraction = Mathf.Min(lastFraction, last);
+        return firstFraction <= lastFraction;
+    }
+
+    private void AddWallProximityCellAndNeighbors(int centerX, int centerY)
+    {
+        var minimumX = Mathf.Max(0, centerX - 1);
+        var maximumX = Mathf.Min(dropCollisionGridColumns - 1, centerX + 1);
+        var minimumY = Mathf.Max(0, centerY - 1);
+        var maximumY = Mathf.Min(dropCollisionGridRows - 1, centerY + 1);
+        for (var cellY = minimumY; cellY <= maximumY; cellY++)
+        {
+            for (var cellX = minimumX; cellX <= maximumX; cellX++)
+            {
+                var cell = cellY * dropCollisionGridColumns + cellX;
+                if (wallProximityCellFlags[cell])
+                {
+                    continue;
+                }
+
+                wallProximityCellFlags[cell] = true;
+                wallProximityCellIndices[wallProximityCellCount++] = cell;
+            }
+        }
+    }
+
+    private void ResolveDropWallCrossing(int drop)
+    {
+        var start = previousPositions[drop];
+        var end = positions[drop];
+        var firstFraction = float.PositiveInfinity;
+        var firstWallStart = Vector2.zero;
+        var firstWallEnd = Vector2.zero;
+        var firstWallContainerIndex = -1;
+        var firstWallShouldBeInside = false;
+        var found = false;
+
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            var container = containers[containerIndex];
+            if (!container.TryGetWallCrossing(
+                    start,
+                    end,
+                    out var fraction,
+                    out var wallStart,
+                    out var wallEnd))
+            {
+                continue;
+            }
+
+            var shouldBeInside = (containerMemberships[drop] & (1 << containerIndex)) != 0;
+            if (container.Contains(start) != shouldBeInside
+                && container.Contains(end) == shouldBeInside)
+            {
+                continue;
+            }
+
+            if (fraction < firstFraction)
+            {
+                firstFraction = fraction;
+                firstWallStart = wallStart;
+                firstWallEnd = wallEnd;
+                firstWallContainerIndex = containerIndex;
+                firstWallShouldBeInside = shouldBeInside;
+                found = true;
+            }
+        }
+
+        if (funnelWallPoints != null)
+        {
+            for (var i = 0; i + 1 < funnelWallPoints.Length; i++)
+            {
+                if (TrySegmentIntersection(
+                    start,
+                    end,
+                    funnelWallPoints[i],
+                    funnelWallPoints[i + 1],
+                    out var fraction)
+                    && fraction < firstFraction)
+                {
+                    firstFraction = fraction;
+                    firstWallStart = funnelWallPoints[i];
+                    firstWallEnd = funnelWallPoints[i + 1];
+                    firstWallContainerIndex = -1;
+                    found = true;
+                }
+            }
+        }
+
+        if (!found)
+        {
+            return;
+        }
+
+        var movement = end - start;
+        var movementLength = movement.magnitude;
+        if (movementLength <= Mathf.Epsilon)
+        {
+            return;
+        }
+
+        var wall = firstWallEnd - firstWallStart;
+        if (wall.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return;
+        }
+
+        var recoveryNormal = new Vector2(-wall.y, wall.x).normalized;
+        var sideReference = start;
+        if (firstWallContainerIndex >= 0)
+        {
+            var container = containers[firstWallContainerIndex];
+            if (container.Contains(sideReference) != firstWallShouldBeInside
+                && container.Contains(end) == firstWallShouldBeInside)
+            {
+                sideReference = end;
+            }
+        }
+
+        var side = Vector2.Dot(sideReference - firstWallStart, recoveryNormal);
+        if (Mathf.Abs(side) <= 0.000001f)
+        {
+            side = -Vector2.Dot(end - firstWallStart, recoveryNormal);
+        }
+
+        if (side < 0f)
+        {
+            recoveryNormal = -recoveryNormal;
+        }
+
+        var crossingPosition = start + movement * firstFraction;
+        var correctedPosition = crossingPosition + recoveryNormal * wallContactOffset;
+        if (firstWallContainerIndex >= 0
+            && containers[firstWallContainerIndex].Contains(correctedPosition)
+                != firstWallShouldBeInside)
+        {
+            var oppositeNormal = -recoveryNormal;
+            var oppositePosition = crossingPosition + oppositeNormal * wallContactOffset;
+            if (containers[firstWallContainerIndex].Contains(oppositePosition)
+                == firstWallShouldBeInside)
+            {
+                recoveryNormal = oppositeNormal;
+                correctedPosition = oppositePosition;
+            }
+        }
+
+        positions[drop] = correctedPosition;
+        var velocityIntoWall = Vector2.Dot(velocities[drop], recoveryNormal);
+        if (velocityIntoWall < 0f)
+        {
+            velocities[drop] -= recoveryNormal * velocityIntoWall;
+        }
+
+        velocities[drop] += recoveryNormal * wallRecoveryPushSpeed;
+    }
+
+    private void ResolveContainerWallCrossingsOriginal()
     {
         for (var drop = 0; drop < count; drop++)
         {
