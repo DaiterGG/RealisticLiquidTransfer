@@ -32,6 +32,7 @@ internal sealed partial class LiquidSimulation
     private int dropCollisionGridColumns;
     private int dropCollisionGridRows;
     private bool sweptOpeningChecked;
+    private bool geometryCorrectionNeeded;
     private float elapsedSinceLastPhysicsStep;
 
     internal void Tick(float deltaTime)
@@ -55,6 +56,7 @@ internal sealed partial class LiquidSimulation
             container.BeginFrame();
         }
         sweptOpeningChecked = false;
+        geometryCorrectionNeeded = false;
 
         velocityRampElapsed = Mathf.Min(
             VelocityRampDuration,
@@ -67,6 +69,11 @@ internal sealed partial class LiquidSimulation
             elapsedSinceLastPhysicsStep = 0f;
             simulationTime -= FixedStep;
             stepped = true;
+        }
+
+        if (geometryCorrectionNeeded)
+        {
+            CorrectDropMembershipPositions();
         }
 
         ReconcileDropAssignments();
@@ -97,6 +104,10 @@ internal sealed partial class LiquidSimulation
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
+            if (container.HasMovedThisFrame || container.FirstStoppedFrame)
+            {
+                geometryCorrectionNeeded = true;
+            }
         }
 
         BuildDropCollisionGroups();
@@ -126,9 +137,9 @@ internal sealed partial class LiquidSimulation
             ResolveDropCollisions();
         }
 
+        ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
-        CorrectDropMembershipPositions();
     }
 
     private void ApplyContainerPoseChanges(float movementElapsedTime)
