@@ -57,7 +57,6 @@ internal sealed partial class LiquidSimulation
     private readonly bool headless;
     private readonly RectTransform root;
     private readonly ContainerShape[] containers;
-    private readonly float[] containerDropRadiusMultipliers;
     private readonly Vector2[] funnelWallPoints;
     private readonly float[] syringePistonLocalY = { float.NaN, float.NaN };
     private readonly int[] containerDropSizes;
@@ -382,8 +381,6 @@ internal sealed partial class LiquidSimulation
         float initialPacking = 1.75f,
         bool headless = false,
         Vector2[] funnelWallPoints = null,
-        float firstContainerDropRadiusMultiplier = 1f,
-        float secondContainerDropRadiusMultiplier = 1f,
         float firstOpeningWidth = 0f,
         float secondOpeningWidth = 0f,
         Vector2 firstOpeningLeft = default,
@@ -393,19 +390,8 @@ internal sealed partial class LiquidSimulation
     {
         this.root = root;
         this.headless = headless;
-        ValidateDropRadiusMultiplier(
-            firstContainerDropRadiusMultiplier,
-            nameof(firstContainerDropRadiusMultiplier));
-        ValidateDropRadiusMultiplier(
-            secondContainerDropRadiusMultiplier,
-            nameof(secondContainerDropRadiusMultiplier));
         ValidateOpeningWidth(firstOpeningWidth, nameof(firstOpeningWidth));
         ValidateOpeningWidth(secondOpeningWidth, nameof(secondOpeningWidth));
-        containerDropRadiusMultipliers = new[]
-        {
-            firstContainerDropRadiusMultiplier,
-            secondContainerDropRadiusMultiplier
-        };
         if (funnelWallPoints != null && funnelWallPoints.Length != FunnelGeometry.WallPointCount)
         {
             throw new ArgumentException(
@@ -1086,14 +1072,6 @@ internal sealed partial class LiquidSimulation
         dropUnitTails[dropIndex] = -1;
     }
 
-    private static void ValidateDropRadiusMultiplier(float multiplier, string parameterName)
-    {
-        if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier <= 0f)
-        {
-            throw new ArgumentOutOfRangeException(parameterName);
-        }
-    }
-
     internal void ConfigureForMinigame(bool frozen)
     {
         containerAmountState.ResetInflow();
@@ -1202,7 +1180,7 @@ internal sealed partial class LiquidSimulation
         {
             if (!forceDestination)
             {
-                var radius = GetContainerDropRadius(destinationContainerIndex, transferVolume);
+                var radius = GetDropRadiusForVolume(transferVolume);
 
                 if (!TryFindTransferPosition(
                         destinationContainerIndex,

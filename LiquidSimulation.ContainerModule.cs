@@ -108,7 +108,7 @@ internal sealed partial class LiquidSimulation
         var seeded = 0;
         var remaining = amount;
         var targetVolume = GetContainerDropSize(containerIndex + 1);
-        var targetDropRadius = GetContainerDropRadius(containerIndex, targetVolume);
+        var targetDropRadius = GetDropRadiusForVolume(targetVolume);
         var row = 0;
         var topSeededPosition = Vector2.zero;
         for (var y = minimum.y;
@@ -124,7 +124,7 @@ internal sealed partial class LiquidSimulation
             {
                 var candidate = new Vector2(x, y);
                 var volume = Mathf.Min(targetVolume, remaining);
-                var candidateRadius = GetContainerDropRadius(containerIndex, volume);
+                var candidateRadius = GetDropRadiusForVolume(volume);
                 var classification = container.Classify(candidate);
                 if (!classification.IsInside
                     || classification.DistanceSquared < candidateRadius * candidateRadius)

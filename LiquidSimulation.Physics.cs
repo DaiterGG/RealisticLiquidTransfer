@@ -906,20 +906,13 @@ internal sealed partial class LiquidSimulation
 
     private float GetDropRadius(int index)
     {
-        var assignment = GetContainerAssignment(containerMemberships[index]);
-        return GetContainerDropRadius(
-            assignment > 0 ? assignment - 1 : -1,
-            dropVolumes[index]);
+        return GetDropRadiusForVolume(dropVolumes[index]);
     }
 
-    private float GetContainerDropRadius(int containerIndex, int volume)
+    private float GetDropRadiusForVolume(int volume)
     {
-        var multiplier = (uint)containerIndex < containerDropRadiusMultipliers.Length
-            ? containerDropRadiusMultipliers[containerIndex]
-            : 1f;
         return dropRadius
-            * Mathf.Sqrt(Mathf.Max(1, volume))
-            * multiplier;
+            * Mathf.Sqrt(Mathf.Max(1, volume));
     }
 
     private byte GetContainerMemberships(Vector2 position)
