@@ -330,6 +330,7 @@ internal sealed partial class LiquidSimulation
             for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
                 var first = dropCollisionIndices[firstIndex];
+                var firstRadius = GetDropRadius(first);
                 var previousSecond = first;
                 while (true)
                 {
@@ -352,8 +353,7 @@ internal sealed partial class LiquidSimulation
                     {
                         var second = dropCollisionCandidates[candidateIndex];
                         var delta = positions[second] - positions[first];
-                        var minimumDistance =
-                            GetDropRadius(first) + GetDropRadius(second);
+                        var minimumDistance = firstRadius + GetDropRadius(second);
                         var distanceSquared = delta.sqrMagnitude;
                         if (distanceSquared >= minimumDistance * minimumDistance)
                         {
