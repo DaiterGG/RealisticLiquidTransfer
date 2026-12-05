@@ -41,6 +41,7 @@ $scenariosToRun = if ($All) {
         'water-bottle-single-drop',
         'drop-container-membership',
         'drop-collision-assignment-groups',
+        'container-pose-carries-drops',
         'wall-recovery-push',
         'water-bottle-full-downward-impact',
         'container-movement-no-inflow',
