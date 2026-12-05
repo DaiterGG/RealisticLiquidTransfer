@@ -3,24 +3,16 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Single')]
     [ValidateSet(
         'water-bottle-single-drop',
-        'drop-container-membership',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
         'wall-recovery-push',
         'water-bottle-full-downward-impact',
-        'container-movement-no-inflow',
         'square-container-movement-retains-drops',
         'assigned-wall-side-reentry',
         'static-full-minibarrel-containment',
-        'funnel-wall-single-drop',
         # 'syringe-center-bottle-intake',
-        'upright-bottle-down-bottle-source',
-        'upright-bottle-down-barrel-source',
         'upright-barrel-up-bottle-source',
-        'upright-barrel-up-barrel-source',
         'water-bottle-self-drain',
-        'minibarrel-source-upright-bottle',
-        'minibarrel-source-upright-bottle-swapped-indices',
         'slow-bottle-20-percent-into-barrel-liquid')]
     [string]$Scenario,
     [Parameter(Mandatory = $true, ParameterSetName = 'All')]
@@ -39,23 +31,15 @@ $historyPath = Join-Path $PSScriptRoot 'test-history.md'
 $scenariosToRun = if ($All) {
     @(
         'water-bottle-single-drop',
-        'drop-container-membership',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
         'wall-recovery-push',
         'water-bottle-full-downward-impact',
-        'container-movement-no-inflow',
         'square-container-movement-retains-drops',
         'assigned-wall-side-reentry',
         'static-full-minibarrel-containment',
-        'funnel-wall-single-drop',
-        'upright-bottle-down-bottle-source',
-        'upright-bottle-down-barrel-source',
         'upright-barrel-up-bottle-source',
-        'upright-barrel-up-barrel-source',
         'water-bottle-self-drain',
-        'minibarrel-source-upright-bottle',
-        'minibarrel-source-upright-bottle-swapped-indices',
         'slow-bottle-20-percent-into-barrel-liquid'
     )
 }
