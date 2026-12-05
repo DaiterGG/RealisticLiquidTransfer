@@ -19,7 +19,8 @@ else {
 }
 $profilerRunnerSource = Join-Path $PSScriptRoot 'LiquidSimulationProfilerRunner.cs'
 $reportScript = Join-Path $PSScriptRoot 'Analyze-UnityProfiler.ps1'
-$scenarioName = 'water-bottle-single-drop'
+$scenarioName = 'water-bottle-200-drops-idle'
+$dropCount = 200
 $durationSeconds = 1
 $updatesPerSecond = 60
 
@@ -89,19 +90,6 @@ try {
         $generatedFiles.Add($destination)
     }
 
-    $runnerSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Runner.cs') -Raw
-    $durationPattern = '(?m)^([ \t]*private const int SimulationDurationSeconds = )30;\r?$'
-    if ([regex]::Matches($runnerSource, $durationPattern).Count -ne 1) {
-        throw 'Could not uniquely locate the diagnostic simulation duration to create a one-second profiling copy.'
-    }
-    $runnerSource = [regex]::Replace($runnerSource, $durationPattern, '${1}1;', 1)
-    $runnerDestination = Join-Path $generatedDirectory 'LiquidSimulationDiagnosticsRunner.cs'
-    [System.IO.File]::WriteAllText(
-        $runnerDestination,
-        $runnerSource,
-        [System.Text.UTF8Encoding]::new($false))
-    $generatedFiles.Add($runnerDestination)
-
     $profilerRunnerDestination = Join-Path $generatedDirectory 'LiquidSimulationProfilerRunner.cs'
     Copy-Item -LiteralPath $profilerRunnerSource -Destination $profilerRunnerDestination -Force
     $generatedFiles.Add($profilerRunnerDestination)
@@ -120,8 +108,6 @@ try {
         '-nographics',
         '-executeMethod',
         'RealisticLiquidTransfer.LiquidSimulationProfilerRunner.Run',
-        '-scenario',
-        $scenarioName,
         '-diagnosticLog',
         $diagnosticLogPath,
         '-repositoryRoot',
@@ -129,7 +115,7 @@ try {
         '-profileCapture',
         $capturePath
     )
-    Write-Output "Profiling scenario '$scenarioName' for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
+    Write-Output "Profiling $dropCount bottle drops at rest for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
     & $unityCli.Source @unityArguments
     $scenarioExitCode = $LASTEXITCODE
     if ($scenarioExitCode -ne 0) {
