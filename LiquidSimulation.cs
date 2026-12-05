@@ -99,6 +99,9 @@ internal sealed partial class LiquidSimulation
     private int freeUnitHead;
     private int freeComponentHead;
     private float dropRadius = DefaultDropRadius;
+    // Largest seeded drop radius (not diameter), computed from both containers' capacities.
+    private float biggestDropSize;
+    internal float BiggestDropSize => biggestDropSize;
     private float initialPacking = DefaultPackingTenths / 100f;
     private float wallRecoveryPushSpeed = DefaultWallRecoveryPushSpeed;
     private int count;

@@ -78,6 +78,16 @@ internal sealed partial class LiquidSimulation
 
     private void SeedContainer(ContainerShape container, int amount)
     {
+        var containerIndex = Array.IndexOf(containers, container);
+        if (containerIndex < 0)
+        {
+            throw new InvalidOperationException("Cannot seed liquid into an unknown container.");
+        }
+
+        var targetVolume = GetContainerDropSize(containerIndex + 1);
+        var targetDropRadius = GetDropRadiusForVolume(targetVolume);
+        biggestDropSize = Mathf.Max(biggestDropSize, targetDropRadius);
+
         if (amount <= 0)
         {
             return;
@@ -99,16 +109,8 @@ internal sealed partial class LiquidSimulation
             maximum = Vector2.Max(maximum, point);
         }
 
-        var containerIndex = Array.IndexOf(containers, container);
-        if (containerIndex < 0)
-        {
-            throw new InvalidOperationException("Cannot seed liquid into an unknown container.");
-        }
-
         var seeded = 0;
         var remaining = amount;
-        var targetVolume = GetContainerDropSize(containerIndex + 1);
-        var targetDropRadius = GetDropRadiusForVolume(targetVolume);
         var row = 0;
         var topSeededPosition = Vector2.zero;
         for (var y = minimum.y;
