@@ -309,7 +309,6 @@ internal sealed partial class LiquidSimulation
             positions[drop] = position;
             previousPositions[drop] = position;
             velocities[drop] = velocity;
-            ResetContainerMotionForDrop(drop);
             graphicsDirty = true;
             return true;
         }
@@ -387,7 +386,6 @@ internal sealed partial class LiquidSimulation
             }
 
             containerMemberships[drop] = memberships;
-            ResetContainerMotionForDrop(drop);
             RefreshDebugDropColor(drop);
             return true;
         }

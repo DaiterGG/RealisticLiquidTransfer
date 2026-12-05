@@ -53,8 +53,6 @@ internal sealed partial class LiquidSimulation
     private const float DropDamping = 0.998f;
     internal const float DefaultWallRecoveryPushSpeed = 8f;
     internal const float MaximumWallRecoveryPushSpeed = 1000f;
-    internal const float DefaultContainerMovementVelocityScale = 1f;
-    internal const float MaximumContainerMovementVelocityScale = 1000f;
     private const float VelocityRampDuration = 2f;
     private readonly bool headless;
     private readonly RectTransform root;
@@ -106,7 +104,6 @@ internal sealed partial class LiquidSimulation
     internal float BiggestDropSize => biggestDropSize;
     private float initialPacking = DefaultPackingTenths / 100f;
     private float wallRecoveryPushSpeed = DefaultWallRecoveryPushSpeed;
-    private float containerMovementVelocityScale = DefaultContainerMovementVelocityScale;
     private int count;
     private int totalLiquidUnits;
     private int nextDropId = 1;
@@ -1239,7 +1236,6 @@ internal sealed partial class LiquidSimulation
             positions[transferredDrop] = destinationPosition;
             previousPositions[transferredDrop] = destinationPosition;
             velocities[transferredDrop] = outsideVelocity;
-            ResetContainerMotionForDrop(transferredDrop);
             dropIds[transferredDrop] = nextDropId++;
             SetDropVolume(transferredDrop, transferVolume);
             UpdateDropContainerMembership(transferredDrop);
@@ -1252,7 +1248,6 @@ internal sealed partial class LiquidSimulation
             positions[closestDrop] = destinationPosition;
             previousPositions[closestDrop] = destinationPosition;
             velocities[closestDrop] = outsideVelocity;
-            ResetContainerMotionForDrop(closestDrop);
             UpdateDropContainerMembership(closestDrop);
             dropColors[closestDrop] = GetDropColor(closestDrop);
         }
@@ -1409,7 +1404,6 @@ internal sealed partial class LiquidSimulation
         positions[count] = position;
         previousPositions[count] = position;
         velocities[count] = velocity;
-        ResetContainerMotionForDrop(count);
         dropIds[count] = nextDropId++;
         SetDropVolume(count, volume);
         var assignment = containerAssignment == 0
