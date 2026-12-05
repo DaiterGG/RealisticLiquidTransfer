@@ -715,7 +715,7 @@ internal sealed partial class LiquidSimulation
 
         for (var step = 0; step < maximumSteps; step++)
         {
-            AddWallProximityCellAndNeighbors(cellX, cellY);
+            AddWallProximityCell(cellX, cellY);
             if (cellX == endCellX && cellY == endCellY)
             {
                 break;
@@ -810,26 +810,16 @@ internal sealed partial class LiquidSimulation
         return firstFraction <= lastFraction;
     }
 
-    private void AddWallProximityCellAndNeighbors(int centerX, int centerY)
+    private void AddWallProximityCell(int cellX, int cellY)
     {
-        var minimumX = Mathf.Max(0, centerX - 1);
-        var maximumX = Mathf.Min(dropCollisionGridColumns - 1, centerX + 1);
-        var minimumY = Mathf.Max(0, centerY - 1);
-        var maximumY = Mathf.Min(dropCollisionGridRows - 1, centerY + 1);
-        for (var cellY = minimumY; cellY <= maximumY; cellY++)
+        var cell = cellY * dropCollisionGridColumns + cellX;
+        if (wallProximityCellFlags[cell])
         {
-            for (var cellX = minimumX; cellX <= maximumX; cellX++)
-            {
-                var cell = cellY * dropCollisionGridColumns + cellX;
-                if (wallProximityCellFlags[cell])
-                {
-                    continue;
-                }
-
-                wallProximityCellFlags[cell] = true;
-                wallProximityCellIndices[wallProximityCellCount++] = cell;
-            }
+            return;
         }
+
+        wallProximityCellFlags[cell] = true;
+        wallProximityCellIndices[wallProximityCellCount++] = cell;
     }
 
     private void ResolveDropWallCrossing(int drop)
