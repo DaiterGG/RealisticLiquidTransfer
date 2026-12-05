@@ -109,10 +109,8 @@ internal sealed partial class LiquidSimulation
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
-            if (container.HasMovedThisFrame || container.FirstStoppedFrame)
-            {
-                geometryCorrectionNeeded = true;
-            }
+            // if (container.HasMovedThisFrame || container.FirstStoppedFrame)
+            geometryCorrectionNeeded = true;
         }
 
         BuildDropCollisionGroups();
@@ -1199,8 +1197,8 @@ internal sealed partial class LiquidSimulation
                 }
 
                 var container = containers[containerIndex];
-                if (container.HasMovedThisFrame
-                    && container.HasPreviousOpening
+                // if (container.HasMovedThisFrame && container.HasPreviousOpening && container.HasOpening)
+                if (container.HasPreviousOpening
                     && container.HasOpening)
                 {
                     var swept = new[]
