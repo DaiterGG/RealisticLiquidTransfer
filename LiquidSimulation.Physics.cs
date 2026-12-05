@@ -6,6 +6,7 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
+    private const int MinimumDropCollisionGridDimension = 3;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep container-carried movement separate because previousPositions starts ordinary physics motion after the carry.
@@ -15,10 +16,21 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] lastContainerMovementVelocities = new Vector2[MaximumDrops];
     private readonly byte[] lastContainerMovementAssignments = new byte[MaximumDrops];
     private readonly byte[] dropCollisionGroupByMembership = new byte[4];
+    private readonly byte[] dropCollisionGroupByDrop = new byte[MaximumDrops];
     private readonly int[] dropCollisionIndices = new int[MaximumDrops];
     private readonly int[] dropCollisionGroupCounts = new int[DropCollisionGroupCount];
     private readonly int[] dropCollisionGroupOffsets = new int[DropCollisionGroupCount + 1];
     private readonly int[] dropCollisionGroupCursors = new int[DropCollisionGroupCount];
+    private int[] dropCollisionGridHeads = Array.Empty<int>();
+    private readonly int[] dropCollisionGridNext = new int[MaximumDrops];
+    private readonly int[] dropCollisionGridPrevious = new int[MaximumDrops];
+    private readonly int[] dropCollisionGridCellByDrop = new int[MaximumDrops];
+    private readonly int[] dropCollisionCandidates = new int[MaximumDrops];
+    private float dropCollisionGridCellSize;
+    private float dropCollisionGridOriginX;
+    private float dropCollisionGridOriginY;
+    private int dropCollisionGridColumns;
+    private int dropCollisionGridRows;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
     private float elapsedSinceLastPhysicsStep;
@@ -273,6 +285,7 @@ internal sealed partial class LiquidSimulation
             var group = memberships < dropCollisionGroupByMembership.Length
                 ? dropCollisionGroupByMembership[memberships]
                 : (byte)0;
+            dropCollisionGroupByDrop[drop] = group;
             dropCollisionGroupCounts[group]++;
         }
 
@@ -296,6 +309,8 @@ internal sealed partial class LiquidSimulation
 
     private void ResolveDropCollisions()
     {
+        BuildDropCollisionGrid();
+
         // Assignment buckets can suppress collisions between drops touching opposite sides of a rim.
         for (var group = 0; group < DropCollisionGroupCount; group++)
         {
@@ -304,48 +319,206 @@ internal sealed partial class LiquidSimulation
             for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
                 var first = dropCollisionIndices[firstIndex];
-                for (var secondIndex = firstIndex + 1; secondIndex < groupEnd; secondIndex++)
+                var previousSecond = first;
+                while (true)
                 {
-                    var second = dropCollisionIndices[secondIndex];
-                    var delta = positions[second] - positions[first];
-                    var minimumDistance =
-                        GetDropRadius(first) + GetDropRadius(second);
-                    var distanceSquared = delta.sqrMagnitude;
-                    if (distanceSquared >= minimumDistance * minimumDistance)
+                    // Corrections can move either drop into new cells, so refresh later
+                    // candidates after each resolved pair while keeping pair order stable.
+                    var candidateCount = CollectDropCollisionCandidates(
+                        first,
+                        group,
+                        previousSecond);
+                    if (candidateCount == 0)
                     {
-                        continue;
+                        break;
                     }
 
-                    var distance = Mathf.Sqrt(distanceSquared);
-                    Vector2 normal;
-                    if (distanceSquared < 0.0001f)
+                    Array.Sort(dropCollisionCandidates, 0, candidateCount);
+                    var resolvedCollision = false;
+                    for (var candidateIndex = 0;
+                        candidateIndex < candidateCount;
+                        candidateIndex++)
                     {
-                        normal = Vector2.right;
-                    }
-                    else
-                    {
-                        normal = delta / distance;
+                        var second = dropCollisionCandidates[candidateIndex];
+                        var delta = positions[second] - positions[first];
+                        var minimumDistance =
+                            GetDropRadius(first) + GetDropRadius(second);
+                        var distanceSquared = delta.sqrMagnitude;
+                        if (distanceSquared >= minimumDistance * minimumDistance)
+                        {
+                            continue;
+                        }
+
+                        var distance = Mathf.Sqrt(distanceSquared);
+                        Vector2 normal;
+                        if (distanceSquared < 0.0001f)
+                        {
+                            normal = Vector2.right;
+                        }
+                        else
+                        {
+                            normal = delta / distance;
+                        }
+
+                        var inverseMassFirst =
+                            1f / Mathf.Max(0.01f, GetDropDensity(first));
+                        var inverseMassSecond =
+                            1f / Mathf.Max(0.01f, GetDropDensity(second));
+                        var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                        var overlap = minimumDistance - distance;
+                        var correction = overlap * 0.82f / inverseMassSum;
+                        positions[first] -= normal * correction * inverseMassFirst;
+                        positions[second] += normal * correction * inverseMassSecond;
+
+                        var relativeVelocity = velocities[second] - velocities[first];
+                        var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                        if (approachSpeed < 0f)
+                        {
+                            var impulse = -(1f + DropRestitution) * approachSpeed
+                                / inverseMassSum;
+                            velocities[first] -= normal * impulse * inverseMassFirst;
+                            velocities[second] += normal * impulse * inverseMassSecond;
+                        }
+
+                        UpdateDropCollisionGridCell(first);
+                        UpdateDropCollisionGridCell(second);
+                        previousSecond = second;
+                        resolvedCollision = true;
+                        break;
                     }
 
-                    var inverseMassFirst = 1f / Mathf.Max(0.01f, GetDropDensity(first));
-                    var inverseMassSecond = 1f / Mathf.Max(0.01f, GetDropDensity(second));
-                    var inverseMassSum = inverseMassFirst + inverseMassSecond;
-                    var overlap = minimumDistance - distance;
-                    var correction = overlap * 0.82f / inverseMassSum;
-                    positions[first] -= normal * correction * inverseMassFirst;
-                    positions[second] += normal * correction * inverseMassSecond;
-
-                    var relativeVelocity = velocities[second] - velocities[first];
-                    var approachSpeed = Vector2.Dot(relativeVelocity, normal);
-                    if (approachSpeed < 0f)
+                    if (!resolvedCollision)
                     {
-                        var impulse = -(1f + DropRestitution) * approachSpeed
-                            / inverseMassSum;
-                        velocities[first] -= normal * impulse * inverseMassFirst;
-                        velocities[second] += normal * impulse * inverseMassSecond;
+                        break;
                     }
                 }
             }
+        }
+    }
+
+    private void BuildDropCollisionGrid()
+    {
+        var maximumRadius = Mathf.Max(biggestDropSize, dropRadius);
+        for (var drop = 0; drop < count; drop++)
+        {
+            maximumRadius = Mathf.Max(maximumRadius, GetDropRadius(drop));
+        }
+
+        // A cell spans the largest possible pair distance; colliding centers must be
+        // in the same or an adjacent cell on each axis.
+        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 2f, 0.01f);
+        dropCollisionGridOriginX = minimumScreenX - dropCollisionGridCellSize;
+        dropCollisionGridOriginY = minimumScreenY - dropCollisionGridCellSize;
+        dropCollisionGridColumns = Mathf.Max(
+            MinimumDropCollisionGridDimension,
+            Mathf.CeilToInt((maximumScreenX - minimumScreenX) / dropCollisionGridCellSize) + 2);
+        dropCollisionGridRows = Mathf.Max(
+            MinimumDropCollisionGridDimension,
+            Mathf.CeilToInt((maximumScreenY - minimumScreenY) / dropCollisionGridCellSize) + 2);
+        var cellCount = dropCollisionGridColumns * dropCollisionGridRows;
+        if (dropCollisionGridHeads.Length < cellCount)
+        {
+            Array.Resize(ref dropCollisionGridHeads, cellCount);
+        }
+
+        Array.Clear(dropCollisionGridHeads, 0, cellCount);
+        for (var drop = 0; drop < count; drop++)
+        {
+            var cell = GetDropCollisionGridCell(positions[drop]);
+            InsertDropIntoCollisionGrid(drop, cell);
+        }
+    }
+
+    private int CollectDropCollisionCandidates(
+        int first,
+        int group,
+        int previousSecond)
+    {
+        var firstCell = dropCollisionGridCellByDrop[first];
+        var firstCellX = firstCell % dropCollisionGridColumns;
+        var firstCellY = firstCell / dropCollisionGridColumns;
+        var minimumCellX = Mathf.Max(0, firstCellX - 1);
+        var maximumCellX = Mathf.Min(dropCollisionGridColumns - 1, firstCellX + 1);
+        var minimumCellY = Mathf.Max(0, firstCellY - 1);
+        var maximumCellY = Mathf.Min(dropCollisionGridRows - 1, firstCellY + 1);
+        var candidateCount = 0;
+        for (var cellY = minimumCellY; cellY <= maximumCellY; cellY++)
+        {
+            for (var cellX = minimumCellX; cellX <= maximumCellX; cellX++)
+            {
+                var cell = cellY * dropCollisionGridColumns + cellX;
+                for (var candidate = dropCollisionGridHeads[cell] - 1;
+                    candidate >= 0;
+                    candidate = dropCollisionGridNext[candidate])
+                {
+                    if (candidate > previousSecond
+                        && dropCollisionGroupByDrop[candidate] == group)
+                    {
+                        dropCollisionCandidates[candidateCount++] = candidate;
+                    }
+                }
+            }
+        }
+
+        return candidateCount;
+    }
+
+    private void UpdateDropCollisionGridCell(int drop)
+    {
+        var newCell = GetDropCollisionGridCell(positions[drop]);
+        var previousCell = dropCollisionGridCellByDrop[drop];
+        if (newCell == previousCell)
+        {
+            return;
+        }
+
+        RemoveDropFromCollisionGrid(drop, previousCell);
+        InsertDropIntoCollisionGrid(drop, newCell);
+    }
+
+    private int GetDropCollisionGridCell(Vector2 position)
+    {
+        var cellX = Mathf.Clamp(
+            Mathf.FloorToInt((position.x - dropCollisionGridOriginX) / dropCollisionGridCellSize),
+            0,
+            dropCollisionGridColumns - 1);
+        var cellY = Mathf.Clamp(
+            Mathf.FloorToInt((position.y - dropCollisionGridOriginY) / dropCollisionGridCellSize),
+            0,
+            dropCollisionGridRows - 1);
+        return cellY * dropCollisionGridColumns + cellX;
+    }
+
+    private void InsertDropIntoCollisionGrid(int drop, int cell)
+    {
+        var previousHead = dropCollisionGridHeads[cell] - 1;
+        dropCollisionGridCellByDrop[drop] = cell;
+        dropCollisionGridPrevious[drop] = -1;
+        dropCollisionGridNext[drop] = previousHead;
+        if (previousHead >= 0)
+        {
+            dropCollisionGridPrevious[previousHead] = drop;
+        }
+
+        dropCollisionGridHeads[cell] = drop + 1;
+    }
+
+    private void RemoveDropFromCollisionGrid(int drop, int cell)
+    {
+        var previous = dropCollisionGridPrevious[drop];
+        var next = dropCollisionGridNext[drop];
+        if (previous < 0)
+        {
+            dropCollisionGridHeads[cell] = next + 1;
+        }
+        else
+        {
+            dropCollisionGridNext[previous] = next;
+        }
+
+        if (next >= 0)
+        {
+            dropCollisionGridPrevious[next] = previous;
         }
     }
 
