@@ -317,6 +317,29 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
+    internal int SeedDropOutsideForDiagnostics(
+        Vector2 position,
+        Vector2 velocity,
+        int volume = 1)
+    {
+        if (GetContainerMemberships(position) != 0
+            || GetContainerAssignment(position, dropRadius) != 0)
+        {
+            throw new ArgumentException(
+                "A diagnostic outside drop must start outside every container.",
+                nameof(position));
+        }
+
+        var previousCount = count;
+        AddDrop(position, velocity, containerAssignment: 0, volume: volume);
+        if (count == previousCount)
+        {
+            throw new InvalidOperationException("Could not seed the diagnostic outside drop.");
+        }
+
+        return dropIds[previousCount];
+    }
+
     internal bool SetDropMembershipsForDiagnostics(int id, byte memberships)
     {
         if ((memberships & ~BothContainerMemberships) != 0)

@@ -266,6 +266,20 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             overlayCanvas.planeDistance = parentCanvas.rootCanvas.planeDistance;
         }
         overlayCanvas.overrideSorting = true;
+        var sortingLayers = SortingLayer.layers;
+        if (sortingLayers.Length > 0)
+        {
+            var topSortingLayer = sortingLayers[0];
+            for (var index = 1; index < sortingLayers.Length; index++)
+            {
+                if (sortingLayers[index].value > topSortingLayer.value)
+                {
+                    topSortingLayer = sortingLayers[index];
+                }
+            }
+
+            overlayCanvas.sortingLayerID = topSortingLayer.id;
+        }
         overlayCanvas.sortingOrder = short.MaxValue;
         return root;
     }

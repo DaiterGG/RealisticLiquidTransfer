@@ -1,6 +1,7 @@
 #if LIQUID_TRANSFER_DEBUG_LOGGING
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace RealisticLiquidTransfer;
@@ -75,7 +76,7 @@ internal sealed partial class LiquidTransferMinigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(20f, -20f);
-        panelRect.sizeDelta = new Vector2(290f, 160f);
+        panelRect.sizeDelta = new Vector2(560f, 160f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = false;
 
@@ -261,14 +262,246 @@ internal sealed partial class LiquidTransferMinigame
             TextAnchor.MiddleLeft);
         freezeToggleLabel.fontSize = 15;
 
+        var wallOffsetLabel = CreateDebugLabel(
+            "WallContactOffsetLabel",
+            "Wall step-away",
+            panelRect,
+            new Vector2(280f, -10f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        wallOffsetLabel.fontSize = 13;
+        var wallOffsetSetting = Settings.Get<SettingFloat>(WallContactOffsetSetting.Name);
+        if (wallOffsetSetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{WallContactOffsetSetting.Name}' Gameplay setting was not registered.");
+        }
+        var wallOffsetValue = CreateDebugLabel(
+            "WallContactOffsetValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -10f),
+            new Vector2(35f, 24f),
+            TextAnchor.MiddleRight);
+        wallOffsetValue.fontSize = 13;
+        var wallOffsetSlider = CreateDebugSlider(
+            "WallContactOffsetSlider",
+            panelRect,
+            new Vector2(385f, -13f),
+            new Vector2(130f, 18f),
+            LiquidSimulation.MinimumWallContactOffset,
+            LiquidSimulation.MaximumWallContactOffset,
+            wallOffsetSetting.value,
+            false);
+        wallOffsetSlider.onValueChanged.AddListener(offset =>
+        {
+            wallOffsetSetting.value = offset;
+            liquidSimulation.WallContactOffset = offset;
+            wallOffsetValue.text = $"{offset:F2} px";
+        });
+        wallOffsetValue.text = $"{wallOffsetSlider.value:F2} px";
+
+        var collisionPassesLabel = CreateDebugLabel(
+            "DropCollisionPassesLabel",
+            "Collision passes",
+            panelRect,
+            new Vector2(280f, -46f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        collisionPassesLabel.fontSize = 13;
+        var collisionPassesSetting = Settings.Get<SettingFloat>(DropCollisionPassesSetting.Name);
+        if (collisionPassesSetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{DropCollisionPassesSetting.Name}' Gameplay setting was not registered.");
+        }
+        var collisionPassesValue = CreateDebugLabel(
+            "DropCollisionPassesValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -46f),
+            new Vector2(35f, 24f),
+            TextAnchor.MiddleRight);
+        collisionPassesValue.fontSize = 13;
+        var collisionPassesSlider = CreateDebugSlider(
+            "DropCollisionPassesSlider",
+            panelRect,
+            new Vector2(385f, -49f),
+            new Vector2(130f, 18f),
+            LiquidSimulation.MinimumDropCollisionPasses,
+            LiquidSimulation.MaximumDropCollisionPasses,
+            collisionPassesSetting.value,
+            true);
+        collisionPassesSlider.onValueChanged.AddListener(passes =>
+        {
+            var roundedPasses = Mathf.RoundToInt(passes);
+            collisionPassesSetting.value = roundedPasses;
+            liquidSimulation.DropCollisionPasses = roundedPasses;
+            collisionPassesValue.text = roundedPasses.ToString();
+        });
+        collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSlider.value).ToString();
+
+        var containerVelocityLabel = CreateDebugLabel(
+            "ContainerMovementVelocityLabel",
+            "Carry velocity",
+            panelRect,
+            new Vector2(280f, -82f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        containerVelocityLabel.fontSize = 13;
+        var containerVelocityValue = CreateDebugLabel(
+            "ContainerMovementVelocityValue",
+            string.Empty,
+            panelRect,
+            new Vector2(510f, -82f),
+            new Vector2(45f, 24f),
+            TextAnchor.MiddleRight);
+        containerVelocityValue.fontSize = 13;
+        // Cubic mapping keeps low values adjustable while retaining the full 1000x debug range.
+        var containerVelocitySliderValue = Mathf.Pow(
+            liquidSimulation.ContainerMovementVelocityScale
+                / LiquidSimulation.MaximumContainerMovementVelocityScale,
+            1f / 3f);
+        var containerVelocitySlider = CreateDebugSlider(
+            "ContainerMovementVelocitySlider",
+            panelRect,
+            new Vector2(385f, -85f),
+            new Vector2(120f, 18f),
+            0f,
+            1f,
+            containerVelocitySliderValue,
+            false,
+            saveSettingsOnPointerUp: false);
+        containerVelocitySlider.onValueChanged.AddListener(normalized =>
+        {
+            liquidSimulation.ContainerMovementVelocityScale =
+                normalized * normalized * normalized
+                * LiquidSimulation.MaximumContainerMovementVelocityScale;
+            containerVelocityValue.text =
+                $"{liquidSimulation.ContainerMovementVelocityScale:F1}x";
+        });
+        containerVelocityValue.text =
+            $"{liquidSimulation.ContainerMovementVelocityScale:F1}x";
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",
             panelRect,
-            new Vector2(10f, -106f),
+            new Vector2(10f, -116f),
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
+    }
+
+    private static Slider CreateDebugSlider(
+        string name,
+        RectTransform parent,
+        Vector2 position,
+        Vector2 size,
+        float minimum,
+        float maximum,
+        float value,
+        bool wholeNumbers,
+        bool saveSettingsOnPointerUp = true)
+    {
+        var slider = new GameObject(name, typeof(RectTransform), typeof(Slider))
+            .GetComponent<Slider>();
+        var sliderRect = slider.GetComponent<RectTransform>();
+        sliderRect.SetParent(parent, false);
+        sliderRect.anchorMin = new Vector2(0f, 1f);
+        sliderRect.anchorMax = new Vector2(0f, 1f);
+        sliderRect.pivot = new Vector2(0f, 1f);
+        sliderRect.anchoredPosition = position;
+        sliderRect.sizeDelta = size;
+
+        var background = CreateSliderImage(
+            $"{name}Background",
+            sliderRect,
+            new Vector2(0f, 0.5f),
+            new Vector2(1f, 0.5f),
+            Vector2.zero,
+            new Vector2(0f, 6f),
+            new Color(0.18f, 0.18f, 0.18f, 1f));
+        background.raycastTarget = true;
+
+        var fillArea = new GameObject($"{name}FillArea", typeof(RectTransform))
+            .GetComponent<RectTransform>();
+        fillArea.SetParent(sliderRect, false);
+        fillArea.anchorMin = Vector2.zero;
+        fillArea.anchorMax = Vector2.one;
+        fillArea.offsetMin = new Vector2(6f, 0f);
+        fillArea.offsetMax = new Vector2(-6f, 0f);
+        var fill = CreateSliderImage(
+            $"{name}Fill",
+            fillArea,
+            Vector2.zero,
+            Vector2.one,
+            Vector2.zero,
+            Vector2.zero,
+            new Color(0.25f, 0.7f, 1f, 1f));
+        fill.raycastTarget = false;
+
+        var handleArea = new GameObject($"{name}HandleArea", typeof(RectTransform))
+            .GetComponent<RectTransform>();
+        handleArea.SetParent(sliderRect, false);
+        handleArea.anchorMin = Vector2.zero;
+        handleArea.anchorMax = Vector2.one;
+        handleArea.offsetMin = Vector2.zero;
+        handleArea.offsetMax = Vector2.zero;
+        var handle = CreateSliderImage(
+            $"{name}Handle",
+            handleArea,
+            new Vector2(0f, 0.5f),
+            new Vector2(0f, 0.5f),
+            Vector2.zero,
+            new Vector2(14f, 14f),
+            Color.white);
+        slider.fillRect = fill.rectTransform;
+        slider.handleRect = handle.rectTransform;
+        slider.targetGraphic = handle;
+        slider.transition = Selectable.Transition.None;
+        slider.direction = Slider.Direction.LeftToRight;
+        slider.minValue = minimum;
+        slider.maxValue = maximum;
+        slider.wholeNumbers = wholeNumbers;
+        slider.SetValueWithoutNotify(value);
+        if (saveSettingsOnPointerUp)
+        {
+            var eventTrigger = slider.gameObject.AddComponent<EventTrigger>();
+            var pointerUp = new EventTrigger.Entry
+            {
+                eventID = EventTriggerType.PointerUp
+            };
+            pointerUp.callback.AddListener(_ => Settings.SaveSettings());
+            eventTrigger.triggers.Add(pointerUp);
+        }
+
+        return slider;
+    }
+
+    private static Image CreateSliderImage(
+        string name,
+        RectTransform parent,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Vector2 offsetMin,
+        Vector2 offsetMax,
+        Color color)
+    {
+        var image = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image))
+            .GetComponent<Image>();
+        var rect = image.rectTransform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.offsetMin = offsetMin;
+        rect.offsetMax = offsetMax;
+        image.color = color;
+        return image;
     }
 
     private static UnityEngine.UI.Text CreateDebugLabel(

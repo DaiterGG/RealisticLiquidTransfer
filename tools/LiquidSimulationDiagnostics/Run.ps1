@@ -10,6 +10,8 @@ param(
         'square-container-movement-retains-drops',
         'assigned-wall-side-reentry',
         'static-full-minibarrel-containment',
+        'minibarrel-rises-under-outside-drop',
+        'bottle-lowered-into-minibarrel-dual-membership',
         # 'syringe-center-bottle-intake',
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
@@ -38,6 +40,8 @@ $scenariosToRun = if ($All) {
         'square-container-movement-retains-drops',
         'assigned-wall-side-reentry',
         'static-full-minibarrel-containment',
+        'minibarrel-rises-under-outside-drop',
+        'bottle-lowered-into-minibarrel-dual-membership',
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
         'slow-bottle-20-percent-into-barrel-liquid'
@@ -201,6 +205,9 @@ try {
         if ($failedScenarios.Count -gt 0) {
             throw "$($failedScenarios.Count) scenario(s) failed. See the diagnostic logs and test history."
         }
+    }
+    elseif ($failedScenarios.Count -gt 0) {
+        throw "Scenario '$Scenario' failed. See the diagnostic log."
     }
 }
 finally {

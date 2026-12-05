@@ -8,6 +8,9 @@ internal sealed partial class LiquidSimulation
     private const int DropCollisionGroupCount = 3;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
+    // Keep container-carried movement separate because previousPositions starts ordinary physics motion after the carry.
+    private readonly Vector2[] containerMovementStartPositions = new Vector2[MaximumDrops];
+    private readonly byte[] containerMovementAssignments = new byte[MaximumDrops];
     private readonly Vector2[] containerMovementVelocities = new Vector2[MaximumDrops];
     private readonly Vector2[] lastContainerMovementVelocities = new Vector2[MaximumDrops];
     private readonly byte[] lastContainerMovementAssignments = new byte[MaximumDrops];
@@ -46,12 +49,14 @@ internal sealed partial class LiquidSimulation
         velocityRampElapsed = Mathf.Min(
             VelocityRampDuration,
             velocityRampElapsed + deltaTime);
+        var stepped = false;
         simulationTime = Mathf.Min(simulationTime + deltaTime, FixedStep * 3f);
         if (simulationTime >= FixedStep)
         {
             Step(FixedStep, elapsedSinceLastPhysicsStep);
             elapsedSinceLastPhysicsStep = 0f;
             simulationTime -= FixedStep;
+            stepped = true;
         }
 
         if (geometryCorrectionNeeded)
@@ -61,6 +66,13 @@ internal sealed partial class LiquidSimulation
 
         ReconcileDropAssignments();
         RemoveOffscreenDrops();
+        if (stepped)
+        {
+            foreach (var container in containers)
+            {
+                container.CommitOpeningMotion();
+            }
+        }
 
         ReportDebugSimulation(deltaTime);
 
@@ -88,7 +100,12 @@ internal sealed partial class LiquidSimulation
 
         BuildDropCollisionGroups();
         ApplyContainerPoseChanges(movementElapsedTime);
+        // Check the saved carry segment before previousPositions is set to the post-carry position below.
+        ResolveContainerMovementOpeningCrossings();
 
+        // These groups remain based on pre-movement memberships for this pass and rebuild next
+        // physics frame. This one-frame staleness may affect cosmetic cases where drop collisions
+        // push a drop slightly through a wall, but it does not affect membership or accounting.
         var velocityRampRatio = Mathf.Lerp(
             0f,
             1f,
@@ -123,6 +140,7 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             containerMovementVelocities[drop] = Vector2.zero;
+            containerMovementAssignments[drop] = 0;
             var memberships = containerMemberships[drop];
             var assignment = memberships < dropCollisionGroupByMembership.Length
                 ? dropCollisionGroupByMembership[memberships]
@@ -149,6 +167,8 @@ internal sealed partial class LiquidSimulation
             var currentPosition =
                 container.TransformPointFromPreviousPhysicsPose(previousPosition);
             var displacement = currentPosition - previousPosition;
+            containerMovementStartPositions[drop] = previousPosition;
+            containerMovementAssignments[drop] = assignment;
             positions[drop] = currentPosition;
             frameStartPositions[drop] = currentPosition;
 
@@ -160,7 +180,8 @@ internal sealed partial class LiquidSimulation
 
             velocities[drop] =
                 container.TransformVectorFromPreviousPhysicsPose(relativeVelocity);
-            containerMovementVelocities[drop] = displacement / movementDuration;
+            containerMovementVelocities[drop] =
+                displacement / movementDuration * containerMovementVelocityScale;
             lastContainerMovementVelocities[drop] = containerMovementVelocities[drop];
             lastContainerMovementAssignments[drop] = assignment;
         }
@@ -168,6 +189,65 @@ internal sealed partial class LiquidSimulation
         foreach (var container in containers)
         {
             container.CommitPhysicsPose();
+        }
+    }
+
+    private void ResolveContainerMovementOpeningCrossings()
+    {
+        // Container-carried motion can cross the other nested container's opening before the
+        // normal physics segment starts, so preserve and test that path separately.
+        var subContainerIndex = GetSubContainerIndex();
+        if (subContainerIndex < 0)
+        {
+            // Non-nested minigames keep their existing movement and opening-crossing behavior.
+            return;
+        }
+
+        var dominantContainerIndex = 1 - subContainerIndex;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (containerMovementAssignments[drop] == 0)
+            {
+                continue;
+            }
+
+            var sourceContainerIndex = containerMovementAssignments[drop] - 1;
+            // Dual membership resolves to the sub-container as the carrier, so only the
+            // dominant opening is tested; a dominant-only drop tests only the sub opening.
+            var otherContainerIndex = sourceContainerIndex == subContainerIndex
+                ? dominantContainerIndex
+                : sourceContainerIndex == dominantContainerIndex
+                    ? subContainerIndex
+                    : -1;
+            if (otherContainerIndex < 0)
+            {
+                continue;
+            }
+
+            var start = containerMovementStartPositions[drop];
+            var end = positions[drop];
+            // This intentionally checks the carry segment once against the other container's
+            // current opening, without swept-opening or wall-collision handling.
+            if (!containers[otherContainerIndex].TryGetOpeningCrossing(
+                start,
+                end,
+                out _,
+                out var insideDirection))
+            {
+                continue;
+            }
+
+            var membership = (byte)(1 << otherContainerIndex);
+            if (Vector2.Dot(end - start, insideDirection) > 0f)
+            {
+                containerMemberships[drop] |= membership;
+            }
+            else
+            {
+                containerMemberships[drop] &= (byte)~membership;
+            }
+
+            RefreshDebugDropColor(drop);
         }
     }
 
@@ -994,6 +1074,7 @@ internal sealed partial class LiquidSimulation
         private Vector2 previousOpeningStart;
         private Vector2 previousOpeningEnd;
         private bool previousOpeningInitialized;
+        private bool openingMotionPending;
 
         internal ContainerShape(
             RectTransform root,
@@ -1056,6 +1137,11 @@ internal sealed partial class LiquidSimulation
             physicsPoseInitialized = true;
         }
 
+        internal void CommitOpeningMotion()
+        {
+            openingMotionPending = false;
+        }
+
         internal Vector2 ToRootPoint(Vector2 localPoint)
         {
             return root.InverseTransformPoint(transform.TransformPoint(localPoint));
@@ -1082,16 +1168,19 @@ internal sealed partial class LiquidSimulation
             var localToRootMatrix =
                 root.worldToLocalMatrix * transform.localToWorldMatrix;
             var movedAtFrameStart = HasMovedThisFrame;
+            var poseChanged = false;
+            var openingStopped = false;
             HasMovedThisFrame = false;
             FirstStoppedFrame = false;
             if (poseInitialized)
             {
-                if (!Approximately(position, previousAnchoredPosition)
+                poseChanged = !Approximately(position, previousAnchoredPosition)
                     || !Mathf.Approximately(rotation, previousRotation)
                     || !Approximately(scale, previousScale)
                     || !Approximately(
                         localToRootMatrix,
-                        previousBoundaryLocalToRootMatrix))
+                        previousBoundaryLocalToRootMatrix);
+                if (poseChanged)
                 {
                     HasMovedThisFrame = true;
                     movedLastFrame = true;
@@ -1101,6 +1190,7 @@ internal sealed partial class LiquidSimulation
                 {
                     FirstStoppedFrame = true;
                     movedLastFrame = false;
+                    openingStopped = true;
                 }
                 else if (suppressStopFrame)
                 {
@@ -1158,15 +1248,20 @@ internal sealed partial class LiquidSimulation
                 }
             }
 
-            if (HasMovedThisFrame)
+            if (poseChanged && HasOpening && !openingMotionPending)
             {
                 previousOpeningStart = OpeningStart;
                 previousOpeningEnd = OpeningEnd;
-                previousOpeningInitialized = HasOpening
-                    && previousOpeningInitialized
-                    && previousOpeningStart != Vector2.zero
-                    && previousOpeningEnd != Vector2.zero;
+                previousOpeningInitialized = true;
+                openingMotionPending = true;
             }
+            else if (openingStopped && HasOpening && !openingMotionPending)
+            {
+                previousOpeningStart = currentOpeningStart;
+                previousOpeningEnd = currentOpeningEnd;
+                previousOpeningInitialized = true;
+            }
+
             OpeningStart = currentOpeningStart;
             OpeningEnd = currentOpeningEnd;
             if (!previousOpeningInitialized)
