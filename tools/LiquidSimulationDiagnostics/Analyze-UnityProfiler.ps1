@@ -19,11 +19,12 @@ $sourcePath = Join-Path $PSScriptRoot 'UnityProfilerReportExporter.cs'
 
 if ([string]::IsNullOrWhiteSpace($CapturePath)) {
     $captureDirectory = Join-Path $repositoryRoot 'obj\unity-profiler-captures'
-    $capture = Get-ChildItem -LiteralPath $captureDirectory -File -Filter '*.data' -ErrorAction SilentlyContinue |
+    $capture = Get-ChildItem -LiteralPath $captureDirectory -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '\.data(?:\.raw)?$' } |
         Sort-Object LastWriteTime -Descending |
         Select-Object -First 1
     if (-not $capture) {
-        throw "No Unity Profiler .data capture found in '$captureDirectory'. Pass -CapturePath with a saved Unity Profiler capture."
+        throw "No Unity Profiler .data or .data.raw capture found in '$captureDirectory'. Pass -CapturePath with a saved capture."
     }
 
     $resolvedCapturePath = $capture.FullName
@@ -35,8 +36,8 @@ else {
     }
 }
 
-if ([System.IO.Path]::GetExtension($resolvedCapturePath) -ine '.data') {
-    throw "CapturePath must be a Unity Profiler .data capture: $resolvedCapturePath"
+if ($resolvedCapturePath -notmatch '(?i)\.data(?:\.raw)?$') {
+    throw "CapturePath must be a Unity Profiler .data or .data.raw capture: $resolvedCapturePath"
 }
 if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
     throw "Profiler report exporter source was not found: $sourcePath"

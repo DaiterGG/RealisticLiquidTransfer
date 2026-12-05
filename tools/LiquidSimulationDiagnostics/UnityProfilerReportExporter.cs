@@ -81,9 +81,6 @@ namespace RealisticLiquidTransfer
                             var callPath = view.GetItemPath(itemId) ?? method;
                             if (method.IndexOf(
                                     modIdentifier,
-                                    StringComparison.OrdinalIgnoreCase) >= 0
-                                || callPath.IndexOf(
-                                    modIdentifier,
                                     StringComparison.OrdinalIgnoreCase) >= 0)
                             {
                                 var calls = view.GetItemColumnDataAsDouble(
