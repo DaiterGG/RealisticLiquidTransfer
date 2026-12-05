@@ -13,7 +13,7 @@ namespace RealisticLiquidTransfer
         private const int DropCount = 200;
         private const int LiquidUnitCount = DropCount * 2;
         private const int UpdatesPerSecond = 60;
-        private const float SimulationDurationSeconds = 1f;
+        private const float SimulationDurationSeconds = 10f;
         private const float WaterBottleCapacity = 500f;
         private const float BottleLiquidAmount = LiquidUnitCount;
         private const float BottleMoveDistance = 40f;
@@ -213,7 +213,9 @@ namespace RealisticLiquidTransfer
                         $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
                         + "in the stationary bottle for "
                         + $"{SimulationDurationSeconds:F1} simulated second ({updateCount} updates).");
-                    Debug.Log("PASS: profiled an idle 200-drop, one-second run: " + profilePath);
+                    Debug.Log(
+                        $"PASS: profiled an idle 200-drop, "
+                        + $"{SimulationDurationSeconds:F1}-second run: {profilePath}");
                 }
             }
             catch (Exception exception)

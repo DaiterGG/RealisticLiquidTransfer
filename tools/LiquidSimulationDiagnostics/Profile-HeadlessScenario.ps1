@@ -21,7 +21,7 @@ $profilerRunnerSource = Join-Path $PSScriptRoot 'LiquidSimulationProfilerRunner.
 $reportScript = Join-Path $PSScriptRoot 'Analyze-UnityProfiler.ps1'
 $scenarioName = 'water-bottle-200-drops-idle'
 $dropCount = 200
-$durationSeconds = 1
+$durationSeconds = 10
 $updatesPerSecond = 60
 
 if ([string]::IsNullOrWhiteSpace($UnityEditorPath)) {
