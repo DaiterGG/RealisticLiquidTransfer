@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$UnityEditorPath = $env:UNITY_EDITOR,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [ValidateRange(1, 60)]
+    [int]$DurationSeconds = 1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +23,6 @@ $profilerRunnerSource = Join-Path $PSScriptRoot 'LiquidSimulationProfilerRunner.
 $reportScript = Join-Path $PSScriptRoot 'Analyze-UnityProfiler.ps1'
 $scenarioName = 'water-bottle-200-drops-drag-left'
 $dropCount = 200
-$durationSeconds = 1
 $updatesPerSecond = 60
 $movementDistance = 40
 
@@ -115,9 +116,11 @@ try {
         $repositoryRoot,
         '-profileCapture',
         $capturePath,
-        '-moveBottle'
+        '-moveBottle',
+        '-durationSeconds',
+        $DurationSeconds
     )
-    Write-Output "Profiling $dropCount bottle drops while moving the bottle $movementDistance units left over $durationSeconds simulated second ($updatesPerSecond updates/sec)."
+    Write-Output "Profiling $dropCount bottle drops while moving the bottle $movementDistance units left over $DurationSeconds simulated seconds ($updatesPerSecond updates/sec)."
     & $unityCli.Source @unityArguments
     $scenarioExitCode = $LASTEXITCODE
 

@@ -13,7 +13,8 @@ namespace RealisticLiquidTransfer
         private const int DropCount = 200;
         private const int LiquidUnitCount = DropCount * 2;
         private const int UpdatesPerSecond = 60;
-        private const float SimulationDurationSeconds = 1f;
+        private const int DefaultSimulationDurationSeconds = 1;
+        private const int MaximumSimulationDurationSeconds = 60;
         private const float WaterBottleCapacity = 500f;
         private const float BottleLiquidAmount = LiquidUnitCount;
         private const float BottleMoveDistance = 40f;
@@ -30,12 +31,24 @@ namespace RealisticLiquidTransfer
                 var repositoryRoot = GetArgument("-repositoryRoot");
                 var diagnosticLogPath = GetArgument("-diagnosticLog");
                 var profilePath = GetArgument("-profileCapture");
+                var durationArgument = GetArgument("-durationSeconds");
                 if (string.IsNullOrWhiteSpace(repositoryRoot)
                     || string.IsNullOrWhiteSpace(diagnosticLogPath)
                     || string.IsNullOrWhiteSpace(profilePath))
                 {
                     throw new ArgumentException(
                         "Expected -repositoryRoot, -diagnosticLog, and -profileCapture arguments.");
+                }
+
+                var durationSeconds = DefaultSimulationDurationSeconds;
+                if (!string.IsNullOrWhiteSpace(durationArgument)
+                    && (!int.TryParse(durationArgument, out durationSeconds)
+                        || durationSeconds < 1
+                        || durationSeconds > MaximumSimulationDurationSeconds))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(durationArgument),
+                        $"Duration must be between 1 and {MaximumSimulationDurationSeconds} seconds.");
                 }
 
                 if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
@@ -152,7 +165,7 @@ namespace RealisticLiquidTransfer
                 }
 
                 var updateDeltaTime = 1f / UpdatesPerSecond;
-                var updateCount = Mathf.RoundToInt(SimulationDurationSeconds * UpdatesPerSecond);
+                var updateCount = durationSeconds * UpdatesPerSecond;
                 var initialBottlePosition = bottle.anchoredPosition;
                 for (var update = 0; update < updateCount; update++)
                 {
@@ -193,7 +206,7 @@ namespace RealisticLiquidTransfer
                     WriteDiagnosticLog(
                         diagnosticLogPath,
                         $"PASS: dragged the bottle {BottleMoveDistance:F1} units left over "
-                        + $"{SimulationDurationSeconds:F1} simulated second ({updateCount} updates); "
+                        + $"{durationSeconds:F1} simulated seconds ({updateCount} updates); "
                         + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained accounted "
                         + $"for (receiver={receiverAmount:F3}ml, bottle={bottleAmount:F3}ml).");
                     Debug.Log("PASS: profiled a slow leftward 200-drop bottle drag: " + profilePath);
@@ -212,7 +225,7 @@ namespace RealisticLiquidTransfer
                         diagnosticLogPath,
                         $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
                         + "in the stationary bottle for "
-                        + $"{SimulationDurationSeconds:F1} simulated second ({updateCount} updates).");
+                        + $"{durationSeconds:F1} simulated seconds ({updateCount} updates).");
                     Debug.Log("PASS: profiled an idle 200-drop, one-second run: " + profilePath);
                 }
             }
