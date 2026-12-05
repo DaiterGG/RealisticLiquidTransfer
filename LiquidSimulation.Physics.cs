@@ -1167,6 +1167,7 @@ internal sealed partial class LiquidSimulation
                 original,
                 assignment,
                 subContainerIndex,
+                dropRadii[drop],
                 out var candidate,
                 out var direction);
             if (!found)
@@ -1268,82 +1269,75 @@ internal sealed partial class LiquidSimulation
         Vector2 point,
         int assignment,
         int subContainerIndex,
+        float radius,
         out Vector2 candidate,
         out Vector2 direction)
     {
         candidate = point;
         direction = Vector2.zero;
-        var bestDistanceSquared = float.PositiveInfinity;
-        var bestCandidate = point;
-        var bestDirection = Vector2.zero;
-        var epsilon = 0.01f;
-
-        bool IsValid(Vector2 position)
+        for (var offsetPass = 0; offsetPass < 4; offsetPass++)
         {
-            return IsValidPositionForAssignment(position, assignment, subContainerIndex);
-        }
-
-        void Consider(Vector2 position, Vector2 candidateDirection)
-        {
-            if (!IsValid(position))
+            var bestDistanceSquared = float.PositiveInfinity;
+            var bestCandidate = point;
+            var offset = offsetPass == 0
+                ? radius + 0.02f
+                : offsetPass == 1
+                    ? radius * 0.75f
+                    : offsetPass == 2
+                        ? radius * 0.5f
+                        : 0.1f;
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                return;
-            }
-
-            var delta = position - point;
-            var distanceSquared = delta.sqrMagnitude;
-            if (distanceSquared < bestDistanceSquared)
-            {
-                bestCandidate = position;
-                bestDirection = candidateDirection.sqrMagnitude > 0f
-                    ? candidateDirection.normalized
-                    : delta.normalized;
-                bestDistanceSquared = distanceSquared;
-            }
-        }
-
-        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
-        {
-            var outline = containers[containerIndex].TransformedCenterWall;
-            if (outline.Length < 3)
-            {
-                continue;
-            }
-
-            for (var i = 0; i < outline.Length; i++)
-            {
-                var start = outline[i];
-                var end = outline[(i + 1) % outline.Length];
-                var segment = end - start;
-                var lengthSquared = segment.sqrMagnitude;
-                if (lengthSquared <= Mathf.Epsilon)
+                var outline = containers[containerIndex].TransformedCenterWall;
+                if (outline.Length < 3)
                 {
                     continue;
                 }
 
-                for (var sample = 0; sample <= 8; sample++)
+                for (var i = 0; i < outline.Length; i++)
                 {
-                    var amount = sample / 8f;
-                    var nearest = start + segment * amount;
-                    var segmentNormal = new Vector2(-segment.y, segment.x).normalized;
-                    Consider(nearest + segmentNormal * epsilon, segmentNormal);
-                    Consider(nearest - segmentNormal * epsilon, -segmentNormal);
-
-                    for (var angle = 0; angle < 16; angle++)
+                    var start = outline[i];
+                    var segment = outline[(i + 1) % outline.Length] - start;
+                    var lengthSquared = segment.sqrMagnitude;
+                    if (lengthSquared <= Mathf.Epsilon)
                     {
-                        var radians = angle * Mathf.PI * 2f / 16f;
-                        var sampledDirection = new Vector2(
-                            Mathf.Cos(radians),
-                            Mathf.Sin(radians));
-                        Consider(nearest + sampledDirection * epsilon, sampledDirection);
+                        continue;
+                    }
+
+                    var amount = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
+                    var closest = start + segment * amount;
+                    var normal = new Vector2(-segment.y, segment.x).normalized;
+                    for (var side = 0; side < 2; side++)
+                    {
+                        var candidateDirection = side == 0 ? normal : -normal;
+                        var candidatePosition = closest + candidateDirection * offset;
+                        if (!IsValidPositionForAssignment(
+                                candidatePosition,
+                                assignment,
+                                subContainerIndex))
+                        {
+                            continue;
+                        }
+
+                        var distanceSquared = (candidatePosition - point).sqrMagnitude;
+                        if (distanceSquared < bestDistanceSquared)
+                        {
+                            bestCandidate = candidatePosition;
+                            bestDistanceSquared = distanceSquared;
+                        }
                     }
                 }
             }
+
+            if (bestDistanceSquared < float.PositiveInfinity)
+            {
+                candidate = bestCandidate;
+                direction = (bestCandidate - point).normalized;
+                return true;
+            }
         }
 
-        candidate = bestCandidate;
-        direction = bestDirection;
-        return bestDistanceSquared < float.PositiveInfinity;
+        return false;
     }
 
     private void ReconcileDropAssignments()
