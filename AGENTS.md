@@ -24,6 +24,12 @@ only run or add tests if explicitly asked
   & .\tools\LiquidSimulationDiagnostics\Run.ps1 -Scenario <scenario>
   ```
 
+## Headless liquid profiling
+
+- Rerun the separate one-second simulated Deep Profile scenario and generate its report with:
+  `& .\tools\LiquidSimulationDiagnostics\Profile-HeadlessScenario.ps1`
+- Profiling captures, Markdown reports, method/per-frame CSVs, diagnostics, and Unity logs are stored in `obj\liquid-simulation-profiling\`.
+
 ## Working on Love2D shaders
 Be as quick as possible, only think on the actual shader math and approaches, don't touch git don't read other files
 when possible make changes only to shader file so hot reload can pick changes up
