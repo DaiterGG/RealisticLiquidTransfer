@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$UnityEditorPath = $env:UNITY_EDITOR,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$MoveBottle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,7 +20,13 @@ else {
 }
 $profilerRunnerSource = Join-Path $PSScriptRoot 'LiquidSimulationProfilerRunner.cs'
 $reportScript = Join-Path $PSScriptRoot 'Analyze-UnityProfiler.ps1'
-$scenarioName = 'water-bottle-200-drops-idle'
+$scenarioName = if ($MoveBottle) {
+    'water-bottle-200-drops-moving'
+}
+else {
+    'water-bottle-200-drops-idle'
+}
+$motionDescription = if ($MoveBottle) { 'while moving the bottle' } else { 'at rest' }
 $dropCount = 200
 $durationSeconds = 10
 $updatesPerSecond = 60
@@ -115,7 +122,11 @@ try {
         '-profileCapture',
         $capturePath
     )
-    Write-Output "Profiling $dropCount bottle drops at rest for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
+    if ($MoveBottle) {
+        $unityArguments += '-moveBottle'
+    }
+
+    Write-Output "Profiling $dropCount bottle drops $motionDescription for $durationSeconds simulated seconds ($updatesPerSecond updates/sec)."
     & $unityCli.Source @unityArguments
     $scenarioExitCode = $LASTEXITCODE
     if ($scenarioExitCode -ne 0) {
@@ -126,7 +137,7 @@ try {
         throw "The profiling scenario did not create its diagnostic log: $diagnosticLogPath"
     }
     if ((Get-Content -LiteralPath $diagnosticLogPath -Raw) -notmatch '(?m)^PASS:') {
-        throw "The one-second diagnostic did not pass. See: $diagnosticLogPath"
+        throw "The $durationSeconds-second diagnostic did not pass. See: $diagnosticLogPath"
     }
     if (-not (Test-Path -LiteralPath $capturePath -PathType Leaf)) {
         throw "Unity did not create a profiler capture: $capturePath"
