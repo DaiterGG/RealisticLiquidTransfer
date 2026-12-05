@@ -79,6 +79,10 @@ internal sealed partial class LiquidSimulation
     private Vector2[] velocities = new Vector2[MaximumDrops];
     private int[] dropIds = new int[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
+    // Radius cache invariant: dropRadii[i] == GetDropRadiusForVolume(dropVolumes[i]).
+    // Route every volume write through SetDropVolume; if dropRadius changes at runtime,
+    // recalculate the cached radius for every active drop as well.
+    private float[] dropRadii = new float[MaximumDrops];
     private byte[] containerMemberships = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
@@ -1222,7 +1226,7 @@ internal sealed partial class LiquidSimulation
 
             unitNext[movedTail] = -1;
             dropUnitHeads[closestDrop] = remainingHead;
-            dropVolumes[closestDrop] = (byte)(sourceVolume - transferVolume);
+            SetDropVolume(closestDrop, sourceVolume - transferVolume);
             dropColors[closestDrop] = GetDropColor(closestDrop);
 
             var transferredDrop = count++;
@@ -1231,7 +1235,7 @@ internal sealed partial class LiquidSimulation
             velocities[transferredDrop] = outsideVelocity;
             ResetContainerMotionForDrop(transferredDrop);
             dropIds[transferredDrop] = nextDropId++;
-            dropVolumes[transferredDrop] = (byte)transferVolume;
+            SetDropVolume(transferredDrop, transferVolume);
             UpdateDropContainerMembership(transferredDrop);
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
@@ -1401,7 +1405,7 @@ internal sealed partial class LiquidSimulation
         velocities[count] = velocity;
         ResetContainerMotionForDrop(count);
         dropIds[count] = nextDropId++;
-        dropVolumes[count] = (byte)volume;
+        SetDropVolume(count, volume);
         var assignment = containerAssignment == 0
             ? GetContainerAssignment(position, dropRadius)
             : containerAssignment;

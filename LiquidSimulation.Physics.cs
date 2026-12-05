@@ -822,7 +822,7 @@ internal sealed partial class LiquidSimulation
                 lastContainerMovementAssignments[drop] =
                     lastContainerMovementAssignments[count];
                 dropIds[drop] = dropIds[count];
-                dropVolumes[drop] = dropVolumes[count];
+                SetDropVolume(drop, dropVolumes[count]);
                 containerMemberships[drop] = containerMemberships[count];
                 dropColors[drop] = dropColors[count];
                 dropUnitHeads[drop] = dropUnitHeads[count];
@@ -906,7 +906,13 @@ internal sealed partial class LiquidSimulation
 
     private float GetDropRadius(int index)
     {
-        return GetDropRadiusForVolume(dropVolumes[index]);
+        return dropRadii[index];
+    }
+
+    private void SetDropVolume(int index, int volume)
+    {
+        dropVolumes[index] = (byte)volume;
+        dropRadii[index] = GetDropRadiusForVolume(volume);
     }
 
     private float GetDropRadiusForVolume(int volume)
