@@ -76,17 +76,6 @@ internal sealed partial class LiquidSimulation
             MaximumWallRecoveryPushSpeed);
     }
 
-    internal float ContainerMovementVelocityScale
-    {
-        get => containerMovementVelocityScale;
-        set => containerMovementVelocityScale = Mathf.Clamp(
-            float.IsNaN(value) || float.IsInfinity(value)
-                ? DefaultContainerMovementVelocityScale
-                : value,
-            0f,
-            MaximumContainerMovementVelocityScale);
-    }
-
     private void SeedContainer(ContainerShape container, int amount)
     {
         var containerIndex = Array.IndexOf(containers, container);
