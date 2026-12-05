@@ -477,7 +477,7 @@ internal sealed partial class LiquidSimulation
             var position = positions[i];
             var velocity = velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
-            computeDropRadii[i] = GetDropRadius(i);
+            computeDropRadii[i] = dropRadii[i];
             computeDropOpacities[i] = dropColors[i].w;
         }
 
@@ -628,7 +628,7 @@ internal sealed partial class LiquidSimulation
                 activeBubbleDropIds.Add(dropId);
             }
 
-            var dropRadius = GetDropRadius(drop);
+            var dropRadius = dropRadii[drop];
             var scatterRadius = Mathf.Min(LumalgaeScatterRadius, dropRadius);
             var oscillationRange = Mathf.Sin(
                 time * lumalgaeOscillationSpeed * (Mathf.PI * 2f) + state.OscillationPhase);

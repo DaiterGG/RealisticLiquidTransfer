@@ -317,7 +317,7 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var contactDistance = maximumDistance + GetDropRadius(drop);
+            var contactDistance = maximumDistance + dropRadii[drop];
             if ((positions[drop] - point).sqrMagnitude <= contactDistance * contactDistance)
             {
                 return true;

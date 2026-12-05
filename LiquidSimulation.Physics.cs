@@ -330,7 +330,7 @@ internal sealed partial class LiquidSimulation
             for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
                 var first = dropCollisionIndices[firstIndex];
-                var firstRadius = GetDropRadius(first);
+                var firstRadius = dropRadii[first];
                 var previousSecond = first;
                 while (true)
                 {
@@ -353,7 +353,7 @@ internal sealed partial class LiquidSimulation
                     {
                         var second = dropCollisionCandidates[candidateIndex];
                         var delta = positions[second] - positions[first];
-                        var minimumDistance = firstRadius + GetDropRadius(second);
+                        var minimumDistance = firstRadius + dropRadii[second];
                         var distanceSquared = delta.sqrMagnitude;
                         if (distanceSquared >= minimumDistance * minimumDistance)
                         {
@@ -412,7 +412,7 @@ internal sealed partial class LiquidSimulation
         var maximumRadius = Mathf.Max(biggestDropSize, dropRadius);
         for (var drop = 0; drop < count; drop++)
         {
-            maximumRadius = Mathf.Max(maximumRadius, GetDropRadius(drop));
+            maximumRadius = Mathf.Max(maximumRadius, dropRadii[drop]);
         }
 
         // A cell spans the largest possible pair distance; colliding centers must be
@@ -1429,7 +1429,7 @@ internal sealed partial class LiquidSimulation
         var removedAny = false;
         for (var drop = 0; drop < count;)
         {
-            if (!IsOutsideScreen(positions[drop], GetDropRadius(drop)))
+            if (!IsOutsideScreen(positions[drop], dropRadii[drop]))
             {
                 drop++;
                 continue;
@@ -1559,11 +1559,6 @@ internal sealed partial class LiquidSimulation
         }
 
         return true;
-    }
-
-    private float GetDropRadius(int index)
-    {
-        return dropRadii[index];
     }
 
     private void SetDropVolume(int index, int volume)

@@ -139,7 +139,7 @@ internal sealed partial class LiquidSimulation
                         $"Tracked top seeded drop: id={topSeededDropId}, "
                         + $"container={GetContainerAssignment(containerMemberships[i])}, "
                         + $"position=({position.x:F2},{position.y:F2}), "
-                        + $"radius={GetDropRadius(i):F2}.");
+                        + $"radius={dropRadii[i]:F2}.");
                     break;
                 }
             }

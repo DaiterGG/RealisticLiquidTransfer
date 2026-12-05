@@ -1154,7 +1154,7 @@ internal sealed partial class LiquidSimulation
             }
 
             var distanceSquared = (positions[drop] - sourcePoint).sqrMagnitude;
-            var radius = GetDropRadius(drop);
+            var radius = dropRadii[drop];
             var maximumContactDistance = maximumSourceDistance + radius;
             if (distanceSquared > maximumContactDistance * maximumContactDistance
                 || distanceSquared >= closestDistanceSquared)
@@ -1365,7 +1365,7 @@ internal sealed partial class LiquidSimulation
                         continue;
                     }
 
-                    var minimumDistance = radius + GetDropRadius(i);
+                    var minimumDistance = radius + dropRadii[i];
                     if ((positions[i] - position).sqrMagnitude < minimumDistance * minimumDistance)
                     {
                         return false;
