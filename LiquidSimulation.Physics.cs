@@ -384,7 +384,7 @@ internal sealed partial class LiquidSimulation
 
     private void ResolveDropContactVelocities()
     {
-        var maximumRadius = dropCollisionGridCellSize * 0.5f;
+        var maximumRadius = dropCollisionGridCellSize * 0.25f;
         for (var group = 0; group < DropCollisionGroupCount; group++)
         {
             var groupStart = dropCollisionGroupOffsets[group];
@@ -446,7 +446,7 @@ internal sealed partial class LiquidSimulation
 
         // A cell spans the largest possible pair distance; colliding centers must be
         // in the same or an adjacent cell on each axis.
-        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 2f, 0.01f);
+        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 4f, 0.01f);
         dropCollisionGridOriginX = minimumScreenX - dropCollisionGridCellSize;
         dropCollisionGridOriginY = minimumScreenY - dropCollisionGridCellSize;
         dropCollisionGridColumns = Mathf.Max(
