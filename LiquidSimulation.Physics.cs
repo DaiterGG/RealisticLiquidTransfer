@@ -353,8 +353,8 @@ internal sealed partial class LiquidSimulation
                             velocities[second] += normal * impulse * inverseMassSecond;
                         }
 
-                        UpdateDropCollisionGridCell(first);
-                        UpdateDropCollisionGridCell(second);
+                        // UpdateDropCollisionGridCell(first);
+                        // UpdateDropCollisionGridCell(second);
                         previousSecond = second;
                         resolvedCollision = true;
                         break;
