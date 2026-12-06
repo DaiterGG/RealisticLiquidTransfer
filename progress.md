@@ -32,3 +32,8 @@
 - The collision check now closes the moving container's opening only when that moving container is itself the sub-container. This allows the sub-container to enter the dominant container regardless of which one is being dragged.
 - Applied the same opening treatment to separation detection, keeping impact-contact tracking consistent with the movement collision rule.
 - Headless liquid diagnostics not run.
+
+## Syringe diagnostic
+
+- Enabled `syringe-center-bottle-intake` in the diagnostic runner's `ValidateSet`, so it can be selected directly with `-Scenario`.
+- Diagnostic not run.
