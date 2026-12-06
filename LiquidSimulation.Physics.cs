@@ -1100,7 +1100,13 @@ internal sealed partial class LiquidSimulation
             }
 
             positions[drop] = correctedPosition;
-            velocities[drop] = Vector2.zero;
+            var velocityIntoWall = Vector2.Dot(velocities[drop], recoveryNormal);
+            if (velocityIntoWall < 0f)
+            {
+                velocities[drop] -= recoveryNormal * velocityIntoWall;
+            }
+
+            velocities[drop] += recoveryNormal * wallRecoveryPushSpeed;
         }
     }
 

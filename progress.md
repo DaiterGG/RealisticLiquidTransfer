@@ -8,8 +8,9 @@
 - This captures net displacement from integration and positional collision corrections in each drop's velocity before later boundary handlers.
 - Headless scenario not run.
 
-## Wall-crossing velocity response
+## Contact-velocity resolution
 
-- In the active `ResolveDropWallCrossing()` path, set the crossed drop's full velocity vector to zero after correcting its position to the wall.
-- Removed the previous normal-component clipping and recovery-speed push.
+- Added `ResolveDropContactVelocities()` immediately after velocity reconstruction and before wall/opening crossing checks.
+- It rebuilds the collision grid from corrected positions, checks each same-group candidate pair once within the radii sum plus `0.5 px`, and applies a density-weighted, zero-restitution impulse only when the pair is approaching.
+- Uses the baseline's existing `GetDropDensity()` and collision-grid candidate helper.
 - Headless scenario not run.
