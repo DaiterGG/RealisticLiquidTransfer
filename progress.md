@@ -74,3 +74,17 @@
 - Paths overlapping the box are checked against the four funnel wall segments. A crossing restores the drop to its position from the start of the physics step.
 - Moved the funnel projection and crossing methods into the existing `FunnelGeometry.cs` file; `LiquidSimulation.Physics.cs` retains only their step call sites. No diagnostic code was changed.
 - Reran `funnel-wall-single-drop` on request; Unity compiled the implementation and ran 30 simulated seconds, but the diagnostic failed as before: the drop remained in the source, with zero funnel-wall contact frames and `173.652 px` minimum centerline clearance.
+
+## Funnel diagnostic gameplay parity
+
+- Updated `funnel-wall-single-drop` to pass the receiver/source opening widths and endpoints, matching the gameplay constructor. Without these, `HasOpening` was false and the inverted bottle behaved as closed at its opening.
+- Reran the single-drop scenario for 30 seconds: **PASS**. The drop crossed from source to receiver at 1.8 seconds and remained there; no units were lost.
+- Observed maxima were `25.711 px/frame`, `111.043 px` source-relative drift, and `771.326 px/s`; minimum wall clearance was `163.316 px` for a `9.5 px` drop radius. Provisional bounds from that no-contact run were removed when the fixture was changed to test wall impact.
+- There were zero funnel-wall contact frames, so this run validates opening/transfer behavior, not a direct wall impact.
+
+## Funnel-side source placement follow-up
+
+- Moved the single-drop source path outside the coffee receiver and targeted the upper end of the left funnel wall, using the observed bottle-local seed offset and live wall points. The path now makes real funnel-wall contact instead of falling directly into the receiver.
+- The 30-second diagnostic still fails the intended transfer: contact occurred for `34` frames at `2.006 px` minimum centerline clearance (`2.026 px` contact threshold), but the drop escaped and was removed; it never became receiver-owned. `228` frames reported escaped units.
+- Observed maxima in this failing run were `46.036 px/frame`, `344.549 px` source-relative drift, and `1381.078 px/s`. No movement/drift/speed bounds were added because the scenario revealed abnormal behavior.
+- Earlier right-wall placements also contacted the wall but escaped instead of entering the receiver. Source positioning alone has not yet demonstrated the requested wall-directed transfer.

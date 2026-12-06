@@ -71,6 +71,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string BottleLoweredIntoMiniBarrelScenario =
         "bottle-lowered-into-minibarrel-dual-membership";
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
+    private static readonly Vector2 FunnelSeedSourceLocalPosition = new(5.098f, 77.5f);
+    private const float FunnelSourceRaise = 60f;
     private const string UprightBottleDownBottleSourceScenario =
         "upright-bottle-down-bottle-source";
     private const string UprightBottleDownBarrelSourceScenario =
@@ -943,6 +945,27 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"({expectedOutletGap:F2}px).");
                 }
 
+                var sourceSeedPosition = root.InverseTransformPoint(
+                    source.TransformPoint(FunnelSeedSourceLocalPosition));
+                var leftWallStart = funnelWallPoints[0];
+                var leftWallEnd = funnelWallPoints[1];
+                var leftWallDirection = (leftWallEnd - leftWallStart).normalized;
+                var leftWallCupwardNormal = new Vector2(
+                    -leftWallDirection.y,
+                    leftWallDirection.x);
+                if (leftWallCupwardNormal.x < 0f)
+                {
+                    leftWallCupwardNormal = -leftWallCupwardNormal;
+                }
+
+                var wallContactClearance = LiquidSimulation.DefaultDropRadius
+                    + LiquidSimulation.DefaultWallContactOffset
+                    + funnelScale * FunnelGeometry.WallCollisionHalfWidth;
+                var targetDropX = leftWallStart.x
+                    + leftWallCupwardNormal.x * (wallContactClearance - 1f);
+                source.anchoredPosition += Vector2.right * (targetDropX - sourceSeedPosition.x);
+                source.anchoredPosition += Vector2.up * FunnelSourceRaise;
+
                 var receiverLeft = root.InverseTransformPoint(
                     receiver.TransformPoint(new Vector2(-receiver.rect.width * 0.5f, 0f))).x;
                 var receiverTop = root.InverseTransformPoint(
@@ -1079,7 +1102,17 @@ public static class LiquidSimulationDiagnosticsRunner
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true,
                 funnelWallPoints: funnelWallPoints,
-                funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelScale);
+                funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelScale,
+                firstOpeningWidth: referenceBoundary.OpeningWidth,
+                secondOpeningWidth: bottleBoundary.OpeningWidth,
+                firstOpeningLeft: referenceBoundary.OpeningPosition
+                    + Vector2.left * (referenceBoundary.OpeningWidth * 0.5f),
+                firstOpeningRight: referenceBoundary.OpeningPosition
+                    + Vector2.right * (referenceBoundary.OpeningWidth * 0.5f),
+                secondOpeningLeft: bottleBoundary.OpeningPosition
+                    + Vector2.left * (bottleBoundary.OpeningWidth * 0.5f),
+                secondOpeningRight: bottleBoundary.OpeningPosition
+                    + Vector2.right * (bottleBoundary.OpeningWidth * 0.5f));
             simulation.ConfigureForMinigame(false);
 
             var initialDrops = simulation.CaptureDropSnapshots();
@@ -1192,6 +1225,9 @@ public static class LiquidSimulationDiagnosticsRunner
             var minimumFunnelWallClearance = float.PositiveInfinity;
             var funnelWallContactFrames = 0;
             var trackedDropRadius = LiquidSimulation.DefaultDropRadiusTenths / 10f;
+            var funnelWallContactClearance = simulation.WallContactOffset
+                + funnelScale * FunnelGeometry.WallCollisionHalfWidth
+                + 0.02f;
 
             var framesWithEscapedDrops = 0;
             var framesWithOwnershipMismatch = 0;
@@ -1285,7 +1321,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         if (funnelWallScenario)
                         {
                             minimumFunnelWallClearance = Mathf.Min(minimumFunnelWallClearance, wallClearance);
-                            if (wallClearance <= 0.02f)
+                            if (wallClearance <= funnelWallContactClearance)
                             {
                                 funnelWallContactFrames++;
                             }
@@ -1383,16 +1419,15 @@ public static class LiquidSimulationDiagnosticsRunner
                 WriteLine(
                     $"Funnel wall observations: minimumClearance={minimumFunnelWallClearance:F3}px "
                     + $"for drop radius={trackedDropRadius:F3}px, "
+                    + $"contactThreshold={funnelWallContactClearance:F3}px, "
                     + $"contactFrames={funnelWallContactFrames}.");
-                if (trackedDropRemoved
+                if (funnelWallContactFrames == 0
+                    || trackedDropRemoved
                     || !trackedDropInsideReceiver
                     || trackedDropOwner != 1)
                 {
                     throw new InvalidOperationException(
-                        "Funnel single-drop was removed or failed to settle in the receiver. "
-                        + $"movement={maximumFrameMovement:F3}px/frame, "
-                        + $"drift={maximumSourceRelativeDrift:F3}px, "
-                        + $"speed={maximumTrackedSpeed:F3}px/s, "
+                        "Funnel single-drop missed the funnel wall or failed to settle in the receiver. "
                         + $"minimumClearance={minimumFunnelWallClearance:F3}px, "
                         + $"contactFrames={funnelWallContactFrames}, removed={trackedDropRemoved}, "
                         + $"receiver={trackedDropInsideReceiver}, owner={trackedDropOwner}.");
