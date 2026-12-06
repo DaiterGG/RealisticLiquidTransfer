@@ -53,3 +53,10 @@
 - Updated `ConstrainDropPositionsToContainerWalls()` to proceed when a drop's membership flag and geometric containment check agree, whether both are true or both are false; mismatches are ignored.
 - Drops inside a container retain the inward wall projection and corrected-position containment guard. Drops outside are projected outward from the nearest wall by the same radius-plus-offset distance, without checking whether the corrected position remains outside.
 - Opening-endpoint exclusion and velocity correction remain in place. No tests were run.
+
+## Funnel-wall projection
+
+- Extended `ConstrainDropPositionsToContainerWalls()` to project drops away from the nearest funnel wall segment regardless of their container memberships.
+- Uses the drop radius, `wallContactOffset`, and the funnel wall's configured collision half-width as the clearance; removes velocity directed into the funnel wall.
+- Iterates only the four actual side segments, leaving the outlet gap unconnected.
+- No liquid diagnostics were run. Unity CLI reported no connected Editor, so Unity compilation/runtime verification was unavailable.
