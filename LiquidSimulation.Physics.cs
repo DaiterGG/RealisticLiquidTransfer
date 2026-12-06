@@ -141,9 +141,12 @@ internal sealed partial class LiquidSimulation
             if (pass == 0 || pass == dropCollisionPasses - 1)
             {
                 ConstrainDropPositionsToContainerWalls();
+                ConstrainDropPositionsToFunnelWalls();
                 ConstrainDropPositionsBelowSyringePistons();
             }
         }
+
+        ResolveFunnelWallCrossings();
 
         for (var drop = 0; drop < count; drop++)
         {
@@ -1324,64 +1327,6 @@ internal sealed partial class LiquidSimulation
                     velocities[drop] -= normal * velocityIntoWall;
                     velocities[drop] *= 0.995f;
                 }
-            }
-
-            if (funnelWallPoints == null)
-            {
-                continue;
-            }
-
-            var nearestFunnelDistanceSquared = float.PositiveInfinity;
-            var nearestFunnelPoint = Vector2.zero;
-            var nearestFunnelSegment = Vector2.zero;
-            for (var side = 0; side < funnelWallPoints.Length; side += 4)
-            {
-                for (var point = side; point < side + 4; point += 2)
-                {
-                    var start = funnelWallPoints[point];
-                    var segment = funnelWallPoints[point + 1] - start;
-                    var lengthSquared = segment.sqrMagnitude;
-                    if (lengthSquared <= Mathf.Epsilon)
-                    {
-                        continue;
-                    }
-
-                    var amount = Mathf.Clamp01(
-                        Vector2.Dot(positions[drop] - start, segment) / lengthSquared);
-                    var candidate = start + segment * amount;
-                    var distanceSquared = (positions[drop] - candidate).sqrMagnitude;
-                    if (distanceSquared >= nearestFunnelDistanceSquared)
-                    {
-                        continue;
-                    }
-
-                    nearestFunnelDistanceSquared = distanceSquared;
-                    nearestFunnelPoint = candidate;
-                    nearestFunnelSegment = segment;
-                }
-            }
-
-            var funnelWallClearance = radius
-                + wallContactOffset
-                + funnelWallHalfWidth;
-            if (nearestFunnelDistanceSquared >= funnelWallClearance * funnelWallClearance)
-            {
-                continue;
-            }
-
-            var funnelNormal = positions[drop] - nearestFunnelPoint;
-            if (funnelNormal.sqrMagnitude <= Mathf.Epsilon)
-            {
-                funnelNormal = new Vector2(-nearestFunnelSegment.y, nearestFunnelSegment.x);
-            }
-            funnelNormal.Normalize();
-
-            positions[drop] = nearestFunnelPoint + funnelNormal * funnelWallClearance;
-            var velocityIntoFunnelWall = Vector2.Dot(velocities[drop], funnelNormal);
-            if (velocityIntoFunnelWall < 0f)
-            {
-                velocities[drop] -= funnelNormal * velocityIntoFunnelWall;
-                velocities[drop] *= 0.995f;
             }
         }
     }

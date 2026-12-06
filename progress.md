@@ -67,3 +67,10 @@
 - Passed the scaled funnel collision half-width into `LiquidSimulation`, so wall projection uses the same thickness as container/funnel overlap checks. The first diagnostic attempt exposed a compile error from referencing the minigame-only scale in the simulation; passing the computed width fixed compilation.
 - The full 30-second run completed but **failed**: the drop remained in the source (owner 2), never reached the receiver, and had zero funnel-wall contact frames. It was not removed; escaped, ownership-mismatch, and unit-mismatch frame counts were all zero.
 - Observed maxima: frame movement `9.520 px/frame`, source-relative drift `2.266 px`, speed `103.506 px/s`; minimum centerline clearance was `173.652 px` for a `9.5 px` radius. Since the scenario did not reach the funnel, no movement thresholds were added; the behavioral failure remains recorded.
+
+## Runtime funnel-wall crossing
+
+- Every active drop's swept path is checked against the funnel's padded bounding box when funnel wall points are present; the box is rebuilt each physics step from the current wall points, so funnel movement is reflected.
+- Paths overlapping the box are checked against the four funnel wall segments. A crossing restores the drop to its position from the start of the physics step.
+- Moved the funnel projection and crossing methods into the existing `FunnelGeometry.cs` file; `LiquidSimulation.Physics.cs` retains only their step call sites. No diagnostic code was changed.
+- Reran `funnel-wall-single-drop` on request; Unity compiled the implementation and ran 30 simulated seconds, but the diagnostic failed as before: the drop remained in the source, with zero funnel-wall contact frames and `173.652 px` minimum centerline clearance.
