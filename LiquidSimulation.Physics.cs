@@ -7,6 +7,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
+    private const float DropVelocityContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -144,9 +145,65 @@ internal sealed partial class LiquidSimulation
             velocities[drop] = (positions[drop] - previousPositions[drop]) / deltaTime;
         }
 
+        ResolveDropContactVelocities();
         ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
+    }
+
+    private void ResolveDropContactVelocities()
+    {
+        if (count < 2)
+        {
+            return;
+        }
+
+        BuildDropCollisionGrid();
+        for (var first = 0; first < count - 1; first++)
+        {
+            var group = dropCollisionGroupByDrop[first];
+            var candidateCount = CollectDropCollisionCandidates(
+                first,
+                group,
+                first,
+                cellRadius: 2);
+            Array.Sort(dropCollisionCandidates, 0, candidateCount);
+            for (var candidateIndex = 0;
+                candidateIndex < candidateCount;
+                candidateIndex++)
+            {
+                var second = dropCollisionCandidates[candidateIndex];
+                var difference = positions[second] - positions[first];
+                var minimumDistance = dropRadii[first]
+                    + dropRadii[second]
+                    + DropVelocityContactMargin;
+                var distanceSquared = difference.sqrMagnitude;
+                if (distanceSquared > minimumDistance * minimumDistance)
+                {
+                    continue;
+                }
+
+                var distance = Mathf.Sqrt(distanceSquared);
+                var normal = distance > 0.0001f
+                    ? difference / distance
+                    : Vector2.right;
+                var relativeVelocity = velocities[second] - velocities[first];
+                var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                if (approachSpeed >= 0f)
+                {
+                    continue;
+                }
+
+                var inverseMassFirst =
+                    1f / Mathf.Max(0.01f, GetDropDensity(first));
+                var inverseMassSecond =
+                    1f / Mathf.Max(0.01f, GetDropDensity(second));
+                var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                var impulse = -approachSpeed / inverseMassSum;
+                velocities[first] -= normal * impulse * inverseMassFirst;
+                velocities[second] += normal * impulse * inverseMassSecond;
+            }
+        }
     }
 
     private void ApplyContainerPoseChanges()
