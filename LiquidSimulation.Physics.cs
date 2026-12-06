@@ -7,7 +7,6 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
-    private const float DropContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -396,7 +395,7 @@ internal sealed partial class LiquidSimulation
                 var cellRadius = Mathf.Max(
                     1,
                     Mathf.CeilToInt(
-                        (firstRadius + maximumRadius + DropContactMargin)
+                        ((firstRadius + maximumRadius) * 1.5f)
                             / dropCollisionGridCellSize));
                 var candidateCount = CollectDropCollisionCandidates(
                     first,
@@ -408,7 +407,7 @@ internal sealed partial class LiquidSimulation
                 {
                     var second = dropCollisionCandidates[candidateIndex];
                     var delta = positions[second] - positions[first];
-                    var minimumDistance = firstRadius + dropRadii[second] + DropContactMargin;
+                    var minimumDistance = (firstRadius + dropRadii[second]) * 1.5f;
                     var distanceSquared = delta.sqrMagnitude;
                     if (distanceSquared > minimumDistance * minimumDistance)
                     {
