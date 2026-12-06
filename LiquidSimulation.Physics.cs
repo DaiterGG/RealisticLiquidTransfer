@@ -7,7 +7,8 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
-    private const float DropContactVelocityTransfer = 0f;
+    private const float DropContactVelocityLoss = 1f;
+    private const float DropContactVelocityTransfer = 0.8f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -407,7 +408,9 @@ internal sealed partial class LiquidSimulation
             : Vector2.zero;
         var trackedNearbyPairCount = 0;
         var trackedApproachingPairCount = 0;
-        var trackedClosingSpeedRemoved = 0f;
+        var trackedRelativeNormalSpeedChange = 0f;
+        var trackedDonorSpeedLost = 0f;
+        var trackedReceiverSpeedGained = 0f;
         for (var group = 0; group < DropCollisionGroupCount; group++)
         {
             var groupStart = dropCollisionGroupOffsets[group];
@@ -471,20 +474,33 @@ internal sealed partial class LiquidSimulation
                         continue;
                     }
 
-                    var inverseMassFirst = 1f / Mathf.Max(1, (int)dropVolumes[first]);
-                    var inverseMassSecond = 1f / Mathf.Max(1, (int)dropVolumes[second]);
-                    var impulse = -approachSpeed * DropContactVelocityTransfer
-                        / (inverseMassFirst + inverseMassSecond);
+                    var firstNormalVelocity = Vector2.Dot(velocities[first], normal);
+                    var secondNormalVelocity = Vector2.Dot(velocities[second], normal);
+                    var firstDonorSpeed = Mathf.Max(0f, firstNormalVelocity)
+                        - Mathf.Max(0f, secondNormalVelocity);
+                    var secondDonorSpeed = Mathf.Max(0f, -secondNormalVelocity)
+                        - Mathf.Max(0f, -firstNormalVelocity);
+                    firstDonorSpeed = Mathf.Max(0f, firstDonorSpeed)
+                        * DropContactVelocityLoss;
+                    secondDonorSpeed = Mathf.Max(0f, secondDonorSpeed)
+                        * DropContactVelocityLoss;
+                    var firstReceiverSpeed = secondDonorSpeed * DropContactVelocityTransfer;
+                    var secondReceiverSpeed = firstDonorSpeed * DropContactVelocityTransfer;
                     var trackedVelocityBeforePair = tracesPair
                         ? velocities[traceDropIndex]
                         : Vector2.zero;
-                    velocities[first] -= normal * impulse * inverseMassFirst;
-                    velocities[second] += normal * impulse * inverseMassSecond;
+                    velocities[first] += normal * (-firstDonorSpeed - firstReceiverSpeed);
+                    velocities[second] += normal * (secondDonorSpeed + secondReceiverSpeed);
                     if (tracesPair)
                     {
                         trackedApproachingPairCount++;
-                        trackedClosingSpeedRemoved +=
-                            -approachSpeed * DropContactVelocityTransfer;
+                        var donorSpeedLost = firstDonorSpeed + secondDonorSpeed;
+                        var receiverSpeedGained =
+                            firstReceiverSpeed + secondReceiverSpeed;
+                        trackedDonorSpeedLost += donorSpeedLost;
+                        trackedReceiverSpeedGained += receiverSpeedGained;
+                        trackedRelativeNormalSpeedChange +=
+                            donorSpeedLost + receiverSpeedGained;
                         var trackedNormal = tracesFirst ? normal : -normal;
                         var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
                             * Mathf.Rad2Deg;
@@ -496,11 +512,13 @@ internal sealed partial class LiquidSimulation
                         DebugLog.Write(
                             $"Contact pass={tracePassIndex} trackedId={traceDropId} "
                             + $"neighborId={dropIds[tracesFirst ? second : first]} "
-                            + $"action=impulse angle={angle:F1}deg distance={distance:F3}px "
+                            + $"action=asymmetric-transfer angle={angle:F1}deg "
+                            + $"distance={distance:F3}px "
                             + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
-                            + $"normalSpeedCut={-approachSpeed * DropContactVelocityTransfer:F3}px/s "
-                            + $"velocityTransfer={DropContactVelocityTransfer * 100f:F0}% "
-                            + $"impulse={impulse:F3} "
+                            + $"donorNormalSpeedLost={donorSpeedLost:F3}px/s "
+                            + $"receiverNormalSpeedGained={receiverSpeedGained:F3}px/s "
+                            + $"loss={DropContactVelocityLoss * 100f:F0}% "
+                            + $"transfer={DropContactVelocityTransfer * 100f:F0}% "
                             + $"velocityBefore=({trackedVelocityBeforePair.x:F3},"
                             + $"{trackedVelocityBeforePair.y:F3})px/s "
                             + $"velocityAfter=({trackedVelocityAfterPair.x:F3},"
@@ -520,7 +538,9 @@ internal sealed partial class LiquidSimulation
                 $"Contact pass summary={tracePassIndex} trackedId={traceDropId} "
                 + $"nearbyPairs={trackedNearbyPairCount} "
                 + $"approachingPairs={trackedApproachingPairCount} "
-                + $"totalClosingSpeedRemoved={trackedClosingSpeedRemoved:F3}px/s "
+                + $"totalRelativeNormalSpeedChange={trackedRelativeNormalSpeedChange:F3}px/s "
+                + $"totalDonorNormalSpeedLost={trackedDonorSpeedLost:F3}px/s "
+                + $"totalReceiverNormalSpeedGained={trackedReceiverSpeedGained:F3}px/s "
                 + $"velocityBefore=({traceVelocityBeforePass.x:F3},"
                 + $"{traceVelocityBeforePass.y:F3})px/s "
                 + $"velocityAfter=({traceVelocityAfterPass.x:F3},"
