@@ -7,6 +7,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
+    private const float DropContactVelocityTransfer = 0.8f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -472,7 +473,8 @@ internal sealed partial class LiquidSimulation
 
                     var inverseMassFirst = 1f / Mathf.Max(1, (int)dropVolumes[first]);
                     var inverseMassSecond = 1f / Mathf.Max(1, (int)dropVolumes[second]);
-                    var impulse = -approachSpeed / (inverseMassFirst + inverseMassSecond);
+                    var impulse = -approachSpeed * DropContactVelocityTransfer
+                        / (inverseMassFirst + inverseMassSecond);
                     var trackedVelocityBeforePair = tracesPair
                         ? velocities[traceDropIndex]
                         : Vector2.zero;
@@ -481,7 +483,8 @@ internal sealed partial class LiquidSimulation
                     if (tracesPair)
                     {
                         trackedApproachingPairCount++;
-                        trackedClosingSpeedRemoved += -approachSpeed;
+                        trackedClosingSpeedRemoved +=
+                            -approachSpeed * DropContactVelocityTransfer;
                         var trackedNormal = tracesFirst ? normal : -normal;
                         var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
                             * Mathf.Rad2Deg;
@@ -495,7 +498,9 @@ internal sealed partial class LiquidSimulation
                             + $"neighborId={dropIds[tracesFirst ? second : first]} "
                             + $"action=impulse angle={angle:F1}deg distance={distance:F3}px "
                             + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
-                            + $"normalSpeedCut={-approachSpeed:F3}px/s impulse={impulse:F3} "
+                            + $"normalSpeedCut={-approachSpeed * DropContactVelocityTransfer:F3}px/s "
+                            + $"velocityTransfer={DropContactVelocityTransfer * 100f:F0}% "
+                            + $"impulse={impulse:F3} "
                             + $"velocityBefore=({trackedVelocityBeforePair.x:F3},"
                             + $"{trackedVelocityBeforePair.y:F3})px/s "
                             + $"velocityAfter=({trackedVelocityAfterPair.x:F3},"
