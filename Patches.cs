@@ -475,6 +475,32 @@ internal static class DropCollisionPassesSetting
     }
 }
 
+internal static class DropContactPassIntervalSetting
+{
+    internal const string Name = "realliquidtransfer.dropcontactpassinterval";
+    internal const string Label = "[Liquid] Contact pass interval";
+    internal const string Description =
+        "Set how many physics frames between near-contact velocity passes.";
+
+    internal static int Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return Mathf.Clamp(
+                Mathf.RoundToInt(setting.value),
+                LiquidSimulation.MinimumDropContactPassInterval,
+                LiquidSimulation.MaximumDropContactPassInterval);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -548,6 +574,26 @@ internal static class LiquidTransferSettingsPatch
                 category = Setting.SettingCategory.Game
             });
         }
+
+        if (!__result.Exists(
+                setting => setting != null && setting.name == DropContactPassIntervalSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DropContactPassIntervalSetting.Name,
+                value = LiquidSimulation.DefaultDropContactPassInterval,
+                min = LiquidSimulation.MinimumDropContactPassInterval,
+                max = LiquidSimulation.MaximumDropContactPassInterval,
+                formatValue = interval =>
+                {
+                    var frames = Mathf.RoundToInt(interval);
+                    return frames == 1
+                        ? "Every physics frame"
+                        : $"Every {frames} physics frames";
+                },
+                category = Setting.SettingCategory.Game
+            });
+        }
     }
 }
 
@@ -602,6 +648,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = DropCollisionPassesSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DropContactPassIntervalSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DropContactPassIntervalSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DropContactPassIntervalSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DropContactPassIntervalSetting.Description;
         }
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name, StringComparison.Ordinal))
         {

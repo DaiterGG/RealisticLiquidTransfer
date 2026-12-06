@@ -54,6 +54,15 @@ internal sealed partial class LiquidSimulation
             MaximumDropCollisionPasses);
     }
 
+    internal int DropContactPassInterval
+    {
+        get => dropContactPassInterval;
+        set => dropContactPassInterval = Mathf.Clamp(
+            value,
+            MinimumDropContactPassInterval,
+            MaximumDropContactPassInterval);
+    }
+
     internal float WallContactOffset
     {
         get => wallContactOffset;

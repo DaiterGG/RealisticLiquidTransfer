@@ -7,6 +7,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
+    private const float DropContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -40,6 +41,7 @@ internal sealed partial class LiquidSimulation
     private bool wallProximityGridCacheValid;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
+    private int dropContactPassFrameCounter;
 
     internal void Tick(float deltaTime)
     {
@@ -134,9 +136,15 @@ internal sealed partial class LiquidSimulation
             positions[i] += velocities[i] * deltaTime;
         }
 
+        var resolveDropContacts = ++dropContactPassFrameCounter >= dropContactPassInterval;
+        if (resolveDropContacts)
+        {
+            dropContactPassFrameCounter = 0;
+        }
+
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
-            ResolveDropCollisions();
+            ResolveDropCollisions(resolveDropContacts && pass == 0);
         }
 
         ResolveContainerWallCrossings();
@@ -280,9 +288,13 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void ResolveDropCollisions()
+    private void ResolveDropCollisions(bool resolveDropContacts)
     {
         BuildDropCollisionGrid();
+        if (resolveDropContacts)
+        {
+            ResolveDropContactVelocities();
+        }
 
         // Assignment buckets can suppress collisions between drops touching opposite sides of a rim.
         for (var group = 0; group < DropCollisionGroupCount; group++)
@@ -369,6 +381,60 @@ internal sealed partial class LiquidSimulation
         }
     }
 
+    private void ResolveDropContactVelocities()
+    {
+        var maximumRadius = dropCollisionGridCellSize * 0.5f;
+        for (var group = 0; group < DropCollisionGroupCount; group++)
+        {
+            var groupStart = dropCollisionGroupOffsets[group];
+            var groupEnd = dropCollisionGroupOffsets[group + 1];
+            for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
+            {
+                var first = dropCollisionIndices[firstIndex];
+                var firstRadius = dropRadii[first];
+                var cellRadius = Mathf.Max(
+                    1,
+                    Mathf.CeilToInt(
+                        (firstRadius + maximumRadius + DropContactMargin)
+                            / dropCollisionGridCellSize));
+                var candidateCount = CollectDropCollisionCandidates(
+                    first,
+                    group,
+                    first,
+                    cellRadius);
+                Array.Sort(dropCollisionCandidates, 0, candidateCount);
+                for (var candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++)
+                {
+                    var second = dropCollisionCandidates[candidateIndex];
+                    var delta = positions[second] - positions[first];
+                    var minimumDistance = firstRadius + dropRadii[second] + DropContactMargin;
+                    var distanceSquared = delta.sqrMagnitude;
+                    if (distanceSquared > minimumDistance * minimumDistance)
+                    {
+                        continue;
+                    }
+
+                    var distance = Mathf.Sqrt(distanceSquared);
+                    var normal = distance > 0.0001f
+                        ? delta / distance
+                        : Vector2.right;
+                    var relativeVelocity = velocities[second] - velocities[first];
+                    var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                    if (approachSpeed >= 0f)
+                    {
+                        continue;
+                    }
+
+                    var inverseMassFirst = 1f / Mathf.Max(1, (int)dropVolumes[first]);
+                    var inverseMassSecond = 1f / Mathf.Max(1, (int)dropVolumes[second]);
+                    var impulse = -approachSpeed / (inverseMassFirst + inverseMassSecond);
+                    velocities[first] -= normal * impulse * inverseMassFirst;
+                    velocities[second] += normal * impulse * inverseMassSecond;
+                }
+            }
+        }
+    }
+
     private void BuildDropCollisionGrid()
     {
         var maximumRadius = Mathf.Max(biggestDropSize, dropRadius);
@@ -407,15 +473,16 @@ internal sealed partial class LiquidSimulation
     private int CollectDropCollisionCandidates(
         int first,
         int group,
-        int previousSecond)
+        int previousSecond,
+        int cellRadius = 1)
     {
         var firstCell = dropCollisionGridCellByDrop[first];
         var firstCellX = firstCell % dropCollisionGridColumns;
         var firstCellY = firstCell / dropCollisionGridColumns;
-        var minimumCellX = Mathf.Max(0, firstCellX - 1);
-        var maximumCellX = Mathf.Min(dropCollisionGridColumns - 1, firstCellX + 1);
-        var minimumCellY = Mathf.Max(0, firstCellY - 1);
-        var maximumCellY = Mathf.Min(dropCollisionGridRows - 1, firstCellY + 1);
+        var minimumCellX = Mathf.Max(0, firstCellX - cellRadius);
+        var maximumCellX = Mathf.Min(dropCollisionGridColumns - 1, firstCellX + cellRadius);
+        var minimumCellY = Mathf.Max(0, firstCellY - cellRadius);
+        var maximumCellY = Mathf.Min(dropCollisionGridRows - 1, firstCellY + cellRadius);
         var candidateCount = 0;
         for (var cellY = minimumCellY; cellY <= maximumCellY; cellY++)
         {
