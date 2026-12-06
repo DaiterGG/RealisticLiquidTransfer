@@ -25,3 +25,10 @@
 
 - Removed the active `ResolveContainerWallCrossings()` call from `Step()`. Wall projection and opening-crossing checks remain active; the wall-crossing helper definitions are retained but are no longer called by the step flow.
 - Headless scenario not run.
+
+## Nested-container movement
+
+- Fixed container drag/rotation collision checks so a dominant container's opening remains passable when it moves around a nested sub-container.
+- The collision check now closes the moving container's opening only when that moving container is itself the sub-container. This allows the sub-container to enter the dominant container regardless of which one is being dragged.
+- Applied the same opening treatment to separation detection, keeping impact-contact tracking consistent with the movement collision rule.
+- Headless liquid diagnostics not run.
