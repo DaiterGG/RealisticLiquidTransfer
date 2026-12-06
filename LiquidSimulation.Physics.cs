@@ -7,8 +7,6 @@ internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
-    private const float DropContactVelocityLoss = 1f;
-    private const float DropContactVelocityTransfer = 0.2f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
@@ -42,8 +40,6 @@ internal sealed partial class LiquidSimulation
     private bool wallProximityGridCacheValid;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
-    private int dropContactPassFrameCounter;
-    private int dropContactTracePassIndex;
 
     internal void Tick(float deltaTime)
     {
@@ -138,20 +134,9 @@ internal sealed partial class LiquidSimulation
             positions[i] += velocities[i] * deltaTime;
         }
 
-        var resolveDropContacts = ++dropContactPassFrameCounter >= dropContactPassInterval;
-        if (resolveDropContacts)
-        {
-            dropContactPassFrameCounter = 0;
-        }
-
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
             ResolveDropCollisions();
-        }
-
-        if (resolveDropContacts)
-        {
-            ResolveDropContactVelocities();
         }
 
         ResolveContainerWallCrossings();
@@ -384,172 +369,6 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void ResolveDropContactVelocities()
-    {
-        var maximumRadius = dropCollisionGridCellSize * 0.25f;
-        var traceDropId = DiagnosticDropContactTraceId;
-        var traceDropIndex = -1;
-        if (traceDropId > 0)
-        {
-            for (var drop = 0; drop < count; drop++)
-            {
-                if (dropIds[drop] == traceDropId)
-                {
-                    traceDropIndex = drop;
-                    break;
-                }
-            }
-        }
-
-        var traceEnabled = traceDropIndex >= 0;
-        var tracePassIndex = traceEnabled ? ++dropContactTracePassIndex : 0;
-        var traceVelocityBeforePass = traceEnabled
-            ? velocities[traceDropIndex]
-            : Vector2.zero;
-        var trackedNearbyPairCount = 0;
-        var trackedApproachingPairCount = 0;
-        var trackedRelativeNormalSpeedChange = 0f;
-        var trackedDonorSpeedLost = 0f;
-        var trackedReceiverSpeedGained = 0f;
-        for (var group = 0; group < DropCollisionGroupCount; group++)
-        {
-            var groupStart = dropCollisionGroupOffsets[group];
-            var groupEnd = dropCollisionGroupOffsets[group + 1];
-            for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
-            {
-                var first = dropCollisionIndices[firstIndex];
-                var firstRadius = dropRadii[first];
-                var cellRadius = Mathf.Max(
-                    1,
-                    Mathf.CeilToInt(
-                        ((firstRadius + maximumRadius) * 3f)
-                            / dropCollisionGridCellSize));
-                var candidateCount = CollectDropCollisionCandidates(
-                    first,
-                    group,
-                    first,
-                    cellRadius);
-                Array.Sort(dropCollisionCandidates, 0, candidateCount);
-                for (var candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++)
-                {
-                    var second = dropCollisionCandidates[candidateIndex];
-                    var delta = positions[second] - positions[first];
-                    var minimumDistance = (firstRadius + dropRadii[second]) * 3f;
-                    var distanceSquared = delta.sqrMagnitude;
-                    if (distanceSquared > minimumDistance * minimumDistance)
-                    {
-                        continue;
-                    }
-
-                    var tracesFirst = traceEnabled && dropIds[first] == traceDropId;
-                    var tracesSecond = traceEnabled && dropIds[second] == traceDropId;
-                    var tracesPair = tracesFirst || tracesSecond;
-                    if (tracesPair)
-                    {
-                        trackedNearbyPairCount++;
-                    }
-
-                    var distance = Mathf.Sqrt(distanceSquared);
-                    var normal = distance > 0.0001f
-                        ? delta / distance
-                        : Vector2.right;
-                    var relativeVelocity = velocities[second] - velocities[first];
-                    var approachSpeed = Vector2.Dot(relativeVelocity, normal);
-                    if (approachSpeed >= 0f)
-                    {
-                        if (tracesPair)
-                        {
-                            var trackedNormal = tracesFirst ? normal : -normal;
-                            var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
-                                * Mathf.Rad2Deg;
-                            var trackedVelocity = velocities[traceDropIndex];
-                            DebugLog.Write(
-                                $"Contact pass={tracePassIndex} trackedId={traceDropId} "
-                                + $"neighborId={dropIds[tracesFirst ? second : first]} "
-                                + $"action=none angle={angle:F1}deg distance={distance:F3}px "
-                                + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
-                                + $"velocity=({trackedVelocity.x:F3},{trackedVelocity.y:F3})px/s.");
-                        }
-
-                        continue;
-                    }
-
-                    var firstNormalVelocity = Vector2.Dot(velocities[first], normal);
-                    var secondNormalVelocity = Vector2.Dot(velocities[second], normal);
-                    var firstDonorSpeed = Mathf.Max(0f, firstNormalVelocity)
-                        - Mathf.Max(0f, secondNormalVelocity);
-                    var secondDonorSpeed = Mathf.Max(0f, -secondNormalVelocity)
-                        - Mathf.Max(0f, -firstNormalVelocity);
-                    firstDonorSpeed = Mathf.Max(0f, firstDonorSpeed)
-                        * DropContactVelocityLoss;
-                    secondDonorSpeed = Mathf.Max(0f, secondDonorSpeed)
-                        * DropContactVelocityLoss;
-                    var firstReceiverSpeed = secondDonorSpeed * DropContactVelocityTransfer;
-                    var secondReceiverSpeed = firstDonorSpeed * DropContactVelocityTransfer;
-                    var trackedVelocityBeforePair = tracesPair
-                        ? velocities[traceDropIndex]
-                        : Vector2.zero;
-                    velocities[first] += normal * (-firstDonorSpeed - firstReceiverSpeed);
-                    velocities[second] += normal * (secondDonorSpeed + secondReceiverSpeed);
-                    if (tracesPair)
-                    {
-                        trackedApproachingPairCount++;
-                        var donorSpeedLost = firstDonorSpeed + secondDonorSpeed;
-                        var receiverSpeedGained =
-                            firstReceiverSpeed + secondReceiverSpeed;
-                        trackedDonorSpeedLost += donorSpeedLost;
-                        trackedReceiverSpeedGained += receiverSpeedGained;
-                        trackedRelativeNormalSpeedChange +=
-                            donorSpeedLost + receiverSpeedGained;
-                        var trackedNormal = tracesFirst ? normal : -normal;
-                        var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
-                            * Mathf.Rad2Deg;
-                        var trackedVelocityAfterPair = velocities[traceDropIndex];
-                        var trackedVelocityDelta =
-                            trackedVelocityAfterPair - trackedVelocityBeforePair;
-                        var trackedSpeedChange =
-                            trackedVelocityBeforePair.magnitude - trackedVelocityAfterPair.magnitude;
-                        DebugLog.Write(
-                            $"Contact pass={tracePassIndex} trackedId={traceDropId} "
-                            + $"neighborId={dropIds[tracesFirst ? second : first]} "
-                            + $"action=asymmetric-transfer angle={angle:F1}deg "
-                            + $"distance={distance:F3}px "
-                            + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
-                            + $"donorNormalSpeedLost={donorSpeedLost:F3}px/s "
-                            + $"receiverNormalSpeedGained={receiverSpeedGained:F3}px/s "
-                            + $"loss={DropContactVelocityLoss * 100f:F0}% "
-                            + $"transfer={DropContactVelocityTransfer * 100f:F0}% "
-                            + $"velocityBefore=({trackedVelocityBeforePair.x:F3},"
-                            + $"{trackedVelocityBeforePair.y:F3})px/s "
-                            + $"velocityAfter=({trackedVelocityAfterPair.x:F3},"
-                            + $"{trackedVelocityAfterPair.y:F3})px/s "
-                            + $"delta=({trackedVelocityDelta.x:F3},"
-                            + $"{trackedVelocityDelta.y:F3})px/s "
-                            + $"speedChange={trackedSpeedChange:F3}px/s.");
-                    }
-                }
-            }
-        }
-
-        if (traceEnabled)
-        {
-            var traceVelocityAfterPass = velocities[traceDropIndex];
-            DebugLog.Write(
-                $"Contact pass summary={tracePassIndex} trackedId={traceDropId} "
-                + $"nearbyPairs={trackedNearbyPairCount} "
-                + $"approachingPairs={trackedApproachingPairCount} "
-                + $"totalRelativeNormalSpeedChange={trackedRelativeNormalSpeedChange:F3}px/s "
-                + $"totalDonorNormalSpeedLost={trackedDonorSpeedLost:F3}px/s "
-                + $"totalReceiverNormalSpeedGained={trackedReceiverSpeedGained:F3}px/s "
-                + $"velocityBefore=({traceVelocityBeforePass.x:F3},"
-                + $"{traceVelocityBeforePass.y:F3})px/s "
-                + $"velocityAfter=({traceVelocityAfterPass.x:F3},"
-                + $"{traceVelocityAfterPass.y:F3})px/s "
-                + $"speedBefore={traceVelocityBeforePass.magnitude:F3}px/s "
-                + $"speedAfter={traceVelocityAfterPass.magnitude:F3}px/s.");
-        }
-    }
-
     private void BuildDropCollisionGrid()
     {
         var maximumRadius = Mathf.Max(biggestDropSize, dropRadius);
@@ -560,7 +379,7 @@ internal sealed partial class LiquidSimulation
 
         // A cell spans the largest possible pair distance; colliding centers must be
         // in the same or an adjacent cell on each axis.
-        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 4f, 0.01f);
+        dropCollisionGridCellSize = Mathf.Max(maximumRadius * 2f, 0.01f);
         dropCollisionGridOriginX = minimumScreenX - dropCollisionGridCellSize;
         dropCollisionGridOriginY = minimumScreenY - dropCollisionGridCellSize;
         dropCollisionGridColumns = Mathf.Max(

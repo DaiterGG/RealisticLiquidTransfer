@@ -1160,11 +1160,6 @@ public static class LiquidSimulationDiagnosticsRunner
             var trackedDropId = trackedDropScenario
                 ? initialDrops[trackedDropIndex].Id
                 : -1;
-            if (stationaryBottleScenario)
-            {
-                simulation.DiagnosticDropContactTraceId = trackedDropId;
-            }
-
             var trackedDropPosition = trackedDropScenario
                 ? initialDrops[trackedDropIndex].Position
                 : Vector2.zero;
