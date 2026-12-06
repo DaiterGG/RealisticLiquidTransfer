@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Single')]
     [ValidateSet(
         'water-bottle-single-drop',
+        'water-bottle-stationary-250-drops',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
         'wall-recovery-push',
@@ -33,6 +34,7 @@ $historyPath = Join-Path $PSScriptRoot 'test-history.md'
 $scenariosToRun = if ($All) {
     @(
         'water-bottle-single-drop',
+        'water-bottle-stationary-250-drops',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
         'wall-recovery-push',

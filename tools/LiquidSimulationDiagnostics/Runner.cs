@@ -54,6 +54,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float CenterBottleSyringeSourceDistanceMultiplier = 4f;
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
+    private const string StationaryBottleScenario = "water-bottle-stationary-250-drops";
+    private const int StationaryBottleDropCount = 250;
     private const string DropCollisionAssignmentGroupsScenario =
         "drop-collision-assignment-groups";
     private const string ContainerPoseCarryScenario = "container-pose-carries-drops";
@@ -189,12 +191,15 @@ public static class LiquidSimulationDiagnosticsRunner
             var repositoryRoot = GetArgument("-repositoryRoot");
             var containerMovementScenario = scenario == ContainerMovementNoInflowScenario;
             var funnelWallScenario = scenario == FunnelWallSingleDropScenario;
+            var stationaryBottleScenario = scenario == StationaryBottleScenario;
             var singleDropScenario = scenario == SingleDropScenario
                 || funnelWallScenario
                 || containerMovementScenario;
+            var trackedDropScenario = singleDropScenario || stationaryBottleScenario;
             if ((scenario != SingleDropScenario
                     && !containerMovementScenario
-                    && !funnelWallScenario)
+                    && !funnelWallScenario
+                    && !stationaryBottleScenario)
                 || string.IsNullOrWhiteSpace(logPath)
                 || string.IsNullOrWhiteSpace(repositoryRoot))
             {
@@ -1079,12 +1084,18 @@ public static class LiquidSimulationDiagnosticsRunner
             var initialDrops = simulation.CaptureDropSnapshots();
             if (simulation.GetInitialContainerDropCount(0) != 0
                 || simulation.GetInitialContainerDropCount(1) != expectedUnits
-                || (singleDropScenario && initialDrops.Length != 1))
+                || (singleDropScenario && initialDrops.Length != 1)
+                || (stationaryBottleScenario
+                    && initialDrops.Length != StationaryBottleDropCount))
             {
                 throw new InvalidOperationException(
                     $"Fixture seeded {simulation.GetInitialContainerDropCount(1)} units into the bottle; expected "
                     + $"{expectedUnits} units and "
-                    + (singleDropScenario ? "exactly one drop." : "all 500 ml."));
+                    + (singleDropScenario
+                        ? "exactly one drop."
+                        : stationaryBottleScenario
+                            ? $"{StationaryBottleDropCount} drops."
+                            : "all 500 ml."));
             }
 
             WriteLine(
@@ -1116,15 +1127,47 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"settling window={SettlingWindowFrames * UpdateDeltaTime:F1}s.");
             WriteLine(
                 $"Seed: particles={initialDrops.Length}, initial units={simulation.Count}.");
-            var trackedDropId = singleDropScenario ? initialDrops[0].Id : -1;
-            var trackedDropPosition = initialDrops.Length > 0
-                ? initialDrops[0].Position
+            var trackedDropIndex = singleDropScenario ? 0 : -1;
+            if (stationaryBottleScenario)
+            {
+                var seedCenter = Vector2.zero;
+                for (var dropIndex = 0; dropIndex < initialDrops.Length; dropIndex++)
+                {
+                    seedCenter += initialDrops[dropIndex].Position;
+                }
+
+                seedCenter /= initialDrops.Length;
+                var nearestDistanceSquared = float.PositiveInfinity;
+                for (var dropIndex = 0; dropIndex < initialDrops.Length; dropIndex++)
+                {
+                    var distanceSquared =
+                        (initialDrops[dropIndex].Position - seedCenter).sqrMagnitude;
+                    if (distanceSquared < nearestDistanceSquared)
+                    {
+                        nearestDistanceSquared = distanceSquared;
+                        trackedDropIndex = dropIndex;
+                    }
+                }
+
+                WriteLine(
+                    $"Tracked middle drop: seedIndex={trackedDropIndex}, "
+                    + $"id={initialDrops[trackedDropIndex].Id}, "
+                    + $"seedCenter=({seedCenter.x:F3},{seedCenter.y:F3}), "
+                    + $"seedPosition=({initialDrops[trackedDropIndex].Position.x:F3},"
+                    + $"{initialDrops[trackedDropIndex].Position.y:F3}).");
+            }
+
+            var trackedDropId = trackedDropScenario
+                ? initialDrops[trackedDropIndex].Id
+                : -1;
+            var trackedDropPosition = trackedDropScenario
+                ? initialDrops[trackedDropIndex].Position
                 : Vector2.zero;
-            var trackedDropVelocity = initialDrops.Length > 0
-                ? initialDrops[0].Velocity
+            var trackedDropVelocity = trackedDropScenario
+                ? initialDrops[trackedDropIndex].Velocity
                 : Vector2.zero;
-            var trackedSourceOffset = initialDrops.Length > 0
-                ? GetSourceLocalPosition(root, source, initialDrops[0].Position)
+            var trackedSourceOffset = trackedDropScenario
+                ? GetSourceLocalPosition(root, source, initialDrops[trackedDropIndex].Position)
                 : Vector2.zero;
             var initialSourceOffset = trackedSourceOffset;
             var previousTrackedPosition = trackedDropPosition;
@@ -1222,7 +1265,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         ownershipMismatches += drop.Volume;
                     }
 
-                    if (singleDropScenario && drop.Id == trackedDropId)
+                    if (trackedDropScenario && drop.Id == trackedDropId)
                     {
                         trackedDropFound = true;
                         trackedDropInsideReceiver = simulation.ContainsContainer(0, drop.Position);
@@ -1251,7 +1294,8 @@ public static class LiquidSimulationDiagnosticsRunner
                             $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={drop.Id} "
                             + $"insideReceiver={simulation.ContainsContainer(0, drop.Position)} "
                             + $"insideSource={simulation.ContainsContainer(1, drop.Position)} "
-                            + $"owner={drop.ContainerAssignment} position=({drop.Position.x:F3},"
+                            + $"owner={drop.ContainerAssignment} seedIndex={trackedDropIndex} "
+                            + $"position=({drop.Position.x:F3},"
                             + $"{drop.Position.y:F3}) velocity=({drop.Velocity.x:F3},"
                             + $"{drop.Velocity.y:F3}) sourceLocal=({sourceLocalPosition.x:F3},"
                             + $"{sourceLocalPosition.y:F3}) frameMove={frameMovement:F3} "
@@ -1266,7 +1310,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
                 }
 
-                if (singleDropScenario && !trackedDropFound)
+                if (trackedDropScenario && !trackedDropFound)
                 {
                     trackedDropRemoved = true;
                     WriteLine(
@@ -1325,10 +1369,11 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"unitMismatchFrames={framesWithUnitMismatch}, "
                 + $"settlingWindowMaxSpeed={maximumSettlingWindowSpeed:F3}px/s, "
                 + $"finalMaxSpeed={finalMaximumSpeed:F3}px/s.");
-            if (singleDropScenario)
+            if (trackedDropScenario)
             {
                 WriteLine(
-                    $"Single-drop observed maxima: frameMovement={maximumFrameMovement:F3}px/frame, "
+                    $"{(stationaryBottleScenario ? "Tracked-drop" : "Single-drop")} observed maxima: "
+                    + $"frameMovement={maximumFrameMovement:F3}px/frame, "
                     + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                     + $"velocity={maximumTrackedSpeed:F3}px/s, removed={trackedDropRemoved}.");
             }
@@ -1389,6 +1434,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             if (!singleDropScenario
+                && !stationaryBottleScenario
                 && (finalMaximumSpeed > MaximumSettledSpeed
                     || maximumSettlingWindowSpeed > MaximumSettledSpeed))
             {
@@ -1400,7 +1446,9 @@ public static class LiquidSimulationDiagnosticsRunner
 
             WriteLine(singleDropScenario
                 ? "PASS: single-drop diagnostic completed; inspect observed movement metrics above."
-                : "PASS: full water bottle retained all liquid and settled.");
+                : stationaryBottleScenario
+                    ? "PASS: stationary full-bottle diagnostic completed; inspect tracked-drop metrics above."
+                    : "PASS: full water bottle retained all liquid and settled.");
         }
         catch (Exception exception)
         {
