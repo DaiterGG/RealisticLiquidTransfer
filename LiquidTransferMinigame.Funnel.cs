@@ -114,13 +114,7 @@ internal sealed partial class LiquidTransferMinigame
             outletGap);
         if (initializePlacement)
         {
-            funnelBaseCenter = FunnelGeometry.GetInitialCenter(
-                screenRoot,
-                receivingContainer.Transform,
-                FunnelItem.TransferSprite.rect.size,
-                funnelSpriteScale,
-                outletGap,
-                LiquidContainerLayout.ContainerGap);
+            funnelBaseCenter = FunnelGeometry.GetOutletAlignedCenter(funnelBaseCenter);
             funnelSpriteScale = FunnelGeometry.PositionSides(
                 leftFunnelSide.rectTransform,
                 rightFunnelSide.rectTransform,

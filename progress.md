@@ -87,4 +87,12 @@
 - Moved the single-drop source path outside the coffee receiver and targeted the upper end of the left funnel wall, using the observed bottle-local seed offset and live wall points. The path now makes real funnel-wall contact instead of falling directly into the receiver.
 - The 30-second diagnostic still fails the intended transfer: contact occurred for `34` frames at `2.006 px` minimum centerline clearance (`2.026 px` contact threshold), but the drop escaped and was removed; it never became receiver-owned. `228` frames reported escaped units.
 - Observed maxima in this failing run were `46.036 px/frame`, `344.549 px` source-relative drift, and `1381.078 px/s`. No movement/drift/speed bounds were added because the scenario revealed abnormal behavior.
-- Earlier right-wall placements also contacted the wall but escaped instead of entering the receiver. Source positioning alone has not yet demonstrated the requested wall-directed transfer.
+- Earlier right-wall placements also contacted the wall but escaped instead of entering the receiver. At that stage, source positioning alone had not yet demonstrated the requested wall-directed transfer.
+
+## Funnel outlet aligned with receiver
+
+- Corrected initial funnel placement so its outlet gap is centered on the receiver opening, with the outlet inserted by `RimInsertionMargin`, instead of positioning the whole funnel beside the receiver.
+- Repositioned the source so its vertical drop path misses the receiver and approaches the inside face of the left funnel wall. The diagnostic now verifies outlet/opening alignment and uses the physical wall clearance to count contact frames.
+- Ran `funnel-wall-single-drop` for 30 seconds: **PASS**. The drop contacted the wall for `96` frames, entered the receiver by about `2.2s`, remained receiver-owned, was not removed, and had `unitMismatchFrames=0`.
+- The funnel outlet now centers at `(-2, 212)` over the opening. The seed begins at `(-125.74, 332)`, `1.742 px` left of the opening; after wall contact it moves right and enters the receiver.
+- Observed maxima were `28.767 px/frame`, `126.666 px` source-relative drift, and `863.012 px/s`; minimum wall clearance was `2.006 px` against a `2.026 px` contact threshold. Added bounds of `35 px/frame`, `140 px` drift, and `950 px/s`, plus a minimum clearance derived from the configured wall offset and thickness.

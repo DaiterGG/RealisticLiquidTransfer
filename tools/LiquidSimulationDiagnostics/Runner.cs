@@ -73,6 +73,9 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string FunnelWallSingleDropScenario = "funnel-wall-single-drop";
     private static readonly Vector2 FunnelSeedSourceLocalPosition = new(5.098f, 77.5f);
     private const float FunnelSourceRaise = 60f;
+    private const float FunnelMaximumFrameMovement = 35f;
+    private const float FunnelMaximumSourceRelativeDrift = 140f;
+    private const float FunnelMaximumTrackedSpeed = 950f;
     private const string UprightBottleDownBottleSourceScenario =
         "upright-bottle-down-bottle-source";
     private const string UprightBottleDownBarrelSourceScenario =
@@ -908,13 +911,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     openingCenter,
                     targetTopWidth,
                     expectedOutletGap);
-                var funnelCenter = FunnelGeometry.GetInitialCenter(
-                    root,
-                    receiver,
-                    funnelSpriteSize,
-                    initialScale,
-                    expectedOutletGap,
-                    LiquidContainerLayout.ContainerGap);
+                var funnelCenter = FunnelGeometry.GetOutletAlignedCenter(openingCenter);
                 funnelScale = FunnelGeometry.PositionSides(
                     leftFunnelSide,
                     rightFunnelSide,
@@ -961,30 +958,31 @@ public static class LiquidSimulationDiagnosticsRunner
                 var wallContactClearance = LiquidSimulation.DefaultDropRadius
                     + LiquidSimulation.DefaultWallContactOffset
                     + funnelScale * FunnelGeometry.WallCollisionHalfWidth;
-                var targetDropX = leftWallStart.x
-                    + leftWallCupwardNormal.x * (wallContactClearance - 1f);
-                source.anchoredPosition += Vector2.right * (targetDropX - sourceSeedPosition.x);
-                source.anchoredPosition += Vector2.up * FunnelSourceRaise;
-
-                var receiverLeft = root.InverseTransformPoint(
-                    receiver.TransformPoint(new Vector2(-receiver.rect.width * 0.5f, 0f))).x;
-                var receiverTop = root.InverseTransformPoint(
-                    receiver.TransformPoint(new Vector2(0f, receiver.rect.height * 0.5f))).y;
-                var funnelRight = Mathf.Max(
-                    leftFunnelSide.anchoredPosition.x
-                        + funnelSpriteSize.x * Mathf.Abs(leftFunnelSide.localScale.x) * 0.5f,
-                    rightFunnelSide.anchoredPosition.x
-                        + funnelSpriteSize.x * Mathf.Abs(rightFunnelSide.localScale.x) * 0.5f);
-                var funnelTop = Mathf.Max(
-                    leftFunnelSide.anchoredPosition.y
-                        + funnelSpriteSize.y * leftFunnelSide.localScale.y * 0.5f,
-                    rightFunnelSide.anchoredPosition.y
-                        + funnelSpriteSize.y * rightFunnelSide.localScale.y * 0.5f);
-                if (Mathf.Abs(receiverLeft - funnelRight - LiquidContainerLayout.ContainerGap) > 0.01f
-                    || Mathf.Abs(receiverTop - funnelTop) > 0.01f)
+                var targetDropY = sourceSeedPosition.y + FunnelSourceRaise;
+                var wallFraction = Mathf.Clamp01(
+                    (targetDropY - leftWallStart.y) / (leftWallEnd.y - leftWallStart.y));
+                var wallAtSeedHeight = Vector2.Lerp(leftWallStart, leftWallEnd, wallFraction);
+                var targetDropX = wallAtSeedHeight.x
+                    + (wallContactClearance + 1f) / leftWallCupwardNormal.x;
+                var receiverOpeningLeft = openingCenter.x
+                    - referenceBoundary.OpeningWidth * receiverScale * 0.5f;
+                var straightPathMiss = receiverOpeningLeft - targetDropX;
+                if (straightPathMiss <= 0f)
                 {
                     throw new InvalidOperationException(
-                        "Funnel fixture failed its left-side spacing or top-edge alignment check.");
+                        "Funnel scenario's straight source path would intersect the receiver opening.");
+                }
+
+                source.anchoredPosition += Vector2.right * (targetDropX - sourceSeedPosition.x);
+                source.anchoredPosition += Vector2.up * FunnelSourceRaise;
+                WriteLine(
+                    $"Funnel direct-path miss: {straightPathMiss:F3}px left of the receiver opening.");
+
+                var outletCenter = (funnelWallPoints[3] + funnelWallPoints[7]) * 0.5f;
+                if (Vector2.Distance(outletCenter, openingCenter) > 0.01f)
+                {
+                    throw new InvalidOperationException(
+                        "Funnel fixture failed its outlet-opening alignment check.");
                 }
 
                 var funnelCollisionRadius = FunnelGeometry.WallCollisionHalfWidth * funnelScale;
@@ -1228,6 +1226,9 @@ public static class LiquidSimulationDiagnosticsRunner
             var funnelWallContactClearance = simulation.WallContactOffset
                 + funnelScale * FunnelGeometry.WallCollisionHalfWidth
                 + 0.02f;
+            var funnelMinimumWallClearance = simulation.WallContactOffset
+                + funnelScale * FunnelGeometry.WallCollisionHalfWidth
+                - 0.05f;
 
             var framesWithEscapedDrops = 0;
             var framesWithOwnershipMismatch = 0;
@@ -1421,14 +1422,23 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"for drop radius={trackedDropRadius:F3}px, "
                     + $"contactThreshold={funnelWallContactClearance:F3}px, "
                     + $"contactFrames={funnelWallContactFrames}.");
-                if (funnelWallContactFrames == 0
+                if (maximumFrameMovement > FunnelMaximumFrameMovement
+                    || maximumSourceRelativeDrift > FunnelMaximumSourceRelativeDrift
+                    || maximumTrackedSpeed > FunnelMaximumTrackedSpeed
+                    || minimumFunnelWallClearance < funnelMinimumWallClearance
+                    || funnelWallContactFrames == 0
                     || trackedDropRemoved
                     || !trackedDropInsideReceiver
                     || trackedDropOwner != 1)
                 {
                     throw new InvalidOperationException(
-                        "Funnel single-drop missed the funnel wall or failed to settle in the receiver. "
-                        + $"minimumClearance={minimumFunnelWallClearance:F3}px, "
+                        "Funnel single-drop exceeded observed motion/collision bounds, missed the wall, "
+                        + "or failed to settle in the receiver. "
+                        + $"movement={maximumFrameMovement:F3}/{FunnelMaximumFrameMovement:F3}px/frame, "
+                        + $"drift={maximumSourceRelativeDrift:F3}/{FunnelMaximumSourceRelativeDrift:F3}px, "
+                        + $"speed={maximumTrackedSpeed:F3}/{FunnelMaximumTrackedSpeed:F3}px/s, "
+                        + $"minimumClearance={minimumFunnelWallClearance:F3}/"
+                        + $"{funnelMinimumWallClearance:F3}px, "
                         + $"contactFrames={funnelWallContactFrames}, removed={trackedDropRemoved}, "
                         + $"receiver={trackedDropInsideReceiver}, owner={trackedDropOwner}.");
                 }
