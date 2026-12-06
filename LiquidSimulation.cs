@@ -49,7 +49,7 @@ internal sealed partial class LiquidSimulation
     internal const float DefaultWallContactOffset = 0.01f;
     internal const float MinimumWallContactOffset = 0.01f;
     internal const float MaximumWallContactOffset = 0.5f;
-    private const float DropRestitution = 0f;
+    private const float DropRestitution = 0.08f;
     private const float DropDamping = 0.998f;
     internal const float DefaultWallRecoveryPushSpeed = 8f;
     internal const float MaximumWallRecoveryPushSpeed = 1000f;
