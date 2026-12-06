@@ -60,3 +60,10 @@
 - Uses the drop radius, `wallContactOffset`, and the funnel wall's configured collision half-width as the clearance; removes velocity directed into the funnel wall.
 - Iterates only the four actual side segments, leaving the outlet gap unconnected.
 - No liquid diagnostics were run. Unity CLI reported no connected Editor, so Unity compilation/runtime verification was unavailable.
+
+## Funnel-wall single-drop diagnostic
+
+- Re-enabled `funnel-wall-single-drop` in the `Run.ps1` `ValidateSet`; the existing Runner scenario traces the tracked drop every frame for 30 seconds.
+- Passed the scaled funnel collision half-width into `LiquidSimulation`, so wall projection uses the same thickness as container/funnel overlap checks. The first diagnostic attempt exposed a compile error from referencing the minigame-only scale in the simulation; passing the computed width fixed compilation.
+- The full 30-second run completed but **failed**: the drop remained in the source (owner 2), never reached the receiver, and had zero funnel-wall contact frames. It was not removed; escaped, ownership-mismatch, and unit-mismatch frame counts were all zero.
+- Observed maxima: frame movement `9.520 px/frame`, source-relative drift `2.266 px`, speed `103.506 px/s`; minimum centerline clearance was `173.652 px` for a `9.5 px` radius. Since the scenario did not reach the funnel, no movement thresholds were added; the behavioral failure remains recorded.

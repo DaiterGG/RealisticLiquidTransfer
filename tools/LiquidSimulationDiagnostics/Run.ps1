@@ -13,6 +13,7 @@ param(
         'static-full-minibarrel-containment',
         'minibarrel-rises-under-outside-drop',
         'bottle-lowered-into-minibarrel-dual-membership',
+        'funnel-wall-single-drop',
         'syringe-center-bottle-intake',
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',

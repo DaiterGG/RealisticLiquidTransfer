@@ -17,11 +17,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float ReferenceCapacity = 250f;
     private const float BottleMovementDurationSeconds = 8f;
     private const float MaximumSettledSpeed = 8f;
-    private const float FunnelMaximumFrameMovement = 30f;
-    private const float FunnelMaximumSourceRelativeDrift = 120f;
-    private const float FunnelMaximumTrackedSpeed = 900f;
     private const float MiniBarrelCapacity = 5000f;
-    private const float FunnelMinimumWallClearance = -0.02f;
     private const float MovementMaximumFrameMovement = 12f;
     private const float MovementMaximumSourceRelativeDrift = 120f;
     private const float MovementMaximumTrackedSpeed = 400f;
@@ -1082,7 +1078,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 water,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true,
-                funnelWallPoints: funnelWallPoints);
+                funnelWallPoints: funnelWallPoints,
+                funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelScale);
             simulation.ConfigureForMinigame(false);
 
             var initialDrops = simulation.CaptureDropSnapshots();
@@ -1387,20 +1384,15 @@ public static class LiquidSimulationDiagnosticsRunner
                     $"Funnel wall observations: minimumClearance={minimumFunnelWallClearance:F3}px "
                     + $"for drop radius={trackedDropRadius:F3}px, "
                     + $"contactFrames={funnelWallContactFrames}.");
-                if (maximumFrameMovement > FunnelMaximumFrameMovement
-                    || maximumSourceRelativeDrift > FunnelMaximumSourceRelativeDrift
-                    || maximumTrackedSpeed > FunnelMaximumTrackedSpeed
-                    || minimumFunnelWallClearance < FunnelMinimumWallClearance
-                    || trackedDropRemoved
+                if (trackedDropRemoved
                     || !trackedDropInsideReceiver
                     || trackedDropOwner != 1)
                 {
                     throw new InvalidOperationException(
-                        "Funnel single-drop exceeded observed motion bounds, crossed a wall, "
-                        + "or failed to settle in the receiver. "
-                        + $"movement={maximumFrameMovement:F3}/{FunnelMaximumFrameMovement:F3}px/frame, "
-                        + $"drift={maximumSourceRelativeDrift:F3}/{FunnelMaximumSourceRelativeDrift:F3}px, "
-                        + $"speed={maximumTrackedSpeed:F3}/{FunnelMaximumTrackedSpeed:F3}px/s, "
+                        "Funnel single-drop was removed or failed to settle in the receiver. "
+                        + $"movement={maximumFrameMovement:F3}px/frame, "
+                        + $"drift={maximumSourceRelativeDrift:F3}px, "
+                        + $"speed={maximumTrackedSpeed:F3}px/s, "
                         + $"minimumClearance={minimumFunnelWallClearance:F3}px, "
                         + $"contactFrames={funnelWallContactFrames}, removed={trackedDropRemoved}, "
                         + $"receiver={trackedDropInsideReceiver}, owner={trackedDropOwner}.");

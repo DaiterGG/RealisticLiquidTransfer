@@ -58,6 +58,7 @@ internal sealed partial class LiquidSimulation
     private readonly RectTransform root;
     private readonly ContainerShape[] containers;
     private readonly Vector2[] funnelWallPoints;
+    private readonly float funnelWallHalfWidth;
     private readonly float[] syringePistonLocalY = { float.NaN, float.NaN };
     private readonly int[] containerDropSizes;
     private readonly int[] initialContainerDropCounts;
@@ -393,7 +394,8 @@ internal sealed partial class LiquidSimulation
         Vector2 firstOpeningLeft = default,
         Vector2 firstOpeningRight = default,
         Vector2 secondOpeningLeft = default,
-        Vector2 secondOpeningRight = default)
+        Vector2 secondOpeningRight = default,
+        float funnelWallHalfWidth = 0f)
     {
         this.root = root;
         this.headless = headless;
@@ -405,8 +407,13 @@ internal sealed partial class LiquidSimulation
                 $"Funnel wall points must contain exactly {FunnelGeometry.WallPointCount} endpoints.",
                 nameof(funnelWallPoints));
         }
+        if (funnelWallHalfWidth < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(funnelWallHalfWidth));
+        }
 
         this.funnelWallPoints = funnelWallPoints;
+        this.funnelWallHalfWidth = funnelWallHalfWidth;
         liquidProfiles = new[]
         {
             firstLiquidComposition ?? Array.Empty<LiquidProfileEntry>(),

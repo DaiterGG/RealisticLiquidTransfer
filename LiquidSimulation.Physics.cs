@@ -1363,7 +1363,7 @@ internal sealed partial class LiquidSimulation
 
             var funnelWallClearance = radius
                 + wallContactOffset
-                + FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale;
+                + funnelWallHalfWidth;
             if (nearestFunnelDistanceSquared >= funnelWallClearance * funnelWallClearance)
             {
                 continue;

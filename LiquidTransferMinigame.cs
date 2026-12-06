@@ -187,6 +187,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             secondOriginalLiquidComposition,
             LiquidSimulation.DefaultPackingTenths / 100f,
             funnelWallPoints: funnelWallPoints,
+            funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
             firstOpeningWidth: Vector2.Distance(
                 receivingContainer.LeftOpeningPoint,
                 receivingContainer.RightOpeningPoint),
