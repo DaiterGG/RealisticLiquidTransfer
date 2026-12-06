@@ -138,6 +138,10 @@ internal sealed partial class LiquidSimulation
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
             ResolveDropCollisions();
+            if (pass == 0 || pass == dropCollisionPasses - 1)
+            {
+                ConstrainDropPositionsToContainerWalls();
+            }
         }
 
         for (var drop = 0; drop < count; drop++)
@@ -1212,6 +1216,89 @@ internal sealed partial class LiquidSimulation
             }
         }
         sweptOpeningChecked = true;
+    }
+
+    private void ConstrainDropPositionsToContainerWalls()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var radius = dropRadii[drop];
+            var memberships = containerMemberships[drop];
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            {
+                if ((memberships & (1 << containerIndex)) == 0)
+                {
+                    continue;
+                }
+
+                var container = containers[containerIndex];
+                var position = positions[drop];
+                if (!container.Contains(position))
+                {
+                    continue;
+                }
+
+                var wall = container.TransformedCenterWall;
+                var nearestDistanceSquared = float.PositiveInfinity;
+                var nearestPoint = Vector2.zero;
+                var nearestSegment = Vector2.zero;
+                for (var point = 0; point + 1 < wall.Length; point++)
+                {
+                    var start = wall[point];
+                    var segment = wall[point + 1] - start;
+                    var lengthSquared = segment.sqrMagnitude;
+                    if (lengthSquared <= Mathf.Epsilon)
+                    {
+                        continue;
+                    }
+
+                    var amount = Mathf.Clamp01(
+                        Vector2.Dot(position - start, segment) / lengthSquared);
+                    var candidate = start + segment * amount;
+                    var distanceSquared = (position - candidate).sqrMagnitude;
+                    if (distanceSquared >= nearestDistanceSquared)
+                    {
+                        continue;
+                    }
+
+                    nearestDistanceSquared = distanceSquared;
+                    nearestPoint = candidate;
+                    nearestSegment = segment;
+                }
+
+                if (nearestDistanceSquared >= radius * radius)
+                {
+                    continue;
+                }
+
+                if (container.HasOpening
+                    && ((nearestPoint - container.OpeningStart).sqrMagnitude <= radius * radius
+                        || (nearestPoint - container.OpeningEnd).sqrMagnitude <= radius * radius))
+                {
+                    continue;
+                }
+
+                var normal = new Vector2(-nearestSegment.y, nearestSegment.x).normalized;
+                if (!container.Contains(nearestPoint + normal * 0.1f))
+                {
+                    normal = -normal;
+                }
+
+                var correctedPosition = nearestPoint + normal * (radius + wallContactOffset);
+                if (!container.Contains(correctedPosition))
+                {
+                    continue;
+                }
+
+                positions[drop] = correctedPosition;
+                var velocityIntoWall = Vector2.Dot(velocities[drop], normal);
+                if (velocityIntoWall < 0f)
+                {
+                    velocities[drop] -= normal * velocityIntoWall;
+                    velocities[drop] *= 0.995f;
+                }
+            }
+        }
     }
 
     private void CorrectDropMembershipPositions()

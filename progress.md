@@ -14,3 +14,9 @@
 - It rebuilds the collision grid from corrected positions, checks each same-group candidate pair once within the radii sum plus `0.5 px`, and applies a density-weighted, zero-restitution impulse only when the pair is approaching.
 - Uses the baseline's existing `GetDropDensity()` and collision-grid candidate helper.
 - Headless scenario not run.
+
+## Wall projection
+
+- Added `ConstrainDropPositionsToContainerWalls()` on `clean-baseline-96b8df4`, after the first and last drop-pair collision passes.
+- The projection keeps assigned drops at least their radius plus `wallContactOffset` inside the nearest non-opening wall.
+- Headless scenario not run.
