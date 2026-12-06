@@ -20,3 +20,8 @@
 - Added `ConstrainDropPositionsToContainerWalls()` on `clean-baseline-96b8df4`, after the first and last drop-pair collision passes.
 - The projection keeps assigned drops at least their radius plus `wallContactOffset` inside the nearest non-opening wall.
 - Headless scenario not run.
+
+## Wall-crossing handling
+
+- Removed the active `ResolveContainerWallCrossings()` call from `Step()`. Wall projection and opening-crossing checks remain active; the wall-crossing helper definitions are retained but are no longer called by the step flow.
+- Headless scenario not run.

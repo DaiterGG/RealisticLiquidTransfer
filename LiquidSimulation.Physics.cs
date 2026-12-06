@@ -150,7 +150,6 @@ internal sealed partial class LiquidSimulation
         }
 
         ResolveDropContactVelocities();
-        ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
     }
