@@ -144,7 +144,12 @@ internal sealed partial class LiquidSimulation
 
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
-            ResolveDropCollisions(resolveDropContacts && pass == 0);
+            ResolveDropCollisions();
+        }
+
+        if (resolveDropContacts)
+        {
+            ResolveDropContactVelocities();
         }
 
         ResolveContainerWallCrossings();
@@ -288,13 +293,9 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void ResolveDropCollisions(bool resolveDropContacts)
+    private void ResolveDropCollisions()
     {
         BuildDropCollisionGrid();
-        if (resolveDropContacts)
-        {
-            ResolveDropContactVelocities();
-        }
 
         // Assignment buckets can suppress collisions between drops touching opposite sides of a rim.
         for (var group = 0; group < DropCollisionGroupCount; group++)
@@ -365,8 +366,8 @@ internal sealed partial class LiquidSimulation
                             velocities[second] += normal * impulse * inverseMassSecond;
                         }
 
-                        // UpdateDropCollisionGridCell(first);
-                        // UpdateDropCollisionGridCell(second);
+                        UpdateDropCollisionGridCell(first);
+                        UpdateDropCollisionGridCell(second);
                         previousSecond = second;
                         resolvedCollision = true;
                         break;
