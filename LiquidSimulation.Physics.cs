@@ -8,7 +8,7 @@ internal sealed partial class LiquidSimulation
     private const int DropCollisionGroupCount = 3;
     private const int MinimumDropCollisionGridDimension = 3;
     private const float DropContactVelocityLoss = 1f;
-    private const float DropContactVelocityTransfer = 0.8f;
+    private const float DropContactVelocityTransfer = 0.2f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
