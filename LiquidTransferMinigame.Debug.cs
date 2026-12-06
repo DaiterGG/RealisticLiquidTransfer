@@ -341,6 +341,43 @@ internal sealed partial class LiquidTransferMinigame
         });
         collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSlider.value).ToString();
 
+        var contactIntervalLabel = CreateDebugLabel(
+            "DropContactPassIntervalLabel",
+            "Contact interval",
+            panelRect,
+            new Vector2(280f, -82f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        contactIntervalLabel.fontSize = 13;
+        var contactIntervalValue = CreateDebugLabel(
+            "DropContactPassIntervalValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -82f),
+            new Vector2(35f, 24f),
+            TextAnchor.MiddleRight);
+        contactIntervalValue.fontSize = 13;
+        var contactIntervalSlider = CreateDebugSlider(
+            "DropContactPassIntervalSlider",
+            panelRect,
+            new Vector2(385f, -85f),
+            new Vector2(130f, 18f),
+            LiquidSimulation.MinimumDropContactPassInterval,
+            LiquidSimulation.MaximumDropContactPassInterval,
+            liquidSimulation.DropContactPassInterval,
+            true,
+            false);
+        contactIntervalSlider.onValueChanged.AddListener(interval =>
+        {
+            var roundedInterval = Mathf.Clamp(
+                Mathf.RoundToInt(interval),
+                LiquidSimulation.MinimumDropContactPassInterval,
+                LiquidSimulation.MaximumDropContactPassInterval);
+            liquidSimulation.DropContactPassInterval = roundedInterval;
+            contactIntervalValue.text = roundedInterval.ToString();
+        });
+        contactIntervalValue.text = liquidSimulation.DropContactPassInterval.ToString();
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",
