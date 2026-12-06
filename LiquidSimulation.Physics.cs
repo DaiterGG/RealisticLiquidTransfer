@@ -139,6 +139,11 @@ internal sealed partial class LiquidSimulation
             ResolveDropCollisions();
         }
 
+        for (var drop = 0; drop < count; drop++)
+        {
+            velocities[drop] = (positions[drop] - previousPositions[drop]) / deltaTime;
+        }
+
         ResolveContainerWallCrossings();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
