@@ -30,7 +30,7 @@ internal sealed partial class LiquidSimulation
     internal const int MinimumPackingTenths = 120;
     internal const int MaximumPackingTenths = 220;
     internal const int DefaultPackingTenths = 185;
-    internal const int DefaultDropCollisionPasses = 2;
+    internal const int DefaultDropCollisionPasses = 6;
     internal const int MinimumDropCollisionPasses = 1;
     internal const int MaximumDropCollisionPasses = 6;
     private const float DensityTexturePixelsPerUnit = 0.5f;

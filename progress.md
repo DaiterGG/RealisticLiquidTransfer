@@ -37,3 +37,7 @@
 
 - Enabled `syringe-center-bottle-intake` in the diagnostic runner's `ValidateSet`, so it can be selected directly with `-Scenario`.
 - Diagnostic not run.
+
+## Default collision passes
+
+- Changed `DefaultDropCollisionPasses` from 2 to 6. This is used both by newly created simulations and as the default value for the gameplay setting.
