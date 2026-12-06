@@ -51,11 +51,17 @@ Tried doubling the cell width from `maximumRadius * 2` to `maximumRadius * 4`; t
 
 **Measured in the five-second profile:** total exclusive self time rose from about 1,761 ms to 2,341 ms (+33%). Collision resolution increased from about 669 ms to 1,053 ms, and wall-crossing calls roughly doubled. Fewer/larger cells reduced some grid work but increased candidate and wall checks.
 
-### Geometry correction and container motion — `5cc10af`, `75cc245`, `13a9011`, `60d2dd8`
+### Geometry correction scheduling — `5cc10af`, `75cc245`
 
-Geometry correction was gated on container movement, then changed to run each physics step. Container-carry velocity was also tried and later removed.
+Geometry correction was gated on container movement, then changed to run each physics step.
 
-**Trade-off:** Running geometry correction each step costs work when containers are stationary but avoids relying on movement-only correction. Carrying drops with container velocity can add realism, but also injects motion; that experiment is not retained.
+**Trade-off:** Running geometry correction each step costs work when containers are stationary, but avoids relying on movement-only correction.
+
+### Container-carry velocity experiment — `fbd422b`, `13a9011`, `3b241ca`, `60d2dd8`
+
+Tried carrying drops with the container's motion by applying container velocity, then removed that behavior.
+
+**Trade-off:** Carrying drops can look more physically responsive to container motion, but may inject unintended momentum. The experiment is not retained.
 
 ## Profiling evidence and interpretation
 
