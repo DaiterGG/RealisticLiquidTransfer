@@ -141,6 +141,7 @@ internal sealed partial class LiquidSimulation
             if (pass == 0 || pass == dropCollisionPasses - 1)
             {
                 ConstrainDropPositionsToContainerWalls();
+                ConstrainDropPositionsBelowSyringePistons();
             }
         }
 
@@ -152,6 +153,32 @@ internal sealed partial class LiquidSimulation
         ResolveDropContactVelocities();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
+    }
+
+    private void ConstrainDropPositionsBelowSyringePistons()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var assignment = GetContainerAssignment(containerMemberships[drop]);
+            if (assignment == 0)
+            {
+                continue;
+            }
+
+            var containerIndex = assignment - 1;
+            var pistonLocalY = syringePistonLocalY[containerIndex];
+            if (float.IsNaN(pistonLocalY)
+                || !containers[containerIndex].TryConstrainBelowPiston(
+                    positions[drop],
+                    pistonLocalY,
+                    dropRadii[drop],
+                    out var correctedPosition))
+            {
+                continue;
+            }
+
+            positions[drop] = correctedPosition;
+        }
     }
 
     private void ResolveDropContactVelocities()
@@ -1808,6 +1835,37 @@ internal sealed partial class LiquidSimulation
         internal Vector2 ToRootPoint(Vector2 localPoint)
         {
             return root.InverseTransformPoint(transform.TransformPoint(localPoint));
+        }
+
+        internal bool TryConstrainBelowPiston(
+            Vector2 rootPoint,
+            float pistonLocalY,
+            float radius,
+            out Vector2 correctedPoint)
+        {
+            var localPoint3D = transform.InverseTransformPoint(root.TransformPoint(rootPoint));
+            var localPoint = new Vector2(localPoint3D.x, localPoint3D.y);
+            var rootUnitsPerLocalUnit = Vector2.Distance(
+                ToRootPoint(Vector2.zero),
+                ToRootPoint(Vector2.up));
+            if (rootUnitsPerLocalUnit <= Mathf.Epsilon
+                || float.IsNaN(rootUnitsPerLocalUnit)
+                || float.IsInfinity(rootUnitsPerLocalUnit))
+            {
+                correctedPoint = rootPoint;
+                return false;
+            }
+
+            var maximumCenterY = pistonLocalY - radius / rootUnitsPerLocalUnit;
+            if (localPoint.y <= maximumCenterY)
+            {
+                correctedPoint = rootPoint;
+                return false;
+            }
+
+            localPoint.y = maximumCenterY;
+            correctedPoint = ToRootPoint(localPoint);
+            return true;
         }
 
         internal void SetMaximumDropRadius(float radius)

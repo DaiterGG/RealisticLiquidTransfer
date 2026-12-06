@@ -41,3 +41,9 @@
 ## Default collision passes
 
 - Changed `DefaultDropCollisionPasses` from 2 to 6. This is used both by newly created simulations and as the default value for the gameplay setting.
+
+## Syringe piston constraint
+
+- Restored the historical piston position constraint: syringe-assigned drops are clamped below the current piston plane, with one drop-radius clearance.
+- Applied it alongside wall projection on the first and final collision passes, matching the prior pass placement. It corrects positions only; no piston-specific impulse was added.
+- Headless diagnostic not run.
