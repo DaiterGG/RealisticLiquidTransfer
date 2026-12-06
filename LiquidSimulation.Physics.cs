@@ -1252,14 +1252,11 @@ internal sealed partial class LiquidSimulation
             var memberships = containerMemberships[drop];
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                if ((memberships & (1 << containerIndex)) == 0)
-                {
-                    continue;
-                }
-
                 var container = containers[containerIndex];
                 var position = positions[drop];
-                if (!container.Contains(position))
+                var hasMembership = (memberships & (1 << containerIndex)) != 0;
+                var isInside = container.Contains(position);
+                if (hasMembership != isInside)
                 {
                     continue;
                 }
@@ -1309,9 +1306,13 @@ internal sealed partial class LiquidSimulation
                 {
                     normal = -normal;
                 }
+                if (!isInside)
+                {
+                    normal = -normal;
+                }
 
                 var correctedPosition = nearestPoint + normal * (radius + wallContactOffset);
-                if (!container.Contains(correctedPosition))
+                if (isInside && !container.Contains(correctedPosition))
                 {
                     continue;
                 }

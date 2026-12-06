@@ -47,3 +47,9 @@
 - Restored the historical piston position constraint: syringe-assigned drops are clamped below the current piston plane, with one drop-radius clearance.
 - Applied it alongside wall projection on the first and final collision passes, matching the prior pass placement. It corrects positions only; no piston-specific impulse was added.
 - Headless diagnostic not run.
+
+## Outside-drop wall projection
+
+- Updated `ConstrainDropPositionsToContainerWalls()` to proceed when a drop's membership flag and geometric containment check agree, whether both are true or both are false; mismatches are ignored.
+- Drops inside a container retain the inward wall projection and corrected-position containment guard. Drops outside are projected outward from the nearest wall by the same radius-plus-offset distance, without checking whether the corrected position remains outside.
+- Opening-endpoint exclusion and velocity correction remain in place. No tests were run.
