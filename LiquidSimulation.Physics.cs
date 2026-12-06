@@ -395,7 +395,7 @@ internal sealed partial class LiquidSimulation
                 var cellRadius = Mathf.Max(
                     1,
                     Mathf.CeilToInt(
-                        ((firstRadius + maximumRadius) * 1.5f)
+                        ((firstRadius + maximumRadius) * 3f)
                             / dropCollisionGridCellSize));
                 var candidateCount = CollectDropCollisionCandidates(
                     first,
@@ -407,7 +407,7 @@ internal sealed partial class LiquidSimulation
                 {
                     var second = dropCollisionCandidates[candidateIndex];
                     var delta = positions[second] - positions[first];
-                    var minimumDistance = (firstRadius + dropRadii[second]) * 1.5f;
+                    var minimumDistance = (firstRadius + dropRadii[second]) * 3f;
                     var distanceSquared = delta.sqrMagnitude;
                     if (distanceSquared > minimumDistance * minimumDistance)
                     {
