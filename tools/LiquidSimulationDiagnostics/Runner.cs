@@ -52,6 +52,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float CenterBottleSyringePlungerRate = CenterBottleSyringeIntakeRate * 0.8f;
     private const float CenterBottleSyringeScaleMultiplier = 1.2f;
     private const float CenterBottleSyringeSourceDistanceMultiplier = 4f;
+    private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string StationaryBottleScenario = "water-bottle-stationary-250-drops";
@@ -104,6 +105,12 @@ public static class LiquidSimulationDiagnosticsRunner
         try
         {
             var scenario = GetArgument("-scenario");
+            if (scenario == SyringeCenterBottleScenario)
+            {
+                RunSyringeCenterBottleIntakeScenario();
+                return;
+            }
+
             if (scenario == SquareContainerMovementScenario)
             {
                 RunSquareContainerMovementScenario();
@@ -207,7 +214,6 @@ public static class LiquidSimulationDiagnosticsRunner
                     "Expected scenario, diagnostic-log, and repository-root arguments.");
             }
 
-#if false
             void RunSyringeCenterBottleIntakeScenario()
             {
                 GameObject screenObject = null;
@@ -780,8 +786,6 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
                 }
             }
-#endif
-
             Directory.CreateDirectory(Path.GetDirectoryName(logPath));
             log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
             {

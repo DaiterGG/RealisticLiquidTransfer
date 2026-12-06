@@ -35,8 +35,8 @@
 
 ## Syringe diagnostic
 
-- Enabled `syringe-center-bottle-intake` in the diagnostic runner's `ValidateSet`, so it can be selected directly with `-Scenario`.
-- Diagnostic not run.
+- Enabled `syringe-center-bottle-intake` in the diagnostic runner's `ValidateSet`, then unblocked its existing runner implementation and dispatch after the first invocation showed it was behind `#if false`.
+- Ran `syringe-center-bottle-intake` for 30 simulated seconds: **PASS**. It transferred 100 ml, reached 100 ml in the syringe, retained 400 ml in the bottle, and reported zero unaccounted liquid and zero syringe-owned drops outside the syringe.
 
 ## Default collision passes
 
