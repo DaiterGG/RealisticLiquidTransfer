@@ -339,7 +339,7 @@ internal sealed partial class LiquidSimulation
                             1f / Mathf.Max(0.01f, GetDropDensity(second));
                         var inverseMassSum = inverseMassFirst + inverseMassSecond;
                         var overlap = minimumDistance - distance;
-                        var correction = overlap * 0.82f / inverseMassSum;
+                        var correction = overlap / inverseMassSum;
                         positions[first] -= normal * correction * inverseMassFirst;
                         positions[second] += normal * correction * inverseMassSecond;
 
