@@ -63,6 +63,8 @@ internal sealed partial class LiquidSimulation
             MaximumDropContactPassInterval);
     }
 
+    internal int DiagnosticDropContactTraceId { get; set; }
+
     internal float WallContactOffset
     {
         get => wallContactOffset;

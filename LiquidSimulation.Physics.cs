@@ -41,6 +41,7 @@ internal sealed partial class LiquidSimulation
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
     private int dropContactPassFrameCounter;
+    private int dropContactTracePassIndex;
 
     internal void Tick(float deltaTime)
     {
@@ -384,6 +385,28 @@ internal sealed partial class LiquidSimulation
     private void ResolveDropContactVelocities()
     {
         var maximumRadius = dropCollisionGridCellSize * 0.25f;
+        var traceDropId = DiagnosticDropContactTraceId;
+        var traceDropIndex = -1;
+        if (traceDropId > 0)
+        {
+            for (var drop = 0; drop < count; drop++)
+            {
+                if (dropIds[drop] == traceDropId)
+                {
+                    traceDropIndex = drop;
+                    break;
+                }
+            }
+        }
+
+        var traceEnabled = traceDropIndex >= 0;
+        var tracePassIndex = traceEnabled ? ++dropContactTracePassIndex : 0;
+        var traceVelocityBeforePass = traceEnabled
+            ? velocities[traceDropIndex]
+            : Vector2.zero;
+        var trackedNearbyPairCount = 0;
+        var trackedApproachingPairCount = 0;
+        var trackedClosingSpeedRemoved = 0f;
         for (var group = 0; group < DropCollisionGroupCount; group++)
         {
             var groupStart = dropCollisionGroupOffsets[group];
@@ -414,6 +437,14 @@ internal sealed partial class LiquidSimulation
                         continue;
                     }
 
+                    var tracesFirst = traceEnabled && dropIds[first] == traceDropId;
+                    var tracesSecond = traceEnabled && dropIds[second] == traceDropId;
+                    var tracesPair = tracesFirst || tracesSecond;
+                    if (tracesPair)
+                    {
+                        trackedNearbyPairCount++;
+                    }
+
                     var distance = Mathf.Sqrt(distanceSquared);
                     var normal = distance > 0.0001f
                         ? delta / distance
@@ -422,16 +453,75 @@ internal sealed partial class LiquidSimulation
                     var approachSpeed = Vector2.Dot(relativeVelocity, normal);
                     if (approachSpeed >= 0f)
                     {
+                        if (tracesPair)
+                        {
+                            var trackedNormal = tracesFirst ? normal : -normal;
+                            var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
+                                * Mathf.Rad2Deg;
+                            var trackedVelocity = velocities[traceDropIndex];
+                            DebugLog.Write(
+                                $"Contact pass={tracePassIndex} trackedId={traceDropId} "
+                                + $"neighborId={dropIds[tracesFirst ? second : first]} "
+                                + $"action=none angle={angle:F1}deg distance={distance:F3}px "
+                                + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
+                                + $"velocity=({trackedVelocity.x:F3},{trackedVelocity.y:F3})px/s.");
+                        }
+
                         continue;
                     }
 
                     var inverseMassFirst = 1f / Mathf.Max(1, (int)dropVolumes[first]);
                     var inverseMassSecond = 1f / Mathf.Max(1, (int)dropVolumes[second]);
                     var impulse = -approachSpeed / (inverseMassFirst + inverseMassSecond);
+                    var trackedVelocityBeforePair = tracesPair
+                        ? velocities[traceDropIndex]
+                        : Vector2.zero;
                     velocities[first] -= normal * impulse * inverseMassFirst;
                     velocities[second] += normal * impulse * inverseMassSecond;
+                    if (tracesPair)
+                    {
+                        trackedApproachingPairCount++;
+                        trackedClosingSpeedRemoved += -approachSpeed;
+                        var trackedNormal = tracesFirst ? normal : -normal;
+                        var angle = Mathf.Atan2(trackedNormal.y, trackedNormal.x)
+                            * Mathf.Rad2Deg;
+                        var trackedVelocityAfterPair = velocities[traceDropIndex];
+                        var trackedVelocityDelta =
+                            trackedVelocityAfterPair - trackedVelocityBeforePair;
+                        var trackedSpeedChange =
+                            trackedVelocityBeforePair.magnitude - trackedVelocityAfterPair.magnitude;
+                        DebugLog.Write(
+                            $"Contact pass={tracePassIndex} trackedId={traceDropId} "
+                            + $"neighborId={dropIds[tracesFirst ? second : first]} "
+                            + $"action=impulse angle={angle:F1}deg distance={distance:F3}px "
+                            + $"cutoff={minimumDistance:F3}px approachSpeed={approachSpeed:F3}px/s "
+                            + $"normalSpeedCut={-approachSpeed:F3}px/s impulse={impulse:F3} "
+                            + $"velocityBefore=({trackedVelocityBeforePair.x:F3},"
+                            + $"{trackedVelocityBeforePair.y:F3})px/s "
+                            + $"velocityAfter=({trackedVelocityAfterPair.x:F3},"
+                            + $"{trackedVelocityAfterPair.y:F3})px/s "
+                            + $"delta=({trackedVelocityDelta.x:F3},"
+                            + $"{trackedVelocityDelta.y:F3})px/s "
+                            + $"speedChange={trackedSpeedChange:F3}px/s.");
+                    }
                 }
             }
+        }
+
+        if (traceEnabled)
+        {
+            var traceVelocityAfterPass = velocities[traceDropIndex];
+            DebugLog.Write(
+                $"Contact pass summary={tracePassIndex} trackedId={traceDropId} "
+                + $"nearbyPairs={trackedNearbyPairCount} "
+                + $"approachingPairs={trackedApproachingPairCount} "
+                + $"totalClosingSpeedRemoved={trackedClosingSpeedRemoved:F3}px/s "
+                + $"velocityBefore=({traceVelocityBeforePass.x:F3},"
+                + $"{traceVelocityBeforePass.y:F3})px/s "
+                + $"velocityAfter=({traceVelocityAfterPass.x:F3},"
+                + $"{traceVelocityAfterPass.y:F3})px/s "
+                + $"speedBefore={traceVelocityBeforePass.magnitude:F3}px/s "
+                + $"speedAfter={traceVelocityAfterPass.magnitude:F3}px/s.");
         }
     }
 
