@@ -7,6 +7,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const string ReferenceSpriteName = "coffee";
     private const float ReferenceCapacity = 250f;
+    private const float MinimumCommittedLiquidTypeAmount = 1f;
     private static float referenceCapacity = ReferenceCapacity;
 
     private readonly WaterContainerItem receivingGameContainer;
@@ -238,6 +239,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceCapacity);
         }
 
+        discardedOverflow = ClampNonNegativeFinite(
+            (double)discardedOverflow
+                + ClampSmallLiquidAmounts(targetLiquidAmounts, typeCount, stride));
+
         if (route == TransferCommitRoute.Client)
         {
             var request = new LiquidTransferCommitRequest
@@ -415,6 +420,32 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         return SumLiquidAmounts(unreturnedLiquidByType, 0, typeCount);
+    }
+
+    private float ClampSmallLiquidAmounts(float[] amounts, int typeCount, int stride)
+    {
+        var discarded = 0d;
+        var containerCount = drainOnly ? 1 : 2;
+        for (var container = 0; container < containerCount; container++)
+        {
+            var offset = container * stride;
+            for (var type = 0; type < typeCount; type++)
+            {
+                var index = offset + type;
+                var amount = ClampNonNegativeFinite(amounts[index]);
+                if (amount < MinimumCommittedLiquidTypeAmount)
+                {
+                    discarded += amount;
+                    amounts[index] = 0f;
+                }
+                else
+                {
+                    amounts[index] = amount;
+                }
+            }
+        }
+
+        return ClampNonNegativeFinite(discarded);
     }
 
     private void BuildTargetLiquidAmounts(
