@@ -468,8 +468,8 @@ internal sealed partial class LiquidTransferMinigame
             panelRect,
             new Vector2(385f, -145f),
             new Vector2(130f, 18f),
-            LiquidSimulation.MinimumDensitySwapMinimumSpeed,
-            LiquidSimulation.MaximumDensitySwapMinimumSpeed,
+            0f,
+            1f,
             DensitySwapSliderFromSetting(
                 minimumSwapSpeedSetting.value,
                 LiquidSimulation.MinimumDensitySwapMinimumSpeed,
@@ -517,8 +517,8 @@ internal sealed partial class LiquidTransferMinigame
             panelRect,
             new Vector2(385f, -177f),
             new Vector2(130f, 18f),
-            LiquidSimulation.MinimumDensitySwapMaximumSpeed,
-            LiquidSimulation.MaximumDensitySwapMaximumSpeed,
+            0f,
+            1f,
             DensitySwapSliderFromSetting(
                 maximumSwapSpeedSetting.value,
                 LiquidSimulation.MinimumDensitySwapMaximumSpeed,
