@@ -209,6 +209,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             : receivingGameContainer.Capacity);
         var discardedOverflow = 0f;
         var sourceCapacity = 0f;
+        var receiverWasOverCapacity = SumLiquidAmounts(
+            targetLiquidAmounts,
+            0,
+            typeCount) > receiverCapacity;
+        var sourceWasOverCapacity = false;
         if (drainOnly)
         {
             discardedOverflow = ClampLiquidAmountsToCapacity(
@@ -222,6 +227,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             sourceCapacity = ClampCapacity(useOriginalSnapshot
                 ? secondOriginalContainerCapacity
                 : sourceGameContainer.Capacity);
+            sourceWasOverCapacity = SumLiquidAmounts(
+                targetLiquidAmounts,
+                stride,
+                typeCount) > sourceCapacity;
             discardedOverflow = RouteLiquidCapacityOverflow(
                 targetLiquidAmounts,
                 typeCount,
@@ -241,7 +250,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         discardedOverflow = ClampNonNegativeFinite(
             (double)discardedOverflow
-                + ClampSmallLiquidAmounts(targetLiquidAmounts, typeCount, stride));
+                + ClampSmallLiquidAmounts(
+                    targetLiquidAmounts,
+                    typeCount,
+                    stride,
+                    receiverWasOverCapacity,
+                    sourceWasOverCapacity));
 
         if (route == TransferCommitRoute.Client)
         {
@@ -422,18 +436,26 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         return SumLiquidAmounts(unreturnedLiquidByType, 0, typeCount);
     }
 
-    private float ClampSmallLiquidAmounts(float[] amounts, int typeCount, int stride)
+    private float ClampSmallLiquidAmounts(
+        float[] amounts,
+        int typeCount,
+        int stride,
+        bool preserveReceiverCapacity,
+        bool preserveSourceCapacity)
     {
         var discarded = 0d;
         var containerCount = drainOnly ? 1 : 2;
         for (var container = 0; container < containerCount; container++)
         {
             var offset = container * stride;
+            var preserveCapacity = container == 0
+                ? preserveReceiverCapacity
+                : preserveSourceCapacity;
             for (var type = 0; type < typeCount; type++)
             {
                 var index = offset + type;
                 var amount = ClampNonNegativeFinite(amounts[index]);
-                if (amount < MinimumCommittedLiquidTypeAmount)
+                if (!preserveCapacity && amount < MinimumCommittedLiquidTypeAmount)
                 {
                     discarded += amount;
                     amounts[index] = 0f;
