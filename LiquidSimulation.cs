@@ -505,8 +505,8 @@ internal sealed partial class LiquidSimulation
         {
             CreateGraphics();
         }
-        SeedContainer(containers[0], GetInitialDropCount(firstAmount));
-        SeedContainer(containers[1], GetInitialDropCount(secondAmount));
+        SeedContainer(containers[0], GetInitialSeedUnitCount(0));
+        SeedContainer(containers[1], GetInitialSeedUnitCount(1));
         var initialDropCounts = new int[containers.Length];
         var initialMilliliterAmounts = new float[containers.Length];
         var initialLiquidTypeAmounts = new float[containers.Length * liquidTypeCapacity];
@@ -717,7 +717,7 @@ internal sealed partial class LiquidSimulation
 
             remainingSimulatedAmounts[container] = Mathf.Min(
                 profileTotals[container],
-                GetInitialDropCount(containerAmounts[container]));
+                GetInitialSeedUnitCount(container));
         }
 
         for (var container = 0; container < 2; container++)
@@ -807,39 +807,76 @@ internal sealed partial class LiquidSimulation
     {
         var head = -1;
         var tail = -1;
+        var profile = liquidProfiles[containerIndex];
+        var order = liquidProfileOrders[containerIndex];
+        var typeIndices = liquidProfileTypeIndices[containerIndex];
+        var profileOffset = containerIndex == 0 ? 0 : liquidProfiles[0].Length;
         for (var member = 0; member < volume; member++)
         {
-            var unit = AllocateLiquidUnit();
-            var remaining = Mathf.Min(1f, remainingSimulatedAmounts[containerIndex]);
-            var profileOffset = containerIndex == 0 ? 0 : liquidProfiles[0].Length;
-            var profile = liquidProfiles[containerIndex];
-            var cursor = liquidProfileCursors[containerIndex];
-            while (remaining > 0.00001f)
+            var layerAmount = GetRemainingDensityLayerAmount(containerIndex);
+            var unitAmount = Mathf.Min(
+                1f,
+                Mathf.Min(remainingSimulatedAmounts[containerIndex], layerAmount));
+            if (unitAmount <= 0.00001f)
             {
-                var entry = SelectInitialProfileEntry(containerIndex, ref cursor);
-                if (entry < 0)
-                {
-                    break;
-                }
-
-                var amountIndex = profileOffset + entry;
-                var available = remainingProfileAmounts[amountIndex];
-                var amount = Mathf.Min(remaining, available);
-                var typeIndex = liquidProfileTypeIndices[containerIndex][entry];
-                AppendComponentToUnit(unit, typeIndex, amount);
-                initialSimulatedLiquidAmounts[containerIndex * liquidTypeCapacity + typeIndex] += amount;
-                remainingProfileAmounts[amountIndex] -= amount;
-                remainingSimulatedAmounts[containerIndex] -= amount;
-                remaining -= amount;
+                throw new InvalidOperationException(
+                    $"Container {containerIndex + 1} has no remaining liquid for an initial drop.");
             }
 
-            if (remaining > 0.0001f)
+            var cursor = liquidProfileCursors[containerIndex];
+            var layerDensity = liquidTypeDensities[typeIndices[order[cursor]]];
+            var groupEnd = cursor;
+            var lastAvailableEntry = -1;
+            while (groupEnd < profile.Length
+                && liquidTypeDensities[typeIndices[order[groupEnd]]] == layerDensity)
+            {
+                var amountIndex = profileOffset + order[groupEnd];
+                if (remainingProfileAmounts[amountIndex] > 0.00001f)
+                {
+                    lastAvailableEntry = groupEnd;
+                }
+
+                groupEnd++;
+            }
+
+            if (lastAvailableEntry < 0)
+            {
+                throw new InvalidOperationException(
+                    $"Container {containerIndex + 1} has an empty density layer during seeding.");
+            }
+
+            var unit = AllocateLiquidUnit();
+            var assignedAmount = 0f;
+            for (var index = cursor; index < groupEnd; index++)
+            {
+                var entry = order[index];
+                var amountIndex = profileOffset + entry;
+                var available = remainingProfileAmounts[amountIndex];
+                if (available <= 0.00001f)
+                {
+                    continue;
+                }
+
+                var amount = index == lastAvailableEntry
+                    ? unitAmount - assignedAmount
+                    : unitAmount * (available / layerAmount);
+                var typeIndex = typeIndices[entry];
+                AppendComponentToUnit(unit, typeIndex, amount);
+                initialSimulatedLiquidAmounts[containerIndex * liquidTypeCapacity + typeIndex]
+                    += amount;
+                remainingProfileAmounts[amountIndex] = Mathf.Max(0f, available - amount);
+                remainingSimulatedAmounts[containerIndex] = Mathf.Max(
+                    0f,
+                    remainingSimulatedAmounts[containerIndex] - amount);
+                assignedAmount += amount;
+            }
+
+            if (unitAmount - assignedAmount > 0.0001f)
             {
                 throw new InvalidOperationException(
                     $"Container {containerIndex + 1} has simulated liquid without a valid liquid ID.");
             }
 
-            liquidProfileCursors[containerIndex] = cursor;
             AppendUnit(ref head, ref tail, unit);
         }
 
@@ -848,67 +885,37 @@ internal sealed partial class LiquidSimulation
         dropColors[dropIndex] = GetDropColor(dropIndex);
     }
 
-    private int SelectInitialProfileEntry(int containerIndex, ref int cursor)
+    private float GetRemainingDensityLayerAmount(int containerIndex)
     {
         var profile = liquidProfiles[containerIndex];
         var order = liquidProfileOrders[containerIndex];
         var typeIndices = liquidProfileTypeIndices[containerIndex];
         var profileOffset = containerIndex == 0 ? 0 : liquidProfiles[0].Length;
-        while (cursor < profile.Length)
+        var cursor = liquidProfileCursors[containerIndex];
+        while (cursor < profile.Length
+            && remainingProfileAmounts[profileOffset + order[cursor]] <= 0.00001f)
         {
-            while (cursor < profile.Length
-                && remainingProfileAmounts[profileOffset + order[cursor]] <= 0.00001f)
-            {
-                cursor++;
-            }
-
-            if (cursor >= profile.Length)
-            {
-                return -1;
-            }
-
-            var density = liquidTypeDensities[typeIndices[order[cursor]]];
-            var groupEnd = cursor;
-            var groupTotal = 0f;
-            while (groupEnd < profile.Length
-                && liquidTypeDensities[typeIndices[order[groupEnd]]] == density)
-            {
-                groupTotal += Mathf.Max(
-                    0f,
-                    remainingProfileAmounts[profileOffset + order[groupEnd]]);
-                groupEnd++;
-            }
-
-            if (groupTotal <= 0f)
-            {
-                cursor = groupEnd;
-                continue;
-            }
-
-            // Sampling by remaining volume interleaves liquids in the same density layer.
-            var randomAmount = NextRandom() * groupTotal;
-            var lastAvailableEntry = -1;
-            for (var index = cursor; index < groupEnd; index++)
-            {
-                var entry = order[index];
-                var available = remainingProfileAmounts[profileOffset + entry];
-                if (available <= 0.00001f)
-                {
-                    continue;
-                }
-
-                lastAvailableEntry = entry;
-                randomAmount -= available;
-                if (randomAmount < 0f)
-                {
-                    return entry;
-                }
-            }
-
-            return lastAvailableEntry;
+            cursor++;
         }
 
-        return -1;
+        liquidProfileCursors[containerIndex] = cursor;
+        if (cursor >= profile.Length)
+        {
+            return 0f;
+        }
+
+        var density = liquidTypeDensities[typeIndices[order[cursor]]];
+        var layerAmount = 0f;
+        for (var index = cursor; index < profile.Length
+            && liquidTypeDensities[typeIndices[order[index]]] == density;
+            index++)
+        {
+            layerAmount += Mathf.Max(
+                0f,
+                remainingProfileAmounts[profileOffset + order[index]]);
+        }
+
+        return layerAmount;
     }
 
     private void CreateSpawnDropUnits(int dropIndex, int assignment, int volume)
@@ -1388,7 +1395,12 @@ internal sealed partial class LiquidSimulation
 
         var unit = unitHead;
         var unitAmountRemaining = 1f;
-        var totalAmountRemaining = (float)unitCount;
+        var totalAmountRemaining = 0f;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            totalAmountRemaining += sourceTypeAmounts[type] * ratio;
+        }
+
         for (var type = 0; type <= lastLiquidType; type++)
         {
             var typeAmountRemaining = type == lastLiquidType
@@ -1470,16 +1482,32 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
-    private static int GetInitialDropCount(float amount)
+    private int GetInitialSeedUnitCount(int containerIndex)
     {
-        if (float.IsNaN(amount) || float.IsInfinity(amount) || amount <= 0f)
+        var profile = liquidProfiles[containerIndex];
+        var order = liquidProfileOrders[containerIndex];
+        var typeIndices = liquidProfileTypeIndices[containerIndex];
+        var count = 0;
+        var cursor = 0;
+        while (cursor < profile.Length)
         {
-            return 0;
+            var density = liquidTypeDensities[typeIndices[order[cursor]]];
+            var layerAmount = 0f;
+            while (cursor < profile.Length
+                && liquidTypeDensities[typeIndices[order[cursor]]] == density)
+            {
+                layerAmount += profile[order[cursor]].Amount;
+                cursor++;
+            }
+
+            count += Mathf.CeilToInt(layerAmount - 0.00001f);
+            if (count >= MaximumDrops)
+            {
+                return MaximumDrops;
+            }
         }
 
-        return amount >= MaximumDrops
-            ? MaximumDrops
-            : Mathf.RoundToInt(amount);
+        return count;
     }
 
     private bool IsPositionEmpty(

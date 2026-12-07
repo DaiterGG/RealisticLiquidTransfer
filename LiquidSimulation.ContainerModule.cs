@@ -124,8 +124,17 @@ internal sealed partial class LiquidSimulation
                     && count < MaximumDrops;
                 x += targetDropRadius * initialPacking)
             {
+                var layerAmount = Mathf.Min(
+                    GetRemainingDensityLayerAmount(containerIndex),
+                    remainingSimulatedAmounts[containerIndex]);
+                if (layerAmount <= 0.00001f)
+                {
+                    break;
+                }
+
                 var candidate = new Vector2(x, y);
-                var volume = Mathf.Min(targetVolume, remaining);
+                var layerVolume = Mathf.CeilToInt(layerAmount - 0.00001f);
+                var volume = Mathf.Min(targetVolume, Mathf.Min(remaining, layerVolume));
                 var candidateRadius = GetDropRadiusForVolume(volume);
                 var classification = container.Classify(candidate);
                 if (!classification.IsInside
