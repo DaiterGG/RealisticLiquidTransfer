@@ -1,7 +1,6 @@
 #if LIQUID_TRANSFER_DEBUG_LOGGING
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace RealisticLiquidTransfer;
@@ -284,22 +283,7 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(35f, 24f),
             TextAnchor.MiddleRight);
         wallOffsetValue.fontSize = 13;
-        var wallOffsetSlider = CreateDebugSlider(
-            "WallContactOffsetSlider",
-            panelRect,
-            new Vector2(385f, -13f),
-            new Vector2(130f, 18f),
-            LiquidSimulation.MinimumWallContactOffset,
-            LiquidSimulation.MaximumWallContactOffset,
-            wallOffsetSetting.value,
-            false);
-        wallOffsetSlider.onValueChanged.AddListener(offset =>
-        {
-            wallOffsetSetting.value = offset;
-            liquidSimulation.WallContactOffset = offset;
-            wallOffsetValue.text = $"{offset:F2} px";
-        });
-        wallOffsetValue.text = $"{wallOffsetSlider.value:F2} px";
+        wallOffsetValue.text = $"{wallOffsetSetting.value:F2} px";
 
         var collisionPassesLabel = CreateDebugLabel(
             "DropCollisionPassesLabel",
@@ -323,23 +307,7 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(35f, 24f),
             TextAnchor.MiddleRight);
         collisionPassesValue.fontSize = 13;
-        var collisionPassesSlider = CreateDebugSlider(
-            "DropCollisionPassesSlider",
-            panelRect,
-            new Vector2(385f, -49f),
-            new Vector2(130f, 18f),
-            LiquidSimulation.MinimumDropCollisionPasses,
-            LiquidSimulation.MaximumDropCollisionPasses,
-            collisionPassesSetting.value,
-            true);
-        collisionPassesSlider.onValueChanged.AddListener(passes =>
-        {
-            var roundedPasses = Mathf.RoundToInt(passes);
-            collisionPassesSetting.value = roundedPasses;
-            liquidSimulation.DropCollisionPasses = roundedPasses;
-            collisionPassesValue.text = roundedPasses.ToString();
-        });
-        collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSlider.value).ToString();
+        collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSetting.value).ToString();
 
         var supportToleranceLabel = CreateDebugLabel(
             "DensitySwapSupportToleranceLabel",
@@ -365,28 +333,6 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(110f, 24f),
             TextAnchor.MiddleRight);
         supportToleranceValue.fontSize = 12;
-        var supportToleranceSlider = CreateDebugSlider(
-            "DensitySwapSupportToleranceSlider",
-            panelRect,
-            new Vector2(385f, -81f),
-            new Vector2(130f, 18f),
-            0f,
-            1f,
-            DensitySwapSliderFromSetting(
-                supportToleranceSetting.value,
-                LiquidSimulation.MinimumDensitySwapSupportContactTolerance,
-                LiquidSimulation.MaximumDensitySwapSupportContactTolerance),
-            false);
-        supportToleranceSlider.onValueChanged.AddListener(sliderValue =>
-        {
-            var tolerance = DensitySwapSettingFromSlider(
-                sliderValue,
-                LiquidSimulation.MinimumDensitySwapSupportContactTolerance,
-                LiquidSimulation.MaximumDensitySwapSupportContactTolerance);
-            supportToleranceSetting.value = tolerance;
-            liquidSimulation.DensitySwapSupportContactTolerance = tolerance;
-            supportToleranceValue.text = $"{tolerance:F1} units";
-        });
         supportToleranceValue.text = $"{supportToleranceSetting.value:F1} units";
 
         var activationVelocityLabel = CreateDebugLabel(
@@ -414,28 +360,6 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(110f, 24f),
             TextAnchor.MiddleRight);
         activationVelocityValue.fontSize = 12;
-        var activationVelocitySlider = CreateDebugSlider(
-            "DensitySwapActivationVelocitySlider",
-            panelRect,
-            new Vector2(385f, -113f),
-            new Vector2(130f, 18f),
-            0f,
-            1f,
-            DensitySwapSliderFromSetting(
-                activationVelocitySetting.value,
-                LiquidSimulation.MinimumDensitySwapActivationVelocityThreshold,
-                LiquidSimulation.MaximumDensitySwapActivationVelocityThreshold),
-            false);
-        activationVelocitySlider.onValueChanged.AddListener(sliderValue =>
-        {
-            var speed = DensitySwapSettingFromSlider(
-                sliderValue,
-                LiquidSimulation.MinimumDensitySwapActivationVelocityThreshold,
-                LiquidSimulation.MaximumDensitySwapActivationVelocityThreshold);
-            activationVelocitySetting.value = speed;
-            liquidSimulation.DensitySwapActivationVelocityThreshold = speed;
-            activationVelocityValue.text = $"{speed:F1} units/s";
-        });
         activationVelocityValue.text = $"{activationVelocitySetting.value:F1} units/s";
 
         var minimumSwapSpeedLabel = CreateDebugLabel(
@@ -463,28 +387,6 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(110f, 24f),
             TextAnchor.MiddleRight);
         minimumSwapSpeedValue.fontSize = 12;
-        var minimumSwapSpeedSlider = CreateDebugSlider(
-            "DensitySwapMinimumSpeedSlider",
-            panelRect,
-            new Vector2(385f, -145f),
-            new Vector2(130f, 18f),
-            0f,
-            1f,
-            DensitySwapSliderFromSetting(
-                minimumSwapSpeedSetting.value,
-                LiquidSimulation.MinimumDensitySwapMinimumSpeed,
-                LiquidSimulation.MaximumDensitySwapMinimumSpeed),
-            false);
-        minimumSwapSpeedSlider.onValueChanged.AddListener(sliderValue =>
-        {
-            var speed = DensitySwapSettingFromSlider(
-                sliderValue,
-                LiquidSimulation.MinimumDensitySwapMinimumSpeed,
-                LiquidSimulation.MaximumDensitySwapMinimumSpeed);
-            minimumSwapSpeedSetting.value = speed;
-            liquidSimulation.DensitySwapMinimumSpeed = speed;
-            minimumSwapSpeedValue.text = $"{speed:F1} units/s";
-        });
         minimumSwapSpeedValue.text = $"{minimumSwapSpeedSetting.value:F1} units/s";
 
         var maximumSwapSpeedLabel = CreateDebugLabel(
@@ -512,28 +414,6 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(110f, 24f),
             TextAnchor.MiddleRight);
         maximumSwapSpeedValue.fontSize = 12;
-        var maximumSwapSpeedSlider = CreateDebugSlider(
-            "DensitySwapMaximumSpeedSlider",
-            panelRect,
-            new Vector2(385f, -177f),
-            new Vector2(130f, 18f),
-            0f,
-            1f,
-            DensitySwapSliderFromSetting(
-                maximumSwapSpeedSetting.value,
-                LiquidSimulation.MinimumDensitySwapMaximumSpeed,
-                LiquidSimulation.MaximumDensitySwapMaximumSpeed),
-            false);
-        maximumSwapSpeedSlider.onValueChanged.AddListener(sliderValue =>
-        {
-            var speed = DensitySwapSettingFromSlider(
-                sliderValue,
-                LiquidSimulation.MinimumDensitySwapMaximumSpeed,
-                LiquidSimulation.MaximumDensitySwapMaximumSpeed);
-            maximumSwapSpeedSetting.value = speed;
-            liquidSimulation.DensitySwapMaximumSpeed = speed;
-            maximumSwapSpeedValue.text = $"{speed:F1} units/s";
-        });
         maximumSwapSpeedValue.text = $"{maximumSwapSpeedSetting.value:F1} units/s";
 
         var legend = CreateDebugLabel(
@@ -544,135 +424,6 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
-    }
-
-    private static float DensitySwapSettingFromSlider(
-        float sliderValue,
-        float minimum,
-        float maximum)
-    {
-        var normalizedValue = Mathf.Pow(Mathf.Clamp01(sliderValue), 4f);
-        return Mathf.Lerp(minimum, maximum, normalizedValue);
-    }
-
-    private static float DensitySwapSliderFromSetting(
-        float settingValue,
-        float minimum,
-        float maximum)
-    {
-        var normalizedValue = Mathf.InverseLerp(minimum, maximum, settingValue);
-        return Mathf.Pow(normalizedValue, 0.25f);
-    }
-
-    private static Slider CreateDebugSlider(
-        string name,
-        RectTransform parent,
-        Vector2 position,
-        Vector2 size,
-        float minimum,
-        float maximum,
-        float value,
-        bool wholeNumbers,
-        bool saveSettingsOnPointerUp = true)
-    {
-        var slider = new GameObject(name, typeof(RectTransform), typeof(Slider))
-            .GetComponent<Slider>();
-        var sliderRect = slider.GetComponent<RectTransform>();
-        sliderRect.SetParent(parent, false);
-        sliderRect.anchorMin = new Vector2(0f, 1f);
-        sliderRect.anchorMax = new Vector2(0f, 1f);
-        sliderRect.pivot = new Vector2(0f, 1f);
-        sliderRect.anchoredPosition = position;
-        sliderRect.sizeDelta = size;
-
-        var background = CreateSliderImage(
-            $"{name}Background",
-            sliderRect,
-            new Vector2(0f, 0.5f),
-            new Vector2(1f, 0.5f),
-            Vector2.zero,
-            new Vector2(0f, 6f),
-            new Color(0.18f, 0.18f, 0.18f, 1f));
-        background.raycastTarget = true;
-
-        var fillArea = new GameObject($"{name}FillArea", typeof(RectTransform))
-            .GetComponent<RectTransform>();
-        fillArea.SetParent(sliderRect, false);
-        fillArea.anchorMin = Vector2.zero;
-        fillArea.anchorMax = Vector2.one;
-        fillArea.offsetMin = new Vector2(6f, 0f);
-        fillArea.offsetMax = new Vector2(-6f, 0f);
-        var fill = CreateSliderImage(
-            $"{name}Fill",
-            fillArea,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.zero,
-            Vector2.zero,
-            new Color(0.25f, 0.7f, 1f, 1f));
-        fill.raycastTarget = false;
-
-        var handleArea = new GameObject($"{name}HandleArea", typeof(RectTransform))
-            .GetComponent<RectTransform>();
-        handleArea.SetParent(sliderRect, false);
-        handleArea.anchorMin = Vector2.zero;
-        handleArea.anchorMax = Vector2.one;
-        handleArea.offsetMin = Vector2.zero;
-        handleArea.offsetMax = Vector2.zero;
-        var handle = CreateSliderImage(
-            $"{name}Handle",
-            handleArea,
-            new Vector2(0f, 0.5f),
-            new Vector2(0f, 0.5f),
-            Vector2.zero,
-            new Vector2(14f, 14f),
-            Color.white);
-        slider.fillRect = fill.rectTransform;
-        slider.handleRect = handle.rectTransform;
-        slider.targetGraphic = handle;
-        slider.transition = Selectable.Transition.None;
-        slider.direction = Slider.Direction.LeftToRight;
-        slider.minValue = minimum;
-        slider.maxValue = maximum;
-        slider.wholeNumbers = wholeNumbers;
-        slider.SetValueWithoutNotify(value);
-        if (saveSettingsOnPointerUp)
-        {
-            var eventTrigger = slider.gameObject.AddComponent<EventTrigger>();
-            var pointerUp = new EventTrigger.Entry
-            {
-                eventID = EventTriggerType.PointerUp
-            };
-            pointerUp.callback.AddListener(_ => Settings.SaveSettings());
-            eventTrigger.triggers.Add(pointerUp);
-        }
-
-        return slider;
-    }
-
-    private static Image CreateSliderImage(
-        string name,
-        RectTransform parent,
-        Vector2 anchorMin,
-        Vector2 anchorMax,
-        Vector2 offsetMin,
-        Vector2 offsetMax,
-        Color color)
-    {
-        var image = new GameObject(
-                name,
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(Image))
-            .GetComponent<Image>();
-        var rect = image.rectTransform;
-        rect.SetParent(parent, false);
-        rect.anchorMin = anchorMin;
-        rect.anchorMax = anchorMax;
-        rect.offsetMin = offsetMin;
-        rect.offsetMax = offsetMax;
-        image.color = color;
-        return image;
     }
 
     private static UnityEngine.UI.Text CreateDebugLabel(

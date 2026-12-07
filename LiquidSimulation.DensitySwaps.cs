@@ -9,16 +9,16 @@ internal sealed partial class LiquidSimulation
     private const float DensitySwapReferenceRadius = DefaultDropRadius;
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
-    internal const float DefaultDensitySwapMinimumSpeed = 60f;
+    internal const float DefaultDensitySwapMinimumSpeed = 2f;
     internal const float MinimumDensitySwapMinimumSpeed = 0f;
     internal const float MaximumDensitySwapMinimumSpeed = 1000f;
     internal const float DefaultDensitySwapMaximumSpeed = 300f;
     internal const float MinimumDensitySwapMaximumSpeed = 0f;
     internal const float MaximumDensitySwapMaximumSpeed = 1000f;
-    internal const float DefaultDensitySwapSupportContactTolerance = 0.1f;
+    internal const float DefaultDensitySwapSupportContactTolerance = 0f;
     internal const float MinimumDensitySwapSupportContactTolerance = 0f;
     internal const float MaximumDensitySwapSupportContactTolerance = 1000f;
-    internal const float DefaultDensitySwapActivationVelocityThreshold = 10f;
+    internal const float DefaultDensitySwapActivationVelocityThreshold = 30f;
     internal const float MinimumDensitySwapActivationVelocityThreshold = 0f;
     internal const float MaximumDensitySwapActivationVelocityThreshold = 1000f;
 
