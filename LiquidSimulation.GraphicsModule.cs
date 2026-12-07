@@ -460,6 +460,7 @@ internal sealed partial class LiquidSimulation
 
     private void UpdateGraphics()
     {
+        UpdateDensitySwapVisualPositions();
         if (!surfaceShaderEnabled || !useComputeRendering)
         {
             UpdateIndividualDropGraphics();
@@ -474,8 +475,8 @@ internal sealed partial class LiquidSimulation
         BuildDropLiquidFractions();
         for (var i = 0; i < count; i++)
         {
-            var position = positions[i];
-            var velocity = velocities[i];
+            var position = densitySwapVisualPositions[i];
+            var velocity = IsDensitySwapActive(i) ? Vector2.zero : velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
             computeDropRadii[i] = dropRadii[i];
             computeDropOpacities[i] = dropColors[i].w;
@@ -582,7 +583,7 @@ internal sealed partial class LiquidSimulation
             var start = i * DropsPerGraphic;
             var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
             individualDropGraphics[i].SetDrops(
-                positions,
+                densitySwapVisualPositions,
                 dropVolumes,
                 dropColors,
                 start,
@@ -636,7 +637,8 @@ internal sealed partial class LiquidSimulation
                 Mathf.Min(lumalgaeOscillationFrom, lumalgaeOscillationTo),
                 Mathf.Max(lumalgaeOscillationFrom, lumalgaeOscillationTo),
                 (oscillationRange + 1f) * 0.5f);
-            bubblePositions[drop] = positions[drop] + state.ScatterDirection * scatterRadius;
+            bubblePositions[drop] = GetDensitySwapVisualPosition(drop)
+                + state.ScatterDirection * scatterRadius;
             bubbleRadii[drop] = lumalgaeShineRadius;
             var visible = state.VisibilityRoll >= lumalgaeDisabledPercent * 0.01f;
             bubbleAlphas[drop] = visible ? lumalgaeBubbleOpacity * oscillation : 0f;

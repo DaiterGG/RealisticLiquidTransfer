@@ -1152,7 +1152,8 @@ internal sealed partial class LiquidSimulation
         for (var drop = 0; drop < count; drop++)
         {
             if (GetContainerAssignment(containerMemberships[drop]) != sourceAssignment
-                || dropVolumes[drop] == 0)
+                || dropVolumes[drop] == 0
+                || IsDensitySwapActive(drop))
             {
                 continue;
             }
@@ -1244,6 +1245,7 @@ internal sealed partial class LiquidSimulation
             previousPositions[transferredDrop] = destinationPosition;
             velocities[transferredDrop] = outsideVelocity;
             dropIds[transferredDrop] = nextDropId++;
+            ResetDensitySwapState(transferredDrop);
             SetDropVolume(transferredDrop, transferVolume);
             UpdateDropContainerMembership(transferredDrop);
             dropUnitHeads[transferredDrop] = movedHead;
@@ -1412,6 +1414,7 @@ internal sealed partial class LiquidSimulation
         previousPositions[count] = position;
         velocities[count] = velocity;
         dropIds[count] = nextDropId++;
+        ResetDensitySwapState(count);
         SetDropVolume(count, volume);
         var assignment = containerAssignment == 0
             ? GetContainerAssignment(position, dropRadius)

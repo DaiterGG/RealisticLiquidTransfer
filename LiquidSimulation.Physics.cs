@@ -106,6 +106,7 @@ internal sealed partial class LiquidSimulation
 
     private void Step(float deltaTime)
     {
+        AdvanceDensitySwaps(deltaTime);
         dropCollisionGridBuilt = false;
         foreach (var container in containers)
         {
@@ -156,6 +157,7 @@ internal sealed partial class LiquidSimulation
         ResolveDropContactVelocities();
         ResolveOpeningCrossings();
         ResolveSweptOpeningCrossings();
+        TryStartDensitySwaps();
     }
 
     private void ConstrainDropPositionsBelowSyringePistons()
@@ -194,6 +196,11 @@ internal sealed partial class LiquidSimulation
         BuildDropCollisionGrid();
         for (var first = 0; first < count - 1; first++)
         {
+            if (IsDensitySwapActive(first))
+            {
+                continue;
+            }
+
             var group = dropCollisionGroupByDrop[first];
             var candidateCount = CollectDropCollisionCandidates(
                 first,
@@ -206,6 +213,11 @@ internal sealed partial class LiquidSimulation
                 candidateIndex++)
             {
                 var second = dropCollisionCandidates[candidateIndex];
+                if (IsDensitySwapActive(second))
+                {
+                    continue;
+                }
+
                 var difference = positions[second] - positions[first];
                 var minimumDistance = dropRadii[first]
                     + dropRadii[second]
@@ -387,6 +399,11 @@ internal sealed partial class LiquidSimulation
             for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
                 var first = dropCollisionIndices[firstIndex];
+                if (IsDensitySwapActive(first))
+                {
+                    continue;
+                }
+
                 var firstRadius = dropRadii[first];
                 var previousSecond = first;
                 while (true)
@@ -409,6 +426,12 @@ internal sealed partial class LiquidSimulation
                         candidateIndex++)
                     {
                         var second = dropCollisionCandidates[candidateIndex];
+                        if (IsDensitySwapActive(second))
+                        {
+                            previousSecond = second;
+                            continue;
+                        }
+
                         var delta = positions[second] - positions[first];
                         var minimumDistance = firstRadius + dropRadii[second];
                         var distanceSquared = delta.sqrMagnitude;
@@ -1604,6 +1627,7 @@ internal sealed partial class LiquidSimulation
             totalLiquidUnits -= dropVolumes[drop];
             ReleaseDropLiquidUnits(drop);
             count--;
+            ResetDensitySwapState(drop);
             if (drop != count)
             {
                 positions[drop] = positions[count];
@@ -1617,6 +1641,8 @@ internal sealed partial class LiquidSimulation
                 dropUnitTails[drop] = dropUnitTails[count];
                 frameStartContainerMemberships[drop] =
                     frameStartContainerMemberships[count];
+                CopyDensitySwapState(count, drop);
+                ResetDensitySwapState(count);
             }
 
             removedAny = true;

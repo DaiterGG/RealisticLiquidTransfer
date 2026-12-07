@@ -1,0 +1,269 @@
+using UnityEngine;
+
+namespace RealisticLiquidTransfer;
+
+internal sealed partial class LiquidSimulation
+{
+    private const int DensitySwapCandidateBudget = 96;
+    private const int MaximumDensitySwapPairsPerStep = 20;
+    private const float DensitySwapMinimumSpeed = 60f;
+    private const float DensitySwapMaximumSpeed = 300f;
+    private const float DensitySwapReferenceRadius = DefaultDropRadius;
+    private const float DensitySwapFullSpeedDifference = 0.5f;
+    private const float DensitySwapComparisonTolerance = 0.005f;
+
+    private readonly Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
+    private readonly float[] densitySwapProgress = new float[MaximumDrops];
+    private readonly float[] densitySwapSpeeds = new float[MaximumDrops];
+    private readonly bool[] densitySwapActive = new bool[MaximumDrops];
+    private readonly int[] pendingDensitySwapFirstDrops =
+        new int[MaximumDensitySwapPairsPerStep];
+    private readonly int[] pendingDensitySwapSecondDrops =
+        new int[MaximumDensitySwapPairsPerStep];
+    private readonly Vector2[] densitySwapVisualPositions = new Vector2[MaximumDrops];
+    private uint densitySwapSelectionRandomState = 0x9E3779B9u;
+
+    private void AdvanceDensitySwaps(float deltaTime)
+    {
+        var updated = false;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (!densitySwapActive[drop])
+            {
+                continue;
+            }
+
+            var path = densitySwapPaths[drop];
+            var distance = Vector2.Distance(
+                new Vector2(path.x, path.y),
+                new Vector2(path.z, path.w));
+            var progress = Mathf.Min(
+                1f,
+                densitySwapProgress[drop]
+                    + deltaTime * densitySwapSpeeds[drop] / Mathf.Max(distance, 0.0001f));
+            densitySwapProgress[drop] = progress;
+            if (progress >= 1f)
+            {
+                densitySwapActive[drop] = false;
+                densitySwapSpeeds[drop] = 0f;
+            }
+
+            updated = true;
+        }
+
+        if (updated)
+        {
+            graphicsDirty = true;
+        }
+    }
+
+    private void TryStartDensitySwaps()
+    {
+        if (count < 2)
+        {
+            return;
+        }
+
+        BuildDropCollisionGrid();
+        var candidatesToCheck = Mathf.Min(count, DensitySwapCandidateBudget);
+        var startDrop = NextDensitySwapStartIndex(count);
+        var pendingCount = 0;
+        for (var candidateIndex = 0;
+            candidateIndex < candidatesToCheck
+                && pendingCount < MaximumDensitySwapPairsPerStep;
+            candidateIndex++)
+        {
+            var candidateDrop = (startDrop + candidateIndex) % count;
+            var assignment = GetContainerAssignment(containerMemberships[candidateDrop]);
+            if (densitySwapActive[candidateDrop]
+                || dropVolumes[candidateDrop] == 0
+                || assignment == 0)
+            {
+                continue;
+            }
+
+            var containerIndex = assignment - 1;
+            var position = positions[candidateDrop];
+            if (!containers[containerIndex].Contains(position))
+            {
+                continue;
+            }
+
+            var candidateDensity = GetDropDensity(candidateDrop);
+            if (!TryFindHigherDensityDrop(
+                    candidateDrop,
+                    containerIndex,
+                    candidateDensity,
+                    out var higherDensityDrop))
+            {
+                continue;
+            }
+
+            var higherPosition = positions[higherDensityDrop];
+            var densityDifference = GetDropDensity(higherDensityDrop) - candidateDensity;
+            var densityFactor = Mathf.Clamp01(
+                densityDifference / DensitySwapFullSpeedDifference);
+            var swapSpeed = Mathf.Lerp(
+                DensitySwapMinimumSpeed,
+                DensitySwapMaximumSpeed,
+                densityFactor);
+            swapSpeed *= dropRadii[candidateDrop] / DensitySwapReferenceRadius;
+
+            densitySwapPaths[candidateDrop] = new Vector4(
+                position.x,
+                position.y,
+                higherPosition.x,
+                higherPosition.y);
+            densitySwapPaths[higherDensityDrop] = new Vector4(
+                higherPosition.x,
+                higherPosition.y,
+                position.x,
+                position.y);
+            densitySwapProgress[candidateDrop] = 0f;
+            densitySwapProgress[higherDensityDrop] = 0f;
+            densitySwapSpeeds[candidateDrop] = swapSpeed;
+            densitySwapSpeeds[higherDensityDrop] = swapSpeed;
+            densitySwapActive[candidateDrop] = true;
+            densitySwapActive[higherDensityDrop] = true;
+            pendingDensitySwapFirstDrops[pendingCount] = candidateDrop;
+            pendingDensitySwapSecondDrops[pendingCount] = higherDensityDrop;
+            pendingCount++;
+        }
+
+        for (var pair = 0; pair < pendingCount; pair++)
+        {
+            var firstDrop = pendingDensitySwapFirstDrops[pair];
+            var secondDrop = pendingDensitySwapSecondDrops[pair];
+            var firstPosition = positions[firstDrop];
+            var secondPosition = positions[secondDrop];
+            positions[firstDrop] = secondPosition;
+            positions[secondDrop] = firstPosition;
+            previousPositions[firstDrop] = secondPosition;
+            previousPositions[secondDrop] = firstPosition;
+            velocities[firstDrop] = Vector2.zero;
+            velocities[secondDrop] = Vector2.zero;
+        }
+
+        if (pendingCount > 0)
+        {
+            graphicsDirty = true;
+        }
+    }
+
+    private bool TryFindHigherDensityDrop(
+        int drop,
+        int containerIndex,
+        float dropDensity,
+        out int higherDensityDrop)
+    {
+        higherDensityDrop = -1;
+        var radius = dropRadii[drop];
+        var searchRadius = radius * 3.4f;
+        var cellRadius = Mathf.CeilToInt(searchRadius / dropCollisionGridCellSize) + 1;
+        var centerCell = GetDropCollisionGridCell(positions[drop]);
+        var centerCellX = centerCell % dropCollisionGridColumns;
+        var centerCellY = centerCell / dropCollisionGridColumns;
+        var assignment = (byte)(containerIndex + 1);
+        var higherDensity = dropDensity + DensitySwapComparisonTolerance;
+        var maximumOffsetSquared = radius * radius * 0.85f * 0.85f;
+        var above = new Vector2(0f, radius * 2f);
+        var aboveLeft = new Vector2(-radius, radius * 1.7320508f);
+        var aboveRight = new Vector2(radius, radius * 1.7320508f);
+
+        for (var cellY = Mathf.Max(0, centerCellY - cellRadius);
+            cellY <= Mathf.Min(dropCollisionGridRows - 1, centerCellY + cellRadius);
+            cellY++)
+        {
+            for (var cellX = Mathf.Max(0, centerCellX - cellRadius);
+                cellX <= Mathf.Min(dropCollisionGridColumns - 1, centerCellX + cellRadius);
+                cellX++)
+            {
+                var cell = cellY * dropCollisionGridColumns + cellX;
+                for (var neighbor = dropCollisionGridHeads[cell] - 1;
+                    neighbor >= 0;
+                    neighbor = dropCollisionGridNext[neighbor])
+                {
+                    if (neighbor == drop
+                        || densitySwapActive[neighbor]
+                        || containerMemberships[neighbor] == 0
+                        || GetContainerAssignment(containerMemberships[neighbor]) != assignment
+                        || dropVolumes[neighbor] != dropVolumes[drop]
+                        || !containers[containerIndex].Contains(positions[neighbor]))
+                    {
+                        continue;
+                    }
+
+                    var difference = positions[neighbor] - positions[drop];
+                    if ((difference - above).sqrMagnitude > maximumOffsetSquared
+                        && (difference - aboveLeft).sqrMagnitude > maximumOffsetSquared
+                        && (difference - aboveRight).sqrMagnitude > maximumOffsetSquared)
+                    {
+                        continue;
+                    }
+
+                    var density = GetDropDensity(neighbor);
+                    if (density <= higherDensity)
+                    {
+                        continue;
+                    }
+
+                    higherDensity = density;
+                    higherDensityDrop = neighbor;
+                }
+            }
+        }
+
+        return higherDensityDrop >= 0;
+    }
+
+    private int NextDensitySwapStartIndex(int dropCount)
+    {
+        densitySwapSelectionRandomState ^= densitySwapSelectionRandomState << 13;
+        densitySwapSelectionRandomState ^= densitySwapSelectionRandomState >> 17;
+        densitySwapSelectionRandomState ^= densitySwapSelectionRandomState << 5;
+        return (int)(densitySwapSelectionRandomState % (uint)dropCount);
+    }
+
+    private bool IsDensitySwapActive(int drop)
+    {
+        return densitySwapActive[drop];
+    }
+
+    private Vector2 GetDensitySwapVisualPosition(int drop)
+    {
+        var position = positions[drop];
+        if (!densitySwapActive[drop])
+        {
+            return position;
+        }
+
+        var path = densitySwapPaths[drop];
+        var progress = densitySwapProgress[drop];
+        var easedProgress = progress * progress * (3f - 2f * progress);
+        return Vector2.Lerp(new Vector2(path.x, path.y), position, easedProgress);
+    }
+
+    private void UpdateDensitySwapVisualPositions()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            densitySwapVisualPositions[drop] = GetDensitySwapVisualPosition(drop);
+        }
+    }
+
+    private void ResetDensitySwapState(int drop)
+    {
+        densitySwapActive[drop] = false;
+        densitySwapProgress[drop] = 0f;
+        densitySwapSpeeds[drop] = 0f;
+        densitySwapPaths[drop] = Vector4.zero;
+    }
+
+    private void CopyDensitySwapState(int source, int destination)
+    {
+        densitySwapActive[destination] = densitySwapActive[source];
+        densitySwapProgress[destination] = densitySwapProgress[source];
+        densitySwapSpeeds[destination] = densitySwapSpeeds[source];
+        densitySwapPaths[destination] = densitySwapPaths[source];
+    }
+}
