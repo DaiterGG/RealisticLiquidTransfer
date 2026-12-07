@@ -544,7 +544,7 @@ internal static class LiquidTransferSettingsPatch
             min = 0f,
             max = maximumValue,
             formatValue = volume => $"{volume / 10f:F0}%",
-            category = Setting.SettingCategory.Game
+            category = Setting.SettingCategory.Audio
         });
     }
 }
