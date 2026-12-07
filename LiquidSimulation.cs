@@ -984,7 +984,7 @@ internal sealed partial class LiquidSimulation
     {
         if (freeComponentHead < 0)
         {
-            throw new InvalidOperationException("The simulated liquid-component pool is exhausted.");
+            ExpandLiquidComponentPool();
         }
 
         var component = freeComponentHead;
@@ -1002,6 +1002,22 @@ internal sealed partial class LiquidSimulation
         }
 
         unitComponentTails[unit] = component;
+    }
+
+    private void ExpandLiquidComponentPool()
+    {
+        var oldLength = componentNext.Length;
+        var newLength = oldLength > 0 ? oldLength * 2 : 16;
+        Array.Resize(ref componentTypeIndices, newLength);
+        Array.Resize(ref componentAmounts, newLength);
+        Array.Resize(ref componentNext, newLength);
+        for (var component = oldLength; component < newLength; component++)
+        {
+            componentNext[component] =
+                component + 1 < newLength ? component + 1 : -1;
+        }
+
+        freeComponentHead = oldLength;
     }
 
     private void AppendUnit(ref int head, ref int tail, int unit)
@@ -1182,7 +1198,7 @@ internal sealed partial class LiquidSimulation
         Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
         var transferredAmount = AccumulateLiquidTypeAmounts(
             dropUnitHeads[closestDrop],
-            transferVolume,
+            sourceVolume,
             liquidTypeDeltaBuffer,
             0);
         if (isPartialTransfer && count >= MaximumDrops)
@@ -1229,6 +1245,7 @@ internal sealed partial class LiquidSimulation
             }
 
             var remainingHead = unitNext[movedTail];
+            var remainingTail = dropUnitTails[closestDrop];
             if (remainingHead < 0)
             {
                 throw new InvalidOperationException(
@@ -1236,9 +1253,24 @@ internal sealed partial class LiquidSimulation
             }
 
             unitNext[movedTail] = -1;
+            RedistributePartialTransferComposition(
+                movedHead,
+                transferVolume,
+                remainingHead,
+                sourceVolume - transferVolume,
+                sourceVolume,
+                liquidTypeDeltaBuffer);
             dropUnitHeads[closestDrop] = remainingHead;
+            dropUnitTails[closestDrop] = remainingTail;
             SetDropVolume(closestDrop, sourceVolume - transferVolume);
             dropColors[closestDrop] = GetDropColor(closestDrop);
+
+            Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+            transferredAmount = AccumulateLiquidTypeAmounts(
+                movedHead,
+                transferVolume,
+                liquidTypeDeltaBuffer,
+                0);
 
             var transferredDrop = count++;
             positions[transferredDrop] = destinationPosition;
@@ -1289,6 +1321,109 @@ internal sealed partial class LiquidSimulation
         }
 
         return transferVolume;
+    }
+
+    private void RedistributePartialTransferComposition(
+        int transferredHead,
+        int transferredVolume,
+        int remainingHead,
+        int remainingVolume,
+        int sourceVolume,
+        float[] sourceTypeAmounts)
+    {
+        ClearUnitComponents(transferredHead);
+        ClearUnitComponents(remainingHead);
+
+        var transferredRatio = transferredVolume / (float)sourceVolume;
+        RedistributeCompositionAcrossUnits(
+            transferredHead,
+            transferredVolume,
+            transferredRatio,
+            sourceTypeAmounts);
+        RedistributeCompositionAcrossUnits(
+            remainingHead,
+            remainingVolume,
+            1f - transferredRatio,
+            sourceTypeAmounts);
+    }
+
+    private void ClearUnitComponents(int unitHead)
+    {
+        for (var unit = unitHead; unit >= 0; unit = unitNext[unit])
+        {
+            var componentHead = unitComponentHeads[unit];
+            if (componentHead < 0)
+            {
+                continue;
+            }
+
+            var componentTail = unitComponentTails[unit];
+            componentNext[componentTail] = freeComponentHead;
+            freeComponentHead = componentHead;
+            unitComponentHeads[unit] = -1;
+            unitComponentTails[unit] = -1;
+        }
+    }
+
+    private void RedistributeCompositionAcrossUnits(
+        int unitHead,
+        int unitCount,
+        float ratio,
+        float[] sourceTypeAmounts)
+    {
+        var lastLiquidType = -1;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            if (sourceTypeAmounts[type] > 0f)
+            {
+                lastLiquidType = type;
+            }
+        }
+
+        if (lastLiquidType < 0)
+        {
+            throw new InvalidOperationException(
+                "Cannot proportionally split a drop without liquid components.");
+        }
+
+        var unit = unitHead;
+        var unitAmountRemaining = 1f;
+        var totalAmountRemaining = (float)unitCount;
+        for (var type = 0; type <= lastLiquidType; type++)
+        {
+            var typeAmountRemaining = type == lastLiquidType
+                ? totalAmountRemaining
+                : Mathf.Min(
+                    totalAmountRemaining,
+                    sourceTypeAmounts[type] * ratio);
+            while (typeAmountRemaining > 0.00001f)
+            {
+                if (unit < 0)
+                {
+                    throw new InvalidOperationException(
+                        "A proportional liquid split exceeded its available units.");
+                }
+
+                var componentAmount = Mathf.Min(
+                    typeAmountRemaining,
+                    unitAmountRemaining);
+                AppendComponentToUnit(unit, type, componentAmount);
+                typeAmountRemaining -= componentAmount;
+                totalAmountRemaining -= componentAmount;
+                unitAmountRemaining -= componentAmount;
+                if (unitAmountRemaining <= 0.00001f)
+                {
+                    unit = unitNext[unit];
+                    unitAmountRemaining = 1f;
+                }
+            }
+        }
+
+        if (totalAmountRemaining > 0.001f)
+        {
+            throw new InvalidOperationException(
+                "A proportional liquid split did not fill all available units.");
+        }
     }
 
     private bool TryFindTransferPosition(
