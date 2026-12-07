@@ -48,6 +48,7 @@ internal sealed partial class LiquidSimulation
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
+    internal Action<float> HighSpeedDropCollisionDetected;
     internal const float DefaultWallContactOffset = 0.01f;
     internal const float MinimumWallContactOffset = 0.01f;
     internal const float MaximumWallContactOffset = 0.5f;

@@ -7,6 +7,11 @@ internal sealed class LiquidTransferAudioController
     private const float MinimumFillAudioSpeed = 0f;
     private const float MaximumFillAudioSpeed = 1000f;
     private const float DefaultMaximumFillAudioSpeed = 100f;
+    private const float SplashCollisionSpeedThreshold = 400f;
+    private const float SplashPlaybackChance = 0.35f;
+    private const int MaximumConcurrentSplashSounds = 3;
+    private const int SplashAudioClipCount = 8;
+    private const string SplashAudioAddressPrefix = "Liquid.Splash";
     private const float FillAudioFadeStartFillPercent = 0.95f;
     private const float FillAudioEffectStartFillPercent = 0f;
     private const float DefaultFillAudioSpeedAtFull = 0.5f;
@@ -50,10 +55,13 @@ internal sealed class LiquidTransferAudioController
     private readonly WaterContainerItem receivingContainer;
     private readonly WaterContainerItem sourceContainer;
     private readonly float[] capacities;
+    private readonly RectTransform parent;
     private readonly AudioSource impactAudioSource;
     private readonly AudioSource fillAudioSource;
     private readonly AudioLowPassFilter fillAudioLowPassFilter;
     private readonly AudioClip fillAudioClip;
+    private readonly AudioSource[] splashAudioSources =
+        new AudioSource[MaximumConcurrentSplashSounds];
 
     private float containerImpactThreshold;
     private float containerImpactPitchVariation;
@@ -67,6 +75,7 @@ internal sealed class LiquidTransferAudioController
     private float fillAudioVolumeMultiplier;
     private float fillAudioSpeedAtFull;
     private float fillAudioLowPassCutoffAtFull;
+    private bool warnedMissingSplashAudio;
     private bool containerImpactContact;
     private bool funnelImpactContact;
 
@@ -77,6 +86,7 @@ internal sealed class LiquidTransferAudioController
         float receivingCapacity,
         float sourceCapacity)
     {
+        this.parent = parent;
         this.receivingContainer = receivingContainer;
         this.sourceContainer = sourceContainer;
         capacities = new[] { receivingCapacity, sourceCapacity };
@@ -199,6 +209,64 @@ internal sealed class LiquidTransferAudioController
             fillAudioSource.pitch = 1f;
             fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
         }
+    }
+
+    internal void PlaySplashOnDropCollision(float impactSpeed)
+    {
+        if (impactSpeed < SplashCollisionSpeedThreshold
+            || UnityEngine.Random.value >= SplashPlaybackChance)
+        {
+            return;
+        }
+
+        AudioSource availableSource = null;
+        for (var index = 0; index < splashAudioSources.Length; index++)
+        {
+            var source = splashAudioSources[index];
+            if (source && source.isPlaying)
+            {
+                continue;
+            }
+
+            if (!source)
+            {
+                var sourceObject = new GameObject($"LiquidSplashAudioSource{index + 1}");
+                sourceObject.transform.SetParent(parent, false);
+                source = sourceObject.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.loop = false;
+                source.spatialBlend = 0f;
+                source.dopplerLevel = 0f;
+                splashAudioSources[index] = source;
+            }
+
+            availableSource = source;
+            break;
+        }
+
+        if (!availableSource)
+        {
+            return;
+        }
+
+        var clipIndex = UnityEngine.Random.Range(1, SplashAudioClipCount + 1);
+        var addressName = SplashAudioAddressPrefix + clipIndex;
+        if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
+        {
+            if (!warnedMissingSplashAudio)
+            {
+                warnedMissingSplashAudio = true;
+                Debug.LogWarning(
+                    $"[RealisticLiquidTransfer] Splash audio '{addressName}' is missing from the asset bundle.");
+            }
+
+            return;
+        }
+
+        var volume = Mathf.Clamp01(impactSpeed / (SplashCollisionSpeedThreshold * 2f));
+        availableSource.clip = clip;
+        availableSource.volume = volume;
+        availableSource.Play();
     }
 
     private float GetFillAudioEffectProgress(float[] inflowAmounts, float[] liquidAmounts)

@@ -147,7 +147,7 @@ internal sealed partial class LiquidSimulation
 
         for (var pass = 0; pass < dropCollisionPasses; pass++)
         {
-            ResolveDropCollisions();
+            ResolveDropCollisions(pass == 0);
             if (pass == 0 || pass == dropCollisionPasses - 1)
             {
                 ConstrainDropPositionsToContainerWalls();
@@ -399,7 +399,7 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void ResolveDropCollisions()
+    private void ResolveDropCollisions(bool reportSplashCollisions)
     {
         BuildDropCollisionGrid();
 
@@ -472,13 +472,18 @@ internal sealed partial class LiquidSimulation
                             densitySwapCollisionCount++;
                         }
 
+                        var relativeVelocity = velocities[second] - velocities[first];
+                        var approachSpeed = Vector2.Dot(relativeVelocity, normal);
+                        if (reportSplashCollisions && approachSpeed < 0f)
+                        {
+                            HighSpeedDropCollisionDetected?.Invoke(-approachSpeed);
+                        }
+
                         var overlap = minimumDistance - distance;
                         var correction = overlap / inverseMassSum;
                         positions[first] -= normal * correction * inverseMassFirst;
                         positions[second] += normal * correction * inverseMassSecond;
 
-                        var relativeVelocity = velocities[second] - velocities[first];
-                        var approachSpeed = Vector2.Dot(relativeVelocity, normal);
                         if (approachSpeed < 0f)
                         {
                             var impulse = -(1f + DropRestitution) * approachSpeed
