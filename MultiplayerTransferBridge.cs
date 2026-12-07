@@ -5,6 +5,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
+using BepInEx.Bootstrap;
 using UnityEngine;
 using IDictionary = System.Collections.IDictionary;
 
@@ -49,6 +50,7 @@ internal sealed class LiquidTransferCommitRequest
 
 internal static class MultiplayerTransferBridge
 {
+    private const string MultiplayerPluginGuid = "CasualtiesMP";
     private const string ChannelName = "realliquidtransfer.commit.v1";
     private const byte ProtocolVersion = 1;
     private const byte RequestMessage = 1;
@@ -188,9 +190,6 @@ internal static class MultiplayerTransferBridge
                 parameters => parameters.Length == 1 && parameters[0].ParameterType == typeof(string));
             registerServerReceiver = FindReceiverRegistration(multiplayerType, 2);
             registerClientReceiver = FindReceiverRegistration(multiplayerType, 1);
-            deliveryMethodType = FindDeliveryMethodType(assembly);
-            reliableOrdered = Enum.Parse(deliveryMethodType, "ReliableOrdered");
-
             if (createNamedWriter == null)
             {
                 throw new MissingMethodException(
@@ -198,8 +197,25 @@ internal static class MultiplayerTransferBridge
                     "CreateNamedWriter(string)");
             }
 
+            if (registerServerReceiver == null || registerClientReceiver == null)
+            {
+                throw new MissingMethodException(multiplayerType.FullName, "Custom message receiver registration");
+            }
+
             var writerType = createNamedWriter.ReturnType;
-            var netDataReaderType = FindReaderType(assembly);
+            deliveryMethodType = FindDeliveryMethodType(netType, writerType);
+            if (deliveryMethodType == null)
+            {
+                throw new MissingMethodException(netType.FullName, "Client_Send(DeliveryMethod, NetDataWriter)");
+            }
+
+            reliableOrdered = Enum.Parse(deliveryMethodType, "ReliableOrdered");
+            var netDataReaderType = FindReaderType(registerClientReceiver);
+            if (netDataReaderType == null)
+            {
+                throw new MissingMethodException(multiplayerType.FullName, "RegisterCustomClientReceiver callback type");
+            }
+
             writerPutBytes = writerType.GetMethod(
                 "PutBytesWithLength",
                 BindingFlags.Public | BindingFlags.Instance,
@@ -404,15 +420,12 @@ internal static class MultiplayerTransferBridge
 
     private static Assembly FindMultiplayerAssembly()
     {
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        if (!Chainloader.PluginInfos.TryGetValue(MultiplayerPluginGuid, out var pluginInfo))
         {
-            if (assembly.GetType("Together.Net", false) != null)
-            {
-                return assembly;
-            }
+            return null;
         }
 
-        return null;
+        return pluginInfo.Instance?.GetType().Assembly;
     }
 
     private static string GetAssemblyLocation(Assembly assembly)
@@ -493,31 +506,21 @@ internal static class MultiplayerTransferBridge
                     == callbackParameterCount);
     }
 
-    private static Type FindDeliveryMethodType(Assembly assembly)
+    private static Type FindDeliveryMethodType(Type netType, Type writerType)
     {
-        var liteNetLib = FindLiteNetLibAssembly(assembly);
-        return liteNetLib?.GetType("LiteNetLib.DeliveryMethod", false)
-            ?? assembly.GetType("LiteNetLib.DeliveryMethod", false);
+        var clientSend = FindStaticMethod(
+            netType,
+            "Client_Send",
+            parameters => parameters.Length == 2 && Unwrap(parameters[1].ParameterType) == writerType);
+        return clientSend == null ? null : Unwrap(clientSend.GetParameters()[0].ParameterType);
     }
 
-    private static Type FindReaderType(Assembly assembly)
+    private static Type FindReaderType(MethodInfo clientReceiverRegistration)
     {
-        var liteNetLib = FindLiteNetLibAssembly(assembly);
-        return liteNetLib?.GetType("LiteNetLib.Utils.NetDataReader", false)
-            ?? assembly.GetType("LiteNetLib.Utils.NetDataReader", false);
-    }
-
-    private static Assembly FindLiteNetLibAssembly(Assembly assembly)
-    {
-        var loaded = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(
-            candidate => candidate.GetName().Name == "LiteNetLib");
-        if (loaded != null)
-        {
-            return loaded;
-        }
-
-        var path = Path.Combine(Path.GetDirectoryName(assembly.Location), "LiteNetLib.dll");
-        return File.Exists(path) ? Assembly.LoadFrom(path) : null;
+        var receiverType = clientReceiverRegistration?.GetParameters()[1].ParameterType;
+        var invoke = receiverType?.GetMethod("Invoke");
+        var parameters = invoke?.GetParameters();
+        return parameters?.Length == 1 ? parameters[0].ParameterType : null;
     }
 
     private static MethodInfo FindSendMethod(
