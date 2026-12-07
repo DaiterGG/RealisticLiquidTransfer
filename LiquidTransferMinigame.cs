@@ -204,6 +204,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             DensitySwapSupportToleranceSetting.Value;
         liquidSimulation.DensitySwapActivationVelocityThreshold =
             DensitySwapActivationVelocityThresholdSetting.Value;
+        liquidSimulation.DensitySwapMinimumSpeed = DensitySwapMinimumSpeedSetting.Value;
+        liquidSimulation.DensitySwapMaximumSpeed = DensitySwapMaximumSpeedSetting.Value;
         liquidSimulation.DropCollisionPasses = DropCollisionPassesSetting.Value;
         if (leftFunnelSide)
         {

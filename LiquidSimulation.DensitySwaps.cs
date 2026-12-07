@@ -6,11 +6,15 @@ internal sealed partial class LiquidSimulation
 {
     private const int DensitySwapCandidateBudget = 96;
     private const int MaximumDensitySwapPairsPerStep = 20;
-    private const float DensitySwapMinimumSpeed = 60f;
-    private const float DensitySwapMaximumSpeed = 300f;
     private const float DensitySwapReferenceRadius = DefaultDropRadius;
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
+    internal const float DefaultDensitySwapMinimumSpeed = 60f;
+    internal const float MinimumDensitySwapMinimumSpeed = 0f;
+    internal const float MaximumDensitySwapMinimumSpeed = 1000f;
+    internal const float DefaultDensitySwapMaximumSpeed = 300f;
+    internal const float MinimumDensitySwapMaximumSpeed = 0f;
+    internal const float MaximumDensitySwapMaximumSpeed = 1000f;
     internal const float DefaultDensitySwapSupportContactTolerance = 0.1f;
     internal const float MinimumDensitySwapSupportContactTolerance = 0f;
     internal const float MaximumDensitySwapSupportContactTolerance = 1000f;
@@ -26,6 +30,8 @@ internal sealed partial class LiquidSimulation
         DefaultDensitySwapSupportContactTolerance;
     private float densitySwapActivationVelocityThreshold =
         DefaultDensitySwapActivationVelocityThreshold;
+    private float densitySwapMinimumSpeed = DefaultDensitySwapMinimumSpeed;
+    private float densitySwapMaximumSpeed = DefaultDensitySwapMaximumSpeed;
     private int densitySwapCancellationCount;
     private int densitySwapCollisionCount;
     private readonly int[] pendingDensitySwapFirstDrops =
@@ -55,6 +61,28 @@ internal sealed partial class LiquidSimulation
                 : value,
             MinimumDensitySwapActivationVelocityThreshold,
             MaximumDensitySwapActivationVelocityThreshold);
+    }
+
+    internal float DensitySwapMinimumSpeed
+    {
+        get => densitySwapMinimumSpeed;
+        set => densitySwapMinimumSpeed = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultDensitySwapMinimumSpeed
+                : value,
+            MinimumDensitySwapMinimumSpeed,
+            MaximumDensitySwapMinimumSpeed);
+    }
+
+    internal float DensitySwapMaximumSpeed
+    {
+        get => densitySwapMaximumSpeed;
+        set => densitySwapMaximumSpeed = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultDensitySwapMaximumSpeed
+                : value,
+            MinimumDensitySwapMaximumSpeed,
+            MaximumDensitySwapMaximumSpeed);
     }
 
     private void AdvanceDensitySwaps(float deltaTime)
@@ -399,8 +427,8 @@ internal sealed partial class LiquidSimulation
             var densityFactor = Mathf.Clamp01(
                 densityDifference / DensitySwapFullSpeedDifference);
             var swapSpeed = Mathf.Lerp(
-                DensitySwapMinimumSpeed,
-                DensitySwapMaximumSpeed,
+                densitySwapMinimumSpeed,
+                densitySwapMaximumSpeed,
                 densityFactor);
             swapSpeed *= dropRadii[candidateDrop] / DensitySwapReferenceRadius;
 

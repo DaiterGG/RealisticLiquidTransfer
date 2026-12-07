@@ -495,6 +495,52 @@ internal static class DensitySwapActivationVelocityThresholdSetting
     }
 }
 
+internal static class DensitySwapMinimumSpeedSetting
+{
+    internal const string Name = "realliquidtransfer.densityswapminimumspeed";
+    internal const string Label = "[Liquid] Density swap minimum speed";
+    internal const string Description =
+        "Set the minimum animation speed for density swaps.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
+internal static class DensitySwapMaximumSpeedSetting
+{
+    internal const string Name = "realliquidtransfer.densityswapmaximumspeed";
+    internal const string Label = "[Liquid] Density swap maximum speed";
+    internal const string Description =
+        "Set the maximum animation speed for density swaps.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 internal static class DropCollisionPassesSetting
 {
     internal const string Name = "realliquidtransfer.dropcollisionpasses";
@@ -612,6 +658,36 @@ internal static class LiquidTransferSettingsPatch
         }
 
         if (!__result.Exists(
+                setting => setting != null
+                    && setting.name == DensitySwapMinimumSpeedSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DensitySwapMinimumSpeedSetting.Name,
+                value = LiquidSimulation.DefaultDensitySwapMinimumSpeed,
+                min = LiquidSimulation.MinimumDensitySwapMinimumSpeed,
+                max = LiquidSimulation.MaximumDensitySwapMinimumSpeed,
+                formatValue = speed => $"{speed:F1} units/s",
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!__result.Exists(
+                setting => setting != null
+                    && setting.name == DensitySwapMaximumSpeedSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DensitySwapMaximumSpeedSetting.Name,
+                value = LiquidSimulation.DefaultDensitySwapMaximumSpeed,
+                min = LiquidSimulation.MinimumDensitySwapMaximumSpeed,
+                max = LiquidSimulation.MaximumDensitySwapMaximumSpeed,
+                formatValue = speed => $"{speed:F1} units/s",
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!__result.Exists(
                 setting => setting != null && setting.name == DropCollisionPassesSetting.Name))
         {
             __result.Add(new SettingFloat
@@ -693,6 +769,34 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = DensitySwapActivationVelocityThresholdSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapMinimumSpeedSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapMinimumSpeedSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapMinimumSpeedSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapMinimumSpeedSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapMaximumSpeedSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapMaximumSpeedSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapMaximumSpeedSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapMaximumSpeedSetting.Description;
         }
         else if (string.Equals(
                      __result,

@@ -76,7 +76,7 @@ internal sealed partial class LiquidTransferMinigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(20f, -20f);
-        panelRect.sizeDelta = new Vector2(640f, 160f);
+        panelRect.sizeDelta = new Vector2(640f, 224f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = false;
 
@@ -437,6 +437,104 @@ internal sealed partial class LiquidTransferMinigame
             activationVelocityValue.text = $"{speed:F1} units/s";
         });
         activationVelocityValue.text = $"{activationVelocitySetting.value:F1} units/s";
+
+        var minimumSwapSpeedLabel = CreateDebugLabel(
+            "DensitySwapMinimumSpeedLabel",
+            "Swap min speed",
+            panelRect,
+            new Vector2(280f, -142f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        minimumSwapSpeedLabel.fontSize = 13;
+        var minimumSwapSpeedSetting =
+            Settings.Get<SettingFloat>(DensitySwapMinimumSpeedSetting.Name);
+        if (minimumSwapSpeedSetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{DensitySwapMinimumSpeedSetting.Name}' Gameplay setting "
+                + "was not registered.");
+        }
+
+        var minimumSwapSpeedValue = CreateDebugLabel(
+            "DensitySwapMinimumSpeedValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -142f),
+            new Vector2(110f, 24f),
+            TextAnchor.MiddleRight);
+        minimumSwapSpeedValue.fontSize = 12;
+        var minimumSwapSpeedSlider = CreateDebugSlider(
+            "DensitySwapMinimumSpeedSlider",
+            panelRect,
+            new Vector2(385f, -145f),
+            new Vector2(130f, 18f),
+            LiquidSimulation.MinimumDensitySwapMinimumSpeed,
+            LiquidSimulation.MaximumDensitySwapMinimumSpeed,
+            DensitySwapSliderFromSetting(
+                minimumSwapSpeedSetting.value,
+                LiquidSimulation.MinimumDensitySwapMinimumSpeed,
+                LiquidSimulation.MaximumDensitySwapMinimumSpeed),
+            false);
+        minimumSwapSpeedSlider.onValueChanged.AddListener(sliderValue =>
+        {
+            var speed = DensitySwapSettingFromSlider(
+                sliderValue,
+                LiquidSimulation.MinimumDensitySwapMinimumSpeed,
+                LiquidSimulation.MaximumDensitySwapMinimumSpeed);
+            minimumSwapSpeedSetting.value = speed;
+            liquidSimulation.DensitySwapMinimumSpeed = speed;
+            minimumSwapSpeedValue.text = $"{speed:F1} units/s";
+        });
+        minimumSwapSpeedValue.text = $"{minimumSwapSpeedSetting.value:F1} units/s";
+
+        var maximumSwapSpeedLabel = CreateDebugLabel(
+            "DensitySwapMaximumSpeedLabel",
+            "Swap max speed",
+            panelRect,
+            new Vector2(280f, -174f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        maximumSwapSpeedLabel.fontSize = 13;
+        var maximumSwapSpeedSetting =
+            Settings.Get<SettingFloat>(DensitySwapMaximumSpeedSetting.Name);
+        if (maximumSwapSpeedSetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{DensitySwapMaximumSpeedSetting.Name}' Gameplay setting "
+                + "was not registered.");
+        }
+
+        var maximumSwapSpeedValue = CreateDebugLabel(
+            "DensitySwapMaximumSpeedValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -174f),
+            new Vector2(110f, 24f),
+            TextAnchor.MiddleRight);
+        maximumSwapSpeedValue.fontSize = 12;
+        var maximumSwapSpeedSlider = CreateDebugSlider(
+            "DensitySwapMaximumSpeedSlider",
+            panelRect,
+            new Vector2(385f, -177f),
+            new Vector2(130f, 18f),
+            LiquidSimulation.MinimumDensitySwapMaximumSpeed,
+            LiquidSimulation.MaximumDensitySwapMaximumSpeed,
+            DensitySwapSliderFromSetting(
+                maximumSwapSpeedSetting.value,
+                LiquidSimulation.MinimumDensitySwapMaximumSpeed,
+                LiquidSimulation.MaximumDensitySwapMaximumSpeed),
+            false);
+        maximumSwapSpeedSlider.onValueChanged.AddListener(sliderValue =>
+        {
+            var speed = DensitySwapSettingFromSlider(
+                sliderValue,
+                LiquidSimulation.MinimumDensitySwapMaximumSpeed,
+                LiquidSimulation.MaximumDensitySwapMaximumSpeed);
+            maximumSwapSpeedSetting.value = speed;
+            liquidSimulation.DensitySwapMaximumSpeed = speed;
+            maximumSwapSpeedValue.text = $"{speed:F1} units/s";
+        });
+        maximumSwapSpeedValue.text = $"{maximumSwapSpeedSetting.value:F1} units/s";
 
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
