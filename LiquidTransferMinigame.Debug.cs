@@ -76,7 +76,7 @@ internal sealed partial class LiquidTransferMinigame
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(20f, -20f);
-        panelRect.sizeDelta = new Vector2(560f, 160f);
+        panelRect.sizeDelta = new Vector2(640f, 160f);
         panel.color = new Color(0f, 0f, 0f, 0.75f);
         panel.raycastTarget = false;
 
@@ -341,6 +341,103 @@ internal sealed partial class LiquidTransferMinigame
         });
         collisionPassesValue.text = Mathf.RoundToInt(collisionPassesSlider.value).ToString();
 
+        var supportToleranceLabel = CreateDebugLabel(
+            "DensitySwapSupportToleranceLabel",
+            "Swap support gap",
+            panelRect,
+            new Vector2(280f, -78f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        supportToleranceLabel.fontSize = 13;
+        var supportToleranceSetting =
+            Settings.Get<SettingFloat>(DensitySwapSupportToleranceSetting.Name);
+        if (supportToleranceSetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{DensitySwapSupportToleranceSetting.Name}' Gameplay setting was not registered.");
+        }
+
+        var supportToleranceValue = CreateDebugLabel(
+            "DensitySwapSupportToleranceValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -78f),
+            new Vector2(110f, 24f),
+            TextAnchor.MiddleRight);
+        supportToleranceValue.fontSize = 12;
+        var supportToleranceSlider = CreateDebugSlider(
+            "DensitySwapSupportToleranceSlider",
+            panelRect,
+            new Vector2(385f, -81f),
+            new Vector2(130f, 18f),
+            0f,
+            1f,
+            DensitySwapSliderFromSetting(
+                supportToleranceSetting.value,
+                LiquidSimulation.MinimumDensitySwapSupportContactTolerance,
+                LiquidSimulation.MaximumDensitySwapSupportContactTolerance),
+            false);
+        supportToleranceSlider.onValueChanged.AddListener(sliderValue =>
+        {
+            var tolerance = DensitySwapSettingFromSlider(
+                sliderValue,
+                LiquidSimulation.MinimumDensitySwapSupportContactTolerance,
+                LiquidSimulation.MaximumDensitySwapSupportContactTolerance);
+            supportToleranceSetting.value = tolerance;
+            liquidSimulation.DensitySwapSupportContactTolerance = tolerance;
+            supportToleranceValue.text = $"{tolerance:F1} units";
+        });
+        supportToleranceValue.text = $"{supportToleranceSetting.value:F1} units";
+
+        var activationVelocityLabel = CreateDebugLabel(
+            "DensitySwapActivationVelocityLabel",
+            "Swap start speed",
+            panelRect,
+            new Vector2(280f, -110f),
+            new Vector2(100f, 24f),
+            TextAnchor.MiddleLeft);
+        activationVelocityLabel.fontSize = 13;
+        var activationVelocitySetting =
+            Settings.Get<SettingFloat>(DensitySwapActivationVelocityThresholdSetting.Name);
+        if (activationVelocitySetting == null)
+        {
+            throw new System.InvalidOperationException(
+                $"The '{DensitySwapActivationVelocityThresholdSetting.Name} Gameplay setting "
+                + "was not registered.");
+        }
+
+        var activationVelocityValue = CreateDebugLabel(
+            "DensitySwapActivationVelocityValue",
+            string.Empty,
+            panelRect,
+            new Vector2(520f, -110f),
+            new Vector2(110f, 24f),
+            TextAnchor.MiddleRight);
+        activationVelocityValue.fontSize = 12;
+        var activationVelocitySlider = CreateDebugSlider(
+            "DensitySwapActivationVelocitySlider",
+            panelRect,
+            new Vector2(385f, -113f),
+            new Vector2(130f, 18f),
+            0f,
+            1f,
+            DensitySwapSliderFromSetting(
+                activationVelocitySetting.value,
+                LiquidSimulation.MinimumDensitySwapActivationVelocityThreshold,
+                LiquidSimulation.MaximumDensitySwapActivationVelocityThreshold),
+            false);
+        activationVelocitySlider.onValueChanged.AddListener(sliderValue =>
+        {
+            var speed = DensitySwapSettingFromSlider(
+                sliderValue,
+                LiquidSimulation.MinimumDensitySwapActivationVelocityThreshold,
+                LiquidSimulation.MaximumDensitySwapActivationVelocityThreshold);
+            activationVelocitySetting.value = speed;
+            liquidSimulation.DensitySwapActivationVelocityThreshold = speed;
+            activationVelocityValue.text = $"{speed:F1} units/s";
+        });
+        activationVelocityValue.text = $"{activationVelocitySetting.value:F1} units/s";
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",
@@ -349,6 +446,24 @@ internal sealed partial class LiquidTransferMinigame
             new Vector2(270f, 40f),
             TextAnchor.MiddleLeft);
         legend.fontSize = 12;
+    }
+
+    private static float DensitySwapSettingFromSlider(
+        float sliderValue,
+        float minimum,
+        float maximum)
+    {
+        var normalizedValue = Mathf.Pow(Mathf.Clamp01(sliderValue), 4f);
+        return Mathf.Lerp(minimum, maximum, normalizedValue);
+    }
+
+    private static float DensitySwapSliderFromSetting(
+        float settingValue,
+        float minimum,
+        float maximum)
+    {
+        var normalizedValue = Mathf.InverseLerp(minimum, maximum, settingValue);
+        return Mathf.Pow(normalizedValue, 0.25f);
     }
 
     private static Slider CreateDebugSlider(

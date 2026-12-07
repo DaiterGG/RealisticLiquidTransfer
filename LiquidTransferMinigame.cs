@@ -200,6 +200,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             secondOpeningRight: sourceContainer.RightOpeningPoint);
         liquidSimulation.WallRecoveryPushSpeed = WallRecoveryPushSpeedSetting.Value;
         liquidSimulation.WallContactOffset = WallContactOffsetSetting.Value;
+        liquidSimulation.DensitySwapSupportContactTolerance =
+            DensitySwapSupportToleranceSetting.Value;
+        liquidSimulation.DensitySwapActivationVelocityThreshold =
+            DensitySwapActivationVelocityThresholdSetting.Value;
         liquidSimulation.DropCollisionPasses = DropCollisionPassesSetting.Value;
         if (leftFunnelSide)
         {

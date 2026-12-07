@@ -11,12 +11,21 @@ internal sealed partial class LiquidSimulation
     private const float DensitySwapReferenceRadius = DefaultDropRadius;
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
-    private const float DensitySwapSupportContactTolerance = 0.1f;
+    internal const float DefaultDensitySwapSupportContactTolerance = 0.1f;
+    internal const float MinimumDensitySwapSupportContactTolerance = 0f;
+    internal const float MaximumDensitySwapSupportContactTolerance = 1000f;
+    internal const float DefaultDensitySwapActivationVelocityThreshold = 10f;
+    internal const float MinimumDensitySwapActivationVelocityThreshold = 0f;
+    internal const float MaximumDensitySwapActivationVelocityThreshold = 1000f;
 
     private readonly Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
     private readonly float[] densitySwapProgress = new float[MaximumDrops];
     private readonly float[] densitySwapSpeeds = new float[MaximumDrops];
     private readonly bool[] densitySwapActive = new bool[MaximumDrops];
+    private float densitySwapSupportContactTolerance =
+        DefaultDensitySwapSupportContactTolerance;
+    private float densitySwapActivationVelocityThreshold =
+        DefaultDensitySwapActivationVelocityThreshold;
     private int densitySwapCancellationCount;
     private readonly int[] pendingDensitySwapFirstDrops =
         new int[MaximumDensitySwapPairsPerStep];
@@ -24,6 +33,28 @@ internal sealed partial class LiquidSimulation
         new int[MaximumDensitySwapPairsPerStep];
     private readonly Vector2[] densitySwapVisualPositions = new Vector2[MaximumDrops];
     private uint densitySwapSelectionRandomState = 0x9E3779B9u;
+
+    internal float DensitySwapSupportContactTolerance
+    {
+        get => densitySwapSupportContactTolerance;
+        set => densitySwapSupportContactTolerance = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultDensitySwapSupportContactTolerance
+                : value,
+            MinimumDensitySwapSupportContactTolerance,
+            MaximumDensitySwapSupportContactTolerance);
+    }
+
+    internal float DensitySwapActivationVelocityThreshold
+    {
+        get => densitySwapActivationVelocityThreshold;
+        set => densitySwapActivationVelocityThreshold = Mathf.Clamp(
+            float.IsNaN(value) || float.IsInfinity(value)
+                ? DefaultDensitySwapActivationVelocityThreshold
+                : value,
+            MinimumDensitySwapActivationVelocityThreshold,
+            MaximumDensitySwapActivationVelocityThreshold);
+    }
 
     private void AdvanceDensitySwaps(float deltaTime)
     {
@@ -148,7 +179,7 @@ internal sealed partial class LiquidSimulation
                 && HasSupportingWallBelow(
                     containers[assignment - 1],
                     positions[lowerDrop],
-                    dropRadii[lowerDrop] + DensitySwapSupportContactTolerance);
+                    dropRadii[lowerDrop] + densitySwapSupportContactTolerance);
             if (hasWallBelow)
             {
                 continue;
@@ -189,7 +220,7 @@ internal sealed partial class LiquidSimulation
 
             var minimumContactDistance = dropRadii[drop]
                 + dropRadii[other]
-                + DensitySwapSupportContactTolerance;
+                + densitySwapSupportContactTolerance;
             if (difference.sqrMagnitude
                 <= minimumContactDistance * minimumContactDistance)
             {
@@ -349,7 +380,15 @@ internal sealed partial class LiquidSimulation
                 && !HasSupportingWallBelow(
                     containers[containerIndex],
                     position,
-                    dropRadii[candidateDrop] + DensitySwapSupportContactTolerance))
+                    dropRadii[candidateDrop] + densitySwapSupportContactTolerance))
+            {
+                continue;
+            }
+
+            var velocityThresholdSquared =
+                densitySwapActivationVelocityThreshold * densitySwapActivationVelocityThreshold;
+            if (velocities[candidateDrop].sqrMagnitude > velocityThresholdSquared
+                || velocities[higherDensityDrop].sqrMagnitude > velocityThresholdSquared)
             {
                 continue;
             }

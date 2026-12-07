@@ -449,6 +449,52 @@ internal static class WallContactOffsetSetting
     }
 }
 
+internal static class DensitySwapSupportToleranceSetting
+{
+    internal const string Name = "realliquidtransfer.densityswapsupporttolerance";
+    internal const string Label = "[Liquid] Density swap support tolerance";
+    internal const string Description =
+        "Set the maximum gap allowed for a drop or wall below a density-swap pair to count as support.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
+internal static class DensitySwapActivationVelocityThresholdSetting
+{
+    internal const string Name = "realliquidtransfer.densityswapvelocitythreshold";
+    internal const string Label = "[Liquid] Density swap start velocity";
+    internal const string Description =
+        "Set the maximum speed of either drop for a density swap to start.";
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 internal static class DropCollisionPassesSetting
 {
     internal const string Name = "realliquidtransfer.dropcollisionpasses";
@@ -536,6 +582,36 @@ internal static class LiquidTransferSettingsPatch
         }
 
         if (!__result.Exists(
+                setting => setting != null
+                    && setting.name == DensitySwapSupportToleranceSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DensitySwapSupportToleranceSetting.Name,
+                value = LiquidSimulation.DefaultDensitySwapSupportContactTolerance,
+                min = LiquidSimulation.MinimumDensitySwapSupportContactTolerance,
+                max = LiquidSimulation.MaximumDensitySwapSupportContactTolerance,
+                formatValue = tolerance => $"{tolerance:F1} units",
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!__result.Exists(
+                setting => setting != null
+                    && setting.name == DensitySwapActivationVelocityThresholdSetting.Name))
+        {
+            __result.Add(new SettingFloat
+            {
+                name = DensitySwapActivationVelocityThresholdSetting.Name,
+                value = LiquidSimulation.DefaultDensitySwapActivationVelocityThreshold,
+                min = LiquidSimulation.MinimumDensitySwapActivationVelocityThreshold,
+                max = LiquidSimulation.MaximumDensitySwapActivationVelocityThreshold,
+                formatValue = speed => $"{speed:F1} units/s",
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!__result.Exists(
                 setting => setting != null && setting.name == DropCollisionPassesSetting.Name))
         {
             __result.Add(new SettingFloat
@@ -589,6 +665,34 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = WallContactOffsetSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapSupportToleranceSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapSupportToleranceSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapSupportToleranceSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapSupportToleranceSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapActivationVelocityThresholdSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapActivationVelocityThresholdSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DensitySwapActivationVelocityThresholdSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DensitySwapActivationVelocityThresholdSetting.Description;
         }
         else if (string.Equals(
                      __result,
