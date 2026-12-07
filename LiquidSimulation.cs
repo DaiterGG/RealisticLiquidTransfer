@@ -536,6 +536,78 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyLiquidTypeAmounts(amounts);
     }
 
+    internal float GetHighestContainedDropLiquidAmounts(
+        int containerIndex,
+        float maximumAmount,
+        float[] amounts)
+    {
+        if ((uint)containerIndex >= containers.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(containerIndex));
+        }
+
+        if (amounts == null || amounts.Length < liquidTypeCapacity)
+        {
+            throw new ArgumentException("The liquid amount buffer is too small.", nameof(amounts));
+        }
+
+        Array.Clear(amounts, 0, amounts.Length);
+        if (maximumAmount <= 0f || float.IsNaN(maximumAmount) || float.IsInfinity(maximumAmount))
+        {
+            return 0f;
+        }
+
+        var candidates = new List<int>();
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropVolumes[drop] > 0
+                && GetContainingContainerIndex(drop) == containerIndex
+                && containers[containerIndex].Contains(positions[drop]))
+            {
+                candidates.Add(drop);
+            }
+        }
+
+        candidates.Sort((first, second) =>
+        {
+            var heightOrder = positions[second].y.CompareTo(positions[first].y);
+            return heightOrder != 0
+                ? heightOrder
+                : dropIds[first].CompareTo(dropIds[second]);
+        });
+
+        var dropAmounts = new float[liquidTypeCapacity];
+        var selectedAmount = 0f;
+        foreach (var drop in candidates)
+        {
+            Array.Clear(dropAmounts, 0, dropAmounts.Length);
+            var dropAmount = AccumulateLiquidTypeAmounts(
+                dropUnitHeads[drop],
+                dropVolumes[drop],
+                dropAmounts,
+                0);
+            if (dropAmount <= 0f || float.IsNaN(dropAmount) || float.IsInfinity(dropAmount))
+            {
+                continue;
+            }
+
+            var amountToTake = Mathf.Min(maximumAmount - selectedAmount, dropAmount);
+            var ratio = amountToTake / dropAmount;
+            for (var type = 0; type < liquidTypeCount; type++)
+            {
+                amounts[type] += dropAmounts[type] * ratio;
+            }
+
+            selectedAmount += amountToTake;
+            if (selectedAmount >= maximumAmount)
+            {
+                break;
+            }
+        }
+
+        return selectedAmount;
+    }
+
     internal float GetContainerLiquidAmount(int containerIndex)
     {
         if ((uint)containerIndex >= containers.Length)

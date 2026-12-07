@@ -553,45 +553,93 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         float receiverCapacity,
         float sourceCapacity)
     {
-        var discarded = 0f;
-        var receiverTotal = SumLiquidAmounts(amounts, 0, typeCount);
-        var receiverOverflow = Mathf.Max(0f, receiverTotal - receiverCapacity);
-        if (receiverOverflow > 0f)
+        var selectedDropAmounts = new float[stride];
+        var discarded = RouteDropCapacityOverflow(
+            amounts,
+            0,
+            stride,
+            typeCount,
+            0,
+            1,
+            receiverCapacity,
+            sourceCapacity,
+            selectedDropAmounts);
+        discarded += RouteDropCapacityOverflow(
+            amounts,
+            stride,
+            0,
+            typeCount,
+            1,
+            0,
+            sourceCapacity,
+            receiverCapacity,
+            selectedDropAmounts);
+        return discarded;
+    }
+
+    private float RouteDropCapacityOverflow(
+        float[] amounts,
+        int sourceOffset,
+        int destinationOffset,
+        int typeCount,
+        int sourceContainerIndex,
+        int destinationContainerIndex,
+        float sourceCapacity,
+        float destinationCapacity,
+        float[] selectedDropAmounts)
+    {
+        var sourceTotal = SumLiquidAmounts(amounts, sourceOffset, typeCount);
+        var overflow = Mathf.Max(0f, sourceTotal - sourceCapacity);
+        if (overflow <= 0f)
         {
-            var sourceTotal = SumLiquidAmounts(amounts, stride, typeCount);
-            var moved = Mathf.Min(receiverOverflow, Mathf.Max(0f, sourceCapacity - sourceTotal));
-            MoveLiquidProportionally(amounts, 0, stride, typeCount, moved, receiverTotal);
-            RemoveLiquidProportionally(
-                amounts,
-                0,
-                typeCount,
-                receiverOverflow - moved,
-                receiverTotal - moved);
-            discarded += receiverOverflow - moved;
+            return 0f;
         }
 
-        var sourceTotalAfterReceiverOverflow = SumLiquidAmounts(amounts, stride, typeCount);
-        var sourceOverflow = Mathf.Max(0f, sourceTotalAfterReceiverOverflow - sourceCapacity);
-        if (sourceOverflow > 0f)
+        var destinationTotal = SumLiquidAmounts(amounts, destinationOffset, typeCount);
+        var requestedTransfer = Mathf.Min(
+            overflow,
+            Mathf.Max(0f, destinationCapacity - destinationTotal));
+        liquidSimulation.GetHighestContainedDropLiquidAmounts(
+            sourceContainerIndex,
+            requestedTransfer,
+            selectedDropAmounts);
+
+        var moved = 0f;
+        for (var type = 0; type < typeCount; type++)
         {
-            var receiverTotalAfterRouting = SumLiquidAmounts(amounts, 0, typeCount);
-            var moved = Mathf.Min(sourceOverflow, Mathf.Max(0f, receiverCapacity - receiverTotalAfterRouting));
-            MoveLiquidProportionally(
-                amounts,
-                stride,
-                0,
-                typeCount,
-                moved,
-                sourceTotalAfterReceiverOverflow);
-            RemoveLiquidProportionally(
-                amounts,
-                stride,
-                typeCount,
-                sourceOverflow - moved,
-                sourceTotalAfterReceiverOverflow - moved);
-            discarded += sourceOverflow - moved;
+            selectedDropAmounts[type] = Mathf.Min(
+                selectedDropAmounts[type],
+                amounts[sourceOffset + type]);
+            moved += selectedDropAmounts[type];
         }
 
+        if (moved > requestedTransfer)
+        {
+            var ratio = requestedTransfer / moved;
+            for (var type = 0; type < typeCount; type++)
+            {
+                selectedDropAmounts[type] *= ratio;
+            }
+
+            moved = requestedTransfer;
+        }
+
+        for (var type = 0; type < typeCount; type++)
+        {
+            var amount = selectedDropAmounts[type];
+            amounts[sourceOffset + type] = ClampNonNegativeFinite(
+                (double)amounts[sourceOffset + type] - amount);
+            amounts[destinationOffset + type] = ClampNonNegativeFinite(
+                (double)amounts[destinationOffset + type] + amount);
+        }
+
+        var discarded = Mathf.Max(0f, overflow - moved);
+        RemoveLiquidProportionally(
+            amounts,
+            sourceOffset,
+            typeCount,
+            discarded,
+            sourceTotal - moved);
         return discarded;
     }
 
@@ -604,30 +652,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         return ClampNonNegativeFinite(total);
-    }
-
-    private static void MoveLiquidProportionally(
-        float[] amounts,
-        int sourceOffset,
-        int destinationOffset,
-        int typeCount,
-        float moved,
-        float sourceTotal)
-    {
-        if (moved <= 0f || sourceTotal <= 0f)
-        {
-            return;
-        }
-
-        var ratio = Mathf.Min(1f, moved / sourceTotal);
-        for (var type = 0; type < typeCount; type++)
-        {
-            var amount = amounts[sourceOffset + type] * ratio;
-            amounts[sourceOffset + type] = ClampNonNegativeFinite(
-                (double)amounts[sourceOffset + type] - amount);
-            amounts[destinationOffset + type] = ClampNonNegativeFinite(
-                (double)amounts[destinationOffset + type] + amount);
-        }
     }
 
     private static void RemoveLiquidProportionally(
