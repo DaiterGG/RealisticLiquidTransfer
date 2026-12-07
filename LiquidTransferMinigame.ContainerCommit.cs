@@ -203,10 +203,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             CaptureUnreturnedLiquid(typeCount, stride);
         }
 
-        var receiverCapacity = useOriginalSnapshot
+        var receiverCapacity = ClampCapacity(useOriginalSnapshot
             ? firstOriginalContainerCapacity
-            : receivingGameContainer.Capacity;
-        ValidateCapacity(receiverCapacity, "receiver capacity");
+            : receivingGameContainer.Capacity);
         var discardedOverflow = 0f;
         var sourceCapacity = 0f;
         if (drainOnly)
@@ -219,10 +218,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else
         {
-            sourceCapacity = useOriginalSnapshot
+            sourceCapacity = ClampCapacity(useOriginalSnapshot
                 ? secondOriginalContainerCapacity
-                : sourceGameContainer.Capacity;
-            ValidateCapacity(sourceCapacity, "source capacity");
+                : sourceGameContainer.Capacity);
             discardedOverflow = RouteLiquidCapacityOverflow(
                 targetLiquidAmounts,
                 typeCount,
@@ -358,10 +356,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         unreturnedLiquidByType = new float[typeCount];
         for (var type = 0; type < typeCount; type++)
         {
-            var initialTotal = initialSimulatedLiquidAmounts[type]
-                + initialSimulatedLiquidAmounts[stride + type];
-            var targetTotal = targetLiquidAmounts[type]
-                + (drainOnly ? 0f : targetLiquidAmounts[stride + type]);
+            var initialTotal = ClampNonNegativeFinite(
+                (double)initialSimulatedLiquidAmounts[type]
+                    + initialSimulatedLiquidAmounts[stride + type]);
+            var targetTotal = ClampNonNegativeFinite(
+                (double)targetLiquidAmounts[type]
+                    + (drainOnly ? 0f : targetLiquidAmounts[stride + type]));
             var unreturnedAmount = Mathf.Max(0f, initialTotal - targetTotal);
             unreturnedLiquidByType[type] = unreturnedAmount > 0.001f
                 ? unreturnedAmount
@@ -392,8 +392,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             for (var type = 0; type < typeCount; type++)
             {
                 var amount = unreturnedLiquidByType[type] * sourceRestoreRatio;
-                targetLiquidAmounts[stride + type] += amount;
-                unreturnedLiquidByType[type] -= amount;
+                targetLiquidAmounts[stride + type] = ClampNonNegativeFinite(
+                    (double)targetLiquidAmounts[stride + type] + amount);
+                unreturnedLiquidByType[type] = ClampNonNegativeFinite(
+                    (double)unreturnedLiquidByType[type] - amount);
             }
         }
 
@@ -405,8 +407,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             for (var type = 0; type < typeCount; type++)
             {
                 var amount = unreturnedLiquidByType[type] * receiverRestoreRatio;
-                targetLiquidAmounts[type] += amount;
-                unreturnedLiquidByType[type] -= amount;
+                targetLiquidAmounts[type] = ClampNonNegativeFinite(
+                    (double)targetLiquidAmounts[type] + amount);
+                unreturnedLiquidByType[type] = ClampNonNegativeFinite(
+                    (double)unreturnedLiquidByType[type] - amount);
             }
         }
 
@@ -425,34 +429,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var currentTotal = useOriginalSnapshot
             ? originalAmount
             : container.CurrentTotal;
-        ValidateAmount(currentTotal, $"container {containerIndex + 1} amount");
+        currentTotal = ClampNonNegativeFinite(currentTotal);
         var offset = containerIndex * stride;
-        var compositionTotal = 0f;
         for (var type = 0; type < typeCount; type++)
         {
             var liquidId = liquidSimulation.GetLiquidId(type);
             var currentAmount = useOriginalSnapshot
                 ? GetLiquidAmount(originalComposition, liquidId)
                 : GetLiquidAmount(container, liquidId);
-            compositionTotal += currentAmount;
-            var delta = finalSimulatedLiquidAmounts[offset + type]
-                - initialSimulatedLiquidAmounts[offset + type];
-            var targetAmount = currentAmount + delta;
-            if (targetAmount < -0.001f)
-            {
-                throw new System.InvalidOperationException(
-                    $"The simulation tried to remove more liquid '{liquidId}' than container "
-                    + $"{containerIndex + 1} holds.");
-            }
-
-            targetLiquidAmounts[offset + type] = Mathf.Max(0f, targetAmount);
-        }
-
-        if (Mathf.Abs(compositionTotal - currentTotal) > 0.01f)
-        {
-            throw new System.InvalidOperationException(
-                $"Container {containerIndex + 1} liquid stacks total {compositionTotal:F3} ml, "
-                + $"but the game reports {currentTotal:F3} ml.");
+            var initialAmount = ClampNonNegativeFinite(initialSimulatedLiquidAmounts[offset + type]);
+            var finalAmount = ClampNonNegativeFinite(finalSimulatedLiquidAmounts[offset + type]);
+            targetLiquidAmounts[offset + type] = ClampNonNegativeFinite(
+                (double)currentAmount + finalAmount - initialAmount);
         }
 
         var initialSimulatedTotal = SumLiquidAmounts(
@@ -483,11 +471,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float GetLiquidAmount(WaterContainerItem container, string liquidId)
     {
         var amount = 0f;
+        if (!container || container.stack == null)
+        {
+            return amount;
+        }
+
         foreach (var stack in container.stack)
         {
             if (stack != null && string.Equals(stack.liquidId, liquidId, System.StringComparison.Ordinal))
             {
-                amount += stack.amount;
+                amount = ClampNonNegativeFinite(
+                    (double)amount + ClampNonNegativeFinite(stack.amount));
             }
         }
 
@@ -501,7 +495,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (string.Equals(entry.LiquidId, liquidId, System.StringComparison.Ordinal))
             {
-                amount += entry.Amount;
+                amount = ClampNonNegativeFinite(
+                    (double)amount + ClampNonNegativeFinite(entry.Amount));
             }
         }
 
@@ -571,13 +566,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private static float SumLiquidAmounts(float[] amounts, int offset, int typeCount)
     {
-        var total = 0f;
+        var total = 0d;
         for (var type = 0; type < typeCount; type++)
         {
-            total += amounts[offset + type];
+            total += ClampNonNegativeFinite(amounts[offset + type]);
         }
 
-        return total;
+        return ClampNonNegativeFinite(total);
     }
 
     private static void MoveLiquidProportionally(
@@ -597,8 +592,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         for (var type = 0; type < typeCount; type++)
         {
             var amount = amounts[sourceOffset + type] * ratio;
-            amounts[sourceOffset + type] -= amount;
-            amounts[destinationOffset + type] += amount;
+            amounts[sourceOffset + type] = ClampNonNegativeFinite(
+                (double)amounts[sourceOffset + type] - amount);
+            amounts[destinationOffset + type] = ClampNonNegativeFinite(
+                (double)amounts[destinationOffset + type] + amount);
         }
     }
 
@@ -662,7 +659,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     continue;
                 }
 
-                var available = Mathf.Max(0f, stack.amount - drainPlan[stackIndex]);
+                var available = ClampNonNegativeFinite(
+                    (double)ClampNonNegativeFinite(stack.amount) - drainPlan[stackIndex]);
                 var portion = Mathf.Min(available, remaining);
                 drainPlan[stackIndex] += portion;
                 remaining -= portion;
@@ -948,20 +946,16 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         return total;
     }
 
-    private static void ValidateAmount(float amount, string label)
+    private static float ClampNonNegativeFinite(double amount)
     {
-        if (amount < 0f || float.IsNaN(amount) || float.IsInfinity(amount))
-        {
-            throw new System.InvalidOperationException($"The game reported an invalid {label}: {amount}.");
-        }
+        return double.IsNaN(amount) || double.IsInfinity(amount)
+            ? 0f
+            : (float)System.Math.Min(float.MaxValue, System.Math.Max(0d, amount));
     }
 
-    private static void ValidateCapacity(float capacity, string label)
+    private static float ClampCapacity(float capacity)
     {
-        if (capacity < 0f || float.IsNaN(capacity) || float.IsInfinity(capacity))
-        {
-            throw new System.InvalidOperationException($"The game reported an invalid {label}: {capacity}.");
-        }
+        return ClampNonNegativeFinite(capacity);
     }
 
     private readonly struct LiquidPortion

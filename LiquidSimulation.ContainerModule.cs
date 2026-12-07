@@ -175,13 +175,18 @@ internal sealed partial class LiquidSimulation
 
     private int GetContainerDropSize(int assignment) => containerDropSizes[assignment - 1];
 
-    private static int GetDropSizeForCapacity(float capacity) =>
-        float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f
-            ? throw new ArgumentOutOfRangeException(nameof(capacity))
-            : Mathf.Clamp(
-                Mathf.FloorToInt(capacity / MillilitersPerDropTier) + 1,
-                1,
-                MaximumDropVolume);
+    private static int GetDropSizeForCapacity(float capacity)
+    {
+        if (float.IsNaN(capacity) || float.IsInfinity(capacity))
+        {
+            capacity = 0f;
+        }
+
+        return Mathf.Clamp(
+            Mathf.FloorToInt(Mathf.Max(0f, capacity) / MillilitersPerDropTier) + 1,
+            1,
+            MaximumDropVolume);
+    }
 
     internal void RefreshContainerGeometry(RectTransform transform = null)
     {

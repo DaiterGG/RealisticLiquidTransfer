@@ -1568,12 +1568,11 @@ internal sealed partial class LiquidSimulation
             if (startingAssignment != assignment)
             {
                 Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-                AccumulateLiquidTypeAmounts(
+                var liquidAmount = AccumulateLiquidTypeAmounts(
                     dropUnitHeads[drop],
                     dropVolumes[drop],
                     liquidTypeDeltaBuffer,
                     0);
-                var liquidAmount = SumLiquidTypeAmounts(liquidTypeDeltaBuffer, 0);
 
                 if (startingAssignment > 0)
                 {
@@ -1620,12 +1619,11 @@ internal sealed partial class LiquidSimulation
             if (containerIndex >= 0)
             {
                 Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-                AccumulateLiquidTypeAmounts(
+                var dropAmount = AccumulateLiquidTypeAmounts(
                     dropUnitHeads[drop],
                     dropVolumes[drop],
                     liquidTypeDeltaBuffer,
                     0);
-                var dropAmount = SumLiquidTypeAmounts(liquidTypeDeltaBuffer, 0);
                 containerAmountState.Update(
                     containerIndex,
                     -dropVolumes[drop],
