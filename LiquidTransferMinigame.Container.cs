@@ -164,6 +164,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var openingLeft = Vector2.zero;
         var openingRight = Vector2.zero;
         var centerWallPoints = System.Array.Empty<Vector2>();
+        var interiorWallPoints = System.Array.Empty<Vector2[]>();
         var syringeGeometry = isSyringe ? CreateSyringeGeometry(sprite) : default;
         if (isSyringe)
         {
@@ -183,6 +184,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             openingLeft = openingPosition - new Vector2(openingWidth * 0.5f, 0f);
             openingRight = openingPosition + new Vector2(openingWidth * 0.5f, 0f);
             centerWallPoints = boundary.WallCenterlinePoints;
+            interiorWallPoints = ModSprites.FindInteriorWalls(
+                sprite,
+                openingPosition,
+                openingWidth);
             if (centerWallPoints.Length < 2)
             {
                 Plugin.LogWarning($"Could not trace the center wall of container sprite '{sprite.name}'.");
@@ -196,6 +201,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             openingRight,
             hasOpening,
             centerWallPoints,
+            interiorWallPoints,
             isSyringe,
             syringeGeometry);
     }
@@ -560,6 +566,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2 rightOpeningPoint,
             bool hasOpening,
             Vector2[] centerWallPoints,
+            Vector2[][] interiorWallPoints,
             bool isSyringe,
             SyringeGeometry geometry)
         {
@@ -569,6 +576,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             RightOpeningPoint = rightOpeningPoint;
             HasOpening = hasOpening;
             CenterWallPoints = centerWallPoints;
+            InteriorWallPoints = interiorWallPoints;
             IsSyringe = isSyringe;
             Geometry = geometry;
         }
@@ -579,6 +587,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         internal Vector2 RightOpeningPoint { get; }
         internal bool HasOpening { get; }
         internal Vector2[] CenterWallPoints { get; }
+        internal Vector2[][] InteriorWallPoints { get; }
         internal bool IsSyringe { get; }
         internal SyringeGeometry Geometry { get; }
         internal bool HasRotationPivot { get; set; }

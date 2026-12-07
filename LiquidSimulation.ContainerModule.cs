@@ -224,8 +224,10 @@ internal sealed partial class LiquidSimulation
     {
         for (var i = 0; i < containers.Length; i++)
         {
-            if ((radius <= dropRadius && containers[i].IsInsidePaddedRectangle(position))
-                || containers[i].Contains(position))
+            var container = containers[i];
+            if (!container.IsInsideInteriorWall(position)
+                && ((radius <= dropRadius && container.IsInsidePaddedRectangle(position))
+                    || container.Contains(position)))
             {
                 return (byte)(i + 1);
             }

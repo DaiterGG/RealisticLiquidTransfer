@@ -202,7 +202,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             secondOpeningLeft: sourceContainer.LeftOpeningPoint,
             secondOpeningRight: sourceContainer.RightOpeningPoint,
             neverMixLiquidsWithSameDensity:
-                NeverMixLiquidsWithSameDensitySetting.IsEnabled);
+                NeverMixLiquidsWithSameDensitySetting.IsEnabled,
+            firstInteriorWalls: receivingContainer.InteriorWallPoints,
+            secondInteriorWalls: sourceContainer.InteriorWallPoints);
         liquidSimulation.HighSpeedDropCollisionDetected +=
             liquidTransferAudio.PlaySplashOnDropCollision;
         if (leftFunnelSide)

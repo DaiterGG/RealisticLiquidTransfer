@@ -1294,45 +1294,28 @@ internal sealed partial class LiquidSimulation
     private void ConstrainDropPositionsToContainerWalls()
     {
         var subContainerIndex = GetSubContainerIndex();
-        var outerContainerIndex = subContainerIndex >= 0
-            ? 1 - subContainerIndex
-            : -1;
         for (var drop = 0; drop < count; drop++)
         {
             var radius = dropRadii[drop];
             var memberships = containerMemberships[drop];
             var assignment = GetContainerAssignment(memberships);
-            if (subContainerIndex >= 0
-                && assignment == outerContainerIndex + 1
-                && containers[subContainerIndex].Contains(positions[drop]))
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                var previous = previousPositions[drop];
-                var current = positions[drop];
-                var crossedOpeningIntoSubContainer =
-                    containers[subContainerIndex].TryGetOpeningCrossing(
-                        previous,
-                        current,
-                        out _,
-                        out var insideDirection)
-                    && Vector2.Dot(current - previous, insideDirection) > 0f;
-                if (!crossedOpeningIntoSubContainer
-                    && TryGetNearestValidPosition(
-                        current,
-                        assignment,
-                        subContainerIndex,
-                        radius,
-                        out var outsidePosition,
-                        out var outwardDirection))
+                var container = containers[containerIndex];
+                if ((memberships & (1 << containerIndex)) == 0
+                    && !ContainerShape.IsInsidePolygon(
+                        positions[drop],
+                        container.TransformedCenterWall))
                 {
-                    positions[drop] = outsidePosition;
-                    var velocityIntoWall = Vector2.Dot(
-                        velocities[drop],
-                        outwardDirection);
-                    if (velocityIntoWall < 0f)
-                    {
-                        velocities[drop] -= outwardDirection * velocityIntoWall;
-                    }
+                    continue;
                 }
+
+                ConstrainDropAgainstInteriorWalls(
+                    drop,
+                    containerIndex,
+                    assignment > 0 ? assignment : containerIndex + 1,
+                    subContainerIndex,
+                    radius);
             }
 
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
@@ -1409,6 +1392,98 @@ internal sealed partial class LiquidSimulation
                     velocities[drop] -= normal * velocityIntoWall;
                     velocities[drop] *= 0.995f;
                 }
+            }
+        }
+    }
+
+    private void ConstrainDropAgainstInteriorWalls(
+        int drop,
+        int containerIndex,
+        int assignment,
+        int subContainerIndex,
+        float radius)
+    {
+        var container = containers[containerIndex];
+        foreach (var wall in container.TransformedInteriorWalls)
+        {
+            if (wall.Length < 3)
+            {
+                continue;
+            }
+
+            var position = positions[drop];
+            var insideWall = ContainerShape.IsInsidePolygon(position, wall);
+            var movementStart = previousPositions[drop];
+            var movement = position - movementStart;
+            var movementLength = movement.magnitude;
+            var crossingFraction = float.PositiveInfinity;
+            var nearestDistanceSquared = float.PositiveInfinity;
+            for (var point = 0; point < wall.Length; point++)
+            {
+                var start = wall[point];
+                var end = wall[(point + 1) % wall.Length];
+                var segment = end - start;
+                var lengthSquared = segment.sqrMagnitude;
+                if (lengthSquared <= Mathf.Epsilon)
+                {
+                    continue;
+                }
+
+                if (TrySegmentIntersection(
+                        movementStart,
+                        position,
+                        start,
+                        end,
+                        out var intersectionFraction))
+                {
+                    crossingFraction = Mathf.Min(crossingFraction, intersectionFraction);
+                }
+
+                var amount = Mathf.Clamp01(
+                    Vector2.Dot(position - start, segment) / lengthSquared);
+                var nearestPoint = start + segment * amount;
+                nearestDistanceSquared = Mathf.Min(
+                    nearestDistanceSquared,
+                    (position - nearestPoint).sqrMagnitude);
+            }
+
+            if (!insideWall
+                && nearestDistanceSquared >= radius * radius
+                && float.IsPositiveInfinity(crossingFraction))
+            {
+                continue;
+            }
+
+            var correctionOrigin = float.IsPositiveInfinity(crossingFraction)
+                || movementLength <= Mathf.Epsilon
+                ? position
+                : movementStart + movement.normalized
+                    * Mathf.Max(
+                        0f,
+                        crossingFraction * movementLength - radius - wallContactOffset);
+            if (!TryGetNearestValidPosition(
+                    correctionOrigin,
+                    assignment,
+                    subContainerIndex,
+                    radius,
+                    out var correctedPosition,
+                    out var correctionDirection))
+            {
+                continue;
+            }
+
+            positions[drop] = correctedPosition;
+            var collisionDirection = (correctedPosition - position).normalized;
+            if (collisionDirection.sqrMagnitude <= Mathf.Epsilon)
+            {
+                collisionDirection = correctionDirection;
+            }
+
+            var velocityIntoWall = Vector2.Dot(velocities[drop], collisionDirection);
+            if (velocityIntoWall < 0f)
+            {
+                velocities[drop] -= collisionDirection * velocityIntoWall;
+                velocities[drop] *= 0.995f;
             }
         }
     }
@@ -1550,44 +1625,25 @@ internal sealed partial class LiquidSimulation
                         : 0.1f;
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                var outline = containers[containerIndex].TransformedCenterWall;
-                if (outline.Length < 3)
+                var container = containers[containerIndex];
+                ConsiderNearestValidPositionOutline(
+                    container.TransformedCenterWall,
+                    point,
+                    assignment,
+                    subContainerIndex,
+                    offset,
+                    ref bestDistanceSquared,
+                    ref bestCandidate);
+                foreach (var interiorWall in container.TransformedInteriorWalls)
                 {
-                    continue;
-                }
-
-                for (var i = 0; i < outline.Length; i++)
-                {
-                    var start = outline[i];
-                    var segment = outline[(i + 1) % outline.Length] - start;
-                    var lengthSquared = segment.sqrMagnitude;
-                    if (lengthSquared <= Mathf.Epsilon)
-                    {
-                        continue;
-                    }
-
-                    var amount = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
-                    var closest = start + segment * amount;
-                    var normal = new Vector2(-segment.y, segment.x).normalized;
-                    for (var side = 0; side < 2; side++)
-                    {
-                        var candidateDirection = side == 0 ? normal : -normal;
-                        var candidatePosition = closest + candidateDirection * offset;
-                        if (!IsValidPositionForAssignment(
-                                candidatePosition,
-                                assignment,
-                                subContainerIndex))
-                        {
-                            continue;
-                        }
-
-                        var distanceSquared = (candidatePosition - point).sqrMagnitude;
-                        if (distanceSquared < bestDistanceSquared)
-                        {
-                            bestCandidate = candidatePosition;
-                            bestDistanceSquared = distanceSquared;
-                        }
-                    }
+                    ConsiderNearestValidPositionOutline(
+                        interiorWall,
+                        point,
+                        assignment,
+                        subContainerIndex,
+                        offset,
+                        ref bestDistanceSquared,
+                        ref bestCandidate);
                 }
             }
 
@@ -1600,6 +1656,55 @@ internal sealed partial class LiquidSimulation
         }
 
         return false;
+    }
+
+    private void ConsiderNearestValidPositionOutline(
+        Vector2[] outline,
+        Vector2 point,
+        int assignment,
+        int subContainerIndex,
+        float offset,
+        ref float bestDistanceSquared,
+        ref Vector2 bestCandidate)
+    {
+        if (outline.Length < 3)
+        {
+            return;
+        }
+
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var start = outline[i];
+            var segment = outline[(i + 1) % outline.Length] - start;
+            var lengthSquared = segment.sqrMagnitude;
+            if (lengthSquared <= Mathf.Epsilon)
+            {
+                continue;
+            }
+
+            var amount = Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
+            var closest = start + segment * amount;
+            var normal = new Vector2(-segment.y, segment.x).normalized;
+            for (var side = 0; side < 2; side++)
+            {
+                var candidateDirection = side == 0 ? normal : -normal;
+                var candidatePosition = closest + candidateDirection * offset;
+                if (!IsValidPositionForAssignment(
+                        candidatePosition,
+                        assignment,
+                        subContainerIndex))
+                {
+                    continue;
+                }
+
+                var distanceSquared = (candidatePosition - point).sqrMagnitude;
+                if (distanceSquared < bestDistanceSquared)
+                {
+                    bestCandidate = candidatePosition;
+                    bestDistanceSquared = distanceSquared;
+                }
+            }
+        }
     }
 
     private void ReconcileDropAssignments()
@@ -1843,6 +1948,7 @@ internal sealed partial class LiquidSimulation
         private readonly RectTransform root;
         private readonly RectTransform transform;
         private readonly Vector2[] transformedCenterWall;
+        private readonly Vector2[][] transformedInteriorWalls;
         private readonly float openingWidth;
         private readonly Vector2 localOpeningLeft;
         private readonly Vector2 localOpeningRight;
@@ -1871,19 +1977,28 @@ internal sealed partial class LiquidSimulation
             Vector2[] centerWall,
             float openingWidth,
             Vector2 openingLeft = default,
-            Vector2 openingRight = default)
+            Vector2 openingRight = default,
+            Vector2[][] interiorWalls = null)
         {
             this.root = root;
             this.transform = transform;
             this.openingWidth = openingWidth;
             CenterWall = centerWall ?? Array.Empty<Vector2>();
             transformedCenterWall = new Vector2[CenterWall.Length];
+            InteriorWalls = interiorWalls ?? Array.Empty<Vector2[]>();
+            transformedInteriorWalls = new Vector2[InteriorWalls.Length][];
+            for (var wallIndex = 0; wallIndex < InteriorWalls.Length; wallIndex++)
+            {
+                var wall = InteriorWalls[wallIndex] ?? Array.Empty<Vector2>();
+                transformedInteriorWalls[wallIndex] = new Vector2[wall.Length];
+            }
             localOpeningLeft = openingLeft;
             localOpeningRight = openingRight;
             RefreshBoundaries();
         }
 
         internal Vector2[] CenterWall { get; }
+        internal Vector2[][] InteriorWalls { get; }
         internal RectTransform Transform => transform;
         internal Vector2 Minimum { get; private set; }
         internal Vector2 Maximum { get; private set; }
@@ -1899,6 +2014,7 @@ internal sealed partial class LiquidSimulation
         internal Vector2 PreviousOpeningEnd => previousOpeningEnd;
         internal bool HasPreviousOpening => previousOpeningInitialized;
         internal Vector2[] TransformedCenterWall => transformedCenterWall;
+        internal Vector2[][] TransformedInteriorWalls => transformedInteriorWalls;
 
         internal Vector2 TransformPointFromPreviousPhysicsPose(Vector2 point)
         {
@@ -2035,6 +2151,16 @@ internal sealed partial class LiquidSimulation
                 {
                     Minimum = Vector2.Min(Minimum, transformedCenterWall[i]);
                     Maximum = Vector2.Max(Maximum, transformedCenterWall[i]);
+                }
+            }
+
+            for (var wallIndex = 0; wallIndex < InteriorWalls.Length; wallIndex++)
+            {
+                var localWall = InteriorWalls[wallIndex];
+                var transformedWall = transformedInteriorWalls[wallIndex];
+                for (var pointIndex = 0; pointIndex < transformedWall.Length; pointIndex++)
+                {
+                    transformedWall[pointIndex] = ToRootPoint(localWall[pointIndex]);
                 }
             }
 
@@ -2186,12 +2312,25 @@ internal sealed partial class LiquidSimulation
         internal PointClassification Classify(Vector2 point)
         {
             var inside = Contains(point);
+            var nearestDistanceSquared = GetNearestDistanceSquared(
+                point,
+                transformedCenterWall);
+            foreach (var wall in transformedInteriorWalls)
+            {
+                nearestDistanceSquared = Mathf.Min(
+                    nearestDistanceSquared,
+                    GetNearestDistanceSquared(point, wall, closePath: true));
+            }
+
             return new PointClassification(
                 inside,
-                GetNearestDistanceSquared(point, transformedCenterWall));
+                nearestDistanceSquared);
         }
 
-        private float GetNearestDistanceSquared(Vector2 point, Vector2[] points)
+        private float GetNearestDistanceSquared(
+            Vector2 point,
+            Vector2[] points,
+            bool closePath = false)
         {
             if (points.Length < 2)
             {
@@ -2199,10 +2338,11 @@ internal sealed partial class LiquidSimulation
             }
 
             var nearest = float.PositiveInfinity;
-            for (var i = 0; i < points.Length - 1; i++)
+            var segmentCount = closePath ? points.Length : points.Length - 1;
+            for (var i = 0; i < segmentCount; i++)
             {
                 var start = points[i];
-                var end = points[i + 1];
+                var end = points[(i + 1) % points.Length];
                 var segment = end - start;
                 var lengthSquared = segment.sqrMagnitude;
                 if (lengthSquared <= Mathf.Epsilon)
@@ -2220,12 +2360,26 @@ internal sealed partial class LiquidSimulation
 
         internal bool Contains(Vector2 rootPoint)
         {
-            if (transformedCenterWall.Length < 3)
+            if (transformedCenterWall.Length < 3
+                || !IsInsidePolygon(rootPoint, transformedCenterWall))
             {
                 return false;
             }
 
-            return IsInsidePolygon(rootPoint, transformedCenterWall);
+            return !IsInsideInteriorWall(rootPoint);
+        }
+
+        internal bool IsInsideInteriorWall(Vector2 rootPoint)
+        {
+            foreach (var wall in transformedInteriorWalls)
+            {
+                if (wall.Length >= 3 && IsInsidePolygon(rootPoint, wall))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         internal static bool IsInsidePolygon(Vector2 point, Vector2[] outline)

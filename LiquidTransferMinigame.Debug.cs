@@ -354,7 +354,7 @@ internal sealed partial class LiquidTransferMinigame
 
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
-            "Inner walls: magenta | Other walls: blue\nOpening: red",
+            "Sub walls: yellow | Inner walls: magenta\nOpening: red",
             panelRect,
             new Vector2(10f, -82f),
             new Vector2(270f, 40f),
@@ -394,15 +394,25 @@ internal sealed partial class LiquidTransferMinigame
 
     private void CreateContainerDebugVisuals(ContainerVisual container)
     {
-        var other = container == receivingContainer ? sourceContainer : receivingContainer;
-        var isInnerWall = IsSubContainer(container, other);
         AddContainerDebugPolyline(
             container,
             container.CenterWallPoints,
             false,
             GetCenterWallDebugColor(container),
             5f,
-            isInnerWall ? "InnerWall" : "CenterWall");
+            "CenterWall");
+        for (var wallIndex = 0; wallIndex < container.InteriorWallPoints.Length; wallIndex++)
+        {
+            AddContainerDebugPolyline(
+                container,
+                container.InteriorWallPoints[wallIndex],
+                true,
+                Color.magenta,
+                5f,
+                $"InnerWall{wallIndex}",
+                true);
+        }
+
         if (container.HasOpening)
         {
             AddContainerDebugLine(
@@ -422,7 +432,8 @@ internal sealed partial class LiquidTransferMinigame
         bool closed,
         Color color,
         float thickness,
-        string lineName)
+        string lineName,
+        bool isInnerWall = false)
     {
         if (points == null || points.Length < 2)
         {
@@ -439,7 +450,8 @@ internal sealed partial class LiquidTransferMinigame
                 color,
                 thickness,
                 $"{lineName}{index}",
-                false);
+                false,
+                isInnerWall);
         }
     }
 
@@ -450,7 +462,8 @@ internal sealed partial class LiquidTransferMinigame
         Color color,
         float thickness,
         string lineName,
-        bool isOpening)
+        bool isOpening,
+        bool isInnerWall = false)
     {
         var image = new GameObject(
                 $"{container.Transform.name}{lineName}",
@@ -470,7 +483,14 @@ internal sealed partial class LiquidTransferMinigame
         image.gameObject.SetActive(showContainerWallsToggle.isOn);
         image.transform.SetAsLastSibling();
         containerDebugLines.Add(
-            new ContainerDebugLine(image, container, start, end, localThickness, isOpening));
+            new ContainerDebugLine(
+                image,
+                container,
+                start,
+                end,
+                localThickness,
+                isOpening,
+                isInnerWall));
     }
 
     private void UpdateContainerDebugLines()
@@ -486,6 +506,8 @@ internal sealed partial class LiquidTransferMinigame
         {
             line.Image.color = line.IsOpening
                 ? new Color(1f, 0f, 0f, 1f)
+                : line.IsInnerWall
+                    ? Color.magenta
                 : line.Container == receivingContainer
                     ? receivingWallColor
                     : sourceWallColor;
@@ -514,7 +536,7 @@ internal sealed partial class LiquidTransferMinigame
             GetOpeningWidth(container),
             GetOpeningWidth(other));
         return isSubContainer
-            ? Color.magenta
+            ? new Color(1f, 1f, 0f, 1f)
             : new Color(0.1f, 0.55f, 1f, 0.95f);
     }
 
@@ -534,7 +556,8 @@ internal sealed partial class LiquidTransferMinigame
             Vector2 start,
             Vector2 end,
             float thickness,
-            bool isOpening)
+            bool isOpening,
+            bool isInnerWall)
         {
             Image = image;
             Container = container;
@@ -542,6 +565,7 @@ internal sealed partial class LiquidTransferMinigame
             End = end;
             Thickness = thickness;
             IsOpening = isOpening;
+            IsInnerWall = isInnerWall;
         }
 
         internal UnityEngine.UI.Image Image { get; }
@@ -550,6 +574,7 @@ internal sealed partial class LiquidTransferMinigame
         internal Vector2 End { get; }
         internal float Thickness { get; }
         internal bool IsOpening { get; }
+        internal bool IsInnerWall { get; }
     }
 
     partial void UpdateDebugFunnelLines()

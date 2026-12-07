@@ -389,7 +389,9 @@ internal sealed partial class LiquidSimulation
         Vector2 secondOpeningLeft = default,
         Vector2 secondOpeningRight = default,
         float funnelWallHalfWidth = 0f,
-        bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity)
+        bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity,
+        Vector2[][] firstInteriorWalls = null,
+        Vector2[][] secondInteriorWalls = null)
     {
         this.root = root;
         this.headless = headless;
@@ -477,14 +479,16 @@ internal sealed partial class LiquidSimulation
                 firstCenterWall,
                 firstOpeningWidth,
                 firstOpeningLeft,
-                firstOpeningRight),
+                firstOpeningRight,
+                firstInteriorWalls),
             new ContainerShape(
                 root,
                 secondContainer,
                 secondCenterWall,
                 secondOpeningWidth,
                 secondOpeningLeft,
-                secondOpeningRight)
+                secondOpeningRight,
+                secondInteriorWalls)
         };
         containerAmountState = new ContainerAmountState(
             containers.Length,
