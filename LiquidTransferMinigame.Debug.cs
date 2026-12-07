@@ -261,6 +261,97 @@ internal sealed partial class LiquidTransferMinigame
             TextAnchor.MiddleLeft);
         freezeToggleLabel.fontSize = 15;
 
+        var concurrentSplashLabel = CreateDebugLabel(
+            "ConcurrentSplashSoundsLabel",
+            "Concurrent splashes",
+            panelRect,
+            new Vector2(280f, -10f),
+            new Vector2(120f, 24f),
+            TextAnchor.MiddleLeft);
+        concurrentSplashLabel.fontSize = 13;
+
+        var concurrentSplashValue = CreateDebugLabel(
+            "ConcurrentSplashSoundsValue",
+            liquidTransferAudio.MaximumConcurrentSplashSounds.ToString(),
+            panelRect,
+            new Vector2(580f, -10f),
+            new Vector2(35f, 24f),
+            TextAnchor.MiddleRight);
+        concurrentSplashValue.fontSize = 13;
+
+        var concurrentSplashSliderObject = new GameObject(
+            "ConcurrentSplashSoundsSlider",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Slider));
+        var concurrentSplashSlider =
+            concurrentSplashSliderObject.GetComponent<UnityEngine.UI.Slider>();
+        var concurrentSplashSliderRect =
+            concurrentSplashSlider.GetComponent<RectTransform>();
+        concurrentSplashSliderRect.SetParent(panelRect, false);
+        concurrentSplashSliderRect.anchorMin = new Vector2(0f, 1f);
+        concurrentSplashSliderRect.anchorMax = new Vector2(0f, 1f);
+        concurrentSplashSliderRect.pivot = new Vector2(0f, 1f);
+        concurrentSplashSliderRect.anchoredPosition = new Vector2(405f, -12f);
+        concurrentSplashSliderRect.sizeDelta = new Vector2(165f, 20f);
+
+        var concurrentSplashTrack = new GameObject(
+                "Track",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var concurrentSplashTrackRect = concurrentSplashTrack.rectTransform;
+        concurrentSplashTrackRect.SetParent(concurrentSplashSliderRect, false);
+        concurrentSplashTrackRect.anchorMin = Vector2.zero;
+        concurrentSplashTrackRect.anchorMax = Vector2.one;
+        concurrentSplashTrackRect.sizeDelta = Vector2.zero;
+        concurrentSplashTrack.color = new Color(0.25f, 0.25f, 0.25f, 1f);
+        concurrentSplashTrack.raycastTarget = true;
+
+        var concurrentSplashHandleArea = new GameObject(
+                "HandleSlideArea",
+                typeof(RectTransform))
+            .GetComponent<RectTransform>();
+        concurrentSplashHandleArea.SetParent(concurrentSplashSliderRect, false);
+        concurrentSplashHandleArea.anchorMin = Vector2.zero;
+        concurrentSplashHandleArea.anchorMax = Vector2.one;
+        concurrentSplashHandleArea.offsetMin = new Vector2(8f, 0f);
+        concurrentSplashHandleArea.offsetMax = new Vector2(-8f, 0f);
+
+        var concurrentSplashHandle = new GameObject(
+                "Handle",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        var concurrentSplashHandleRect = concurrentSplashHandle.rectTransform;
+        concurrentSplashHandleRect.SetParent(concurrentSplashHandleArea, false);
+        concurrentSplashHandleRect.anchorMin = Vector2.zero;
+        concurrentSplashHandleRect.anchorMax = Vector2.one;
+        concurrentSplashHandleRect.offsetMin = new Vector2(-5f, 0f);
+        concurrentSplashHandleRect.offsetMax = new Vector2(5f, 0f);
+        concurrentSplashHandle.color = Color.white;
+        concurrentSplashHandle.raycastTarget = true;
+        concurrentSplashSlider.minValue =
+            LiquidTransferAudioController.MinConcurrentSplashSounds;
+        concurrentSplashSlider.maxValue =
+            LiquidTransferAudioController.MaxConcurrentSplashSounds;
+        concurrentSplashSlider.wholeNumbers = true;
+        concurrentSplashSlider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
+        concurrentSplashSlider.handleRect = concurrentSplashHandleRect;
+        concurrentSplashSlider.targetGraphic = concurrentSplashHandle;
+        concurrentSplashSlider.navigation = new Navigation
+        {
+            mode = Navigation.Mode.None
+        };
+        concurrentSplashSlider.value = liquidTransferAudio.MaximumConcurrentSplashSounds;
+        concurrentSplashSlider.onValueChanged.AddListener(value =>
+        {
+            var maximumSounds = Mathf.RoundToInt(value);
+            liquidTransferAudio.SetMaximumConcurrentSplashSounds(maximumSounds);
+            concurrentSplashValue.text = maximumSounds.ToString();
+        });
+
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
             "Sub walls: yellow | Other walls: blue\nOpening: red",

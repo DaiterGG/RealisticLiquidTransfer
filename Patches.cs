@@ -426,6 +426,53 @@ internal static class NeverMixLiquidsWithSameDensitySetting
     }
 }
 
+internal static class LiquidSoundsVolumeSetting
+{
+    internal const string Name = "realliquidtransfer.liquidsoundsvolume";
+    internal const string Label = "[Liquid] liquid sounds";
+    internal const string Description = "Set the volume of liquid sounds from 0% to 100%.";
+    internal const float MaximumValue = 1000f;
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return Mathf.Clamp01(setting.value / MaximumValue);
+        }
+    }
+}
+
+internal static class ContainerCollisionSoundsVolumeSetting
+{
+    internal const string Name = "realliquidtransfer.containercollisionsoundsvolume";
+    internal const string Label = "[Liquid] container collision sounds";
+    internal const string Description =
+        "Set the volume of container and funnel collision sounds from 0% to 100%.";
+    internal const float MaximumValue = 1000f;
+
+    internal static float Value
+    {
+        get
+        {
+            var setting = Settings.Get<SettingFloat>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return Mathf.Clamp01(setting.value / MaximumValue);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -470,6 +517,35 @@ internal static class LiquidTransferSettingsPatch
             });
         }
 
+        AddSoundVolumeSetting(
+            __result,
+            LiquidSoundsVolumeSetting.Name,
+            LiquidSoundsVolumeSetting.MaximumValue);
+        AddSoundVolumeSetting(
+            __result,
+            ContainerCollisionSoundsVolumeSetting.Name,
+            ContainerCollisionSoundsVolumeSetting.MaximumValue);
+    }
+
+    private static void AddSoundVolumeSetting(
+        List<Setting> settings,
+        string name,
+        float maximumValue)
+    {
+        if (settings.Exists(setting => setting != null && setting.name == name))
+        {
+            return;
+        }
+
+        settings.Add(new SettingFloat
+        {
+            name = name,
+            value = maximumValue,
+            min = 0f,
+            max = maximumValue,
+            formatValue = volume => $"{volume / 10f:F0}%",
+            category = Setting.SettingCategory.Game
+        });
     }
 }
 
@@ -518,6 +594,34 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = UnlockQuickLiquidTransferSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + LiquidSoundsVolumeSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = LiquidSoundsVolumeSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + LiquidSoundsVolumeSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = LiquidSoundsVolumeSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + ContainerCollisionSoundsVolumeSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = ContainerCollisionSoundsVolumeSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + ContainerCollisionSoundsVolumeSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = ContainerCollisionSoundsVolumeSetting.Description;
         }
     }
 }

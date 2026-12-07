@@ -71,6 +71,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             sourceGameContainer,
             firstOriginalContainerCapacity,
             secondOriginalContainerCapacity);
+        liquidTransferAudio.SetSoundVolumes(
+            LiquidSoundsVolumeSetting.Value,
+            ContainerCollisionSoundsVolumeSetting.Value);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
         if (drainOnly)

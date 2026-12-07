@@ -9,7 +9,9 @@ internal sealed class LiquidTransferAudioController
     private const float DefaultMaximumFillAudioSpeed = 100f;
     private const float SplashCollisionSpeedThreshold = 400f;
     private const float SplashPlaybackChance = 0.01f;
-    private const int MaximumConcurrentSplashSounds = 3;
+    internal const int MinConcurrentSplashSounds = 1;
+    internal const int MaxConcurrentSplashSounds = 5;
+    private const int DefaultConcurrentSplashSounds = 3;
     private const int SplashAudioClipCount = 8;
     private const string SplashAudioAddressPrefix = "Liquid.Splash";
     private const float FillAudioFadeStartFillPercent = 0.95f;
@@ -61,8 +63,11 @@ internal sealed class LiquidTransferAudioController
     private readonly AudioLowPassFilter fillAudioLowPassFilter;
     private readonly AudioClip fillAudioClip;
     private readonly AudioSource[] splashAudioSources =
-        new AudioSource[MaximumConcurrentSplashSounds];
+        new AudioSource[MaxConcurrentSplashSounds];
 
+    private int maximumConcurrentSplashSounds = DefaultConcurrentSplashSounds;
+    private float liquidSoundsVolume = 1f;
+    private float containerCollisionSoundsVolume = 1f;
     private float containerImpactThreshold;
     private float containerImpactPitchVariation;
     private float containerImpactWeakVolumeMultiplier;
@@ -178,6 +183,31 @@ internal sealed class LiquidTransferAudioController
             MaximumFillAudioLowPassCutoff);
     }
 
+    internal int MaximumConcurrentSplashSounds => maximumConcurrentSplashSounds;
+
+    internal void SetMaximumConcurrentSplashSounds(int maximumSounds)
+    {
+        maximumConcurrentSplashSounds = Mathf.Clamp(
+            maximumSounds,
+            MinConcurrentSplashSounds,
+            MaxConcurrentSplashSounds);
+        for (var index = maximumConcurrentSplashSounds;
+            index < splashAudioSources.Length;
+            index++)
+        {
+            if (splashAudioSources[index])
+            {
+                splashAudioSources[index].Stop();
+            }
+        }
+    }
+
+    internal void SetSoundVolumes(float liquidVolume, float collisionVolume)
+    {
+        liquidSoundsVolume = Mathf.Clamp01(liquidVolume);
+        containerCollisionSoundsVolume = Mathf.Clamp01(collisionVolume);
+    }
+
     internal void UpdateFill(float[] inflowAmounts, float[] liquidAmounts)
     {
         if (!fillAudioSource || !fillAudioClip)
@@ -187,7 +217,8 @@ internal sealed class LiquidTransferAudioController
 
         var volume = Mathf.Max(
             GetFillAudioVolume(0, inflowAmounts, liquidAmounts),
-            GetFillAudioVolume(1, inflowAmounts, liquidAmounts));
+            GetFillAudioVolume(1, inflowAmounts, liquidAmounts))
+            * liquidSoundsVolume;
         fillAudioSource.volume = volume;
         if (volume > 0f)
         {
@@ -213,14 +244,15 @@ internal sealed class LiquidTransferAudioController
 
     internal void PlaySplashOnDropCollision(float impactSpeed)
     {
-        if (impactSpeed < SplashCollisionSpeedThreshold
+        if (liquidSoundsVolume <= 0f
+            || impactSpeed < SplashCollisionSpeedThreshold
             || UnityEngine.Random.value >= SplashPlaybackChance)
         {
             return;
         }
 
         AudioSource availableSource = null;
-        for (var index = 0; index < splashAudioSources.Length; index++)
+        for (var index = 0; index < maximumConcurrentSplashSounds; index++)
         {
             var source = splashAudioSources[index];
             if (source && source.isPlaying)
@@ -263,7 +295,8 @@ internal sealed class LiquidTransferAudioController
             return;
         }
 
-        var volume = Mathf.Clamp01(impactSpeed / (SplashCollisionSpeedThreshold * 2f));
+        var volume = Mathf.Clamp01(impactSpeed / (SplashCollisionSpeedThreshold * 2f))
+            * liquidSoundsVolume;
         availableSource.clip = clip;
         availableSource.volume = volume;
         availableSource.Play();
@@ -394,6 +427,11 @@ internal sealed class LiquidTransferAudioController
         float velocity,
         bool forceWeak)
     {
+        if (containerCollisionSoundsVolume <= 0f)
+        {
+            return;
+        }
+
         if (material == ContainerMaterial.Unknown)
         {
             DebugLog.Write(
@@ -418,7 +456,7 @@ internal sealed class LiquidTransferAudioController
             containerImpactStrongVolumeMultiplier,
             containerImpactStrongMinimumVolume,
             containerImpactFullVolumeVelocity,
-            containerImpactMasterVolumeMultiplier,
+            containerImpactMasterVolumeMultiplier * containerCollisionSoundsVolume,
             containerImpactPitchVariation,
             forceWeak,
             impactAudioSource);
