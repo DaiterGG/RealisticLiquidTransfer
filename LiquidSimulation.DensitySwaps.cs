@@ -11,6 +11,7 @@ internal sealed partial class LiquidSimulation
     private const float DensitySwapReferenceRadius = DefaultDropRadius;
     private const float DensitySwapFullSpeedDifference = 0.5f;
     private const float DensitySwapComparisonTolerance = 0.005f;
+    private const float DensitySwapSupportContactTolerance = 0.1f;
 
     private readonly Vector4[] densitySwapPaths = new Vector4[MaximumDrops];
     private readonly float[] densitySwapProgress = new float[MaximumDrops];
@@ -147,7 +148,7 @@ internal sealed partial class LiquidSimulation
                 && HasSupportingWallBelow(
                     containers[assignment - 1],
                     positions[lowerDrop],
-                    dropRadii[lowerDrop] + wallContactOffset);
+                    dropRadii[lowerDrop] + DensitySwapSupportContactTolerance);
             if (hasWallBelow)
             {
                 continue;
@@ -172,7 +173,6 @@ internal sealed partial class LiquidSimulation
             group,
             previousSecond: -1,
             cellRadius: 2);
-        var minimumDistance = dropRadii[drop] + DropVelocityContactMargin;
         for (var candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++)
         {
             var other = dropCollisionCandidates[candidateIndex];
@@ -187,7 +187,9 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var minimumContactDistance = minimumDistance + dropRadii[other];
+            var minimumContactDistance = dropRadii[drop]
+                + dropRadii[other]
+                + DensitySwapSupportContactTolerance;
             if (difference.sqrMagnitude
                 <= minimumContactDistance * minimumContactDistance)
             {
@@ -219,6 +221,11 @@ internal sealed partial class LiquidSimulation
                 Vector2.Dot(rootPoint - start, segment) / lengthSquared);
             var nearestPoint = start + segment * amount;
             if ((rootPoint - nearestPoint).sqrMagnitude > supportDistanceSquared)
+            {
+                continue;
+            }
+
+            if (nearestPoint.y >= rootPoint.y)
             {
                 continue;
             }
@@ -342,7 +349,7 @@ internal sealed partial class LiquidSimulation
                 && !HasSupportingWallBelow(
                     containers[containerIndex],
                     position,
-                    dropRadii[candidateDrop] + wallContactOffset))
+                    dropRadii[candidateDrop] + DensitySwapSupportContactTolerance))
             {
                 continue;
             }
