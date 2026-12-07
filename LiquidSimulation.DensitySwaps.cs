@@ -569,17 +569,49 @@ internal sealed partial class LiquidSimulation
             return position;
         }
 
-        var path = densitySwapPaths[drop];
+        var partner = FindActiveDensitySwapPartner(drop);
+        if (partner < 0)
+        {
+            return position;
+        }
+
         var progress = densitySwapProgress[drop];
         var easedProgress = progress * progress * (3f - 2f * progress);
-        return Vector2.Lerp(new Vector2(path.x, path.y), position, easedProgress);
+        return Vector2.Lerp(positions[partner], position, easedProgress);
     }
 
     private void UpdateDensitySwapVisualPositions()
     {
         for (var drop = 0; drop < count; drop++)
         {
-            densitySwapVisualPositions[drop] = GetDensitySwapVisualPosition(drop);
+            if (!densitySwapActive[drop])
+            {
+                densitySwapVisualPositions[drop] = positions[drop];
+                continue;
+            }
+
+            var partner = FindActiveDensitySwapPartner(drop);
+            if (partner < 0)
+            {
+                densitySwapVisualPositions[drop] = positions[drop];
+                continue;
+            }
+
+            if (partner < drop)
+            {
+                continue;
+            }
+
+            var progress = densitySwapProgress[drop];
+            var easedProgress = progress * progress * (3f - 2f * progress);
+            densitySwapVisualPositions[drop] = Vector2.Lerp(
+                positions[partner],
+                positions[drop],
+                easedProgress);
+            densitySwapVisualPositions[partner] = Vector2.Lerp(
+                positions[drop],
+                positions[partner],
+                easedProgress);
         }
     }
 
