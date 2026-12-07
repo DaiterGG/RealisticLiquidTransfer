@@ -144,7 +144,8 @@ internal sealed partial class LiquidSimulation
 
             var assignment = GetContainerAssignment(containerMemberships[lowerDrop]);
             var hasWallBelow = assignment > 0
-                && containers[assignment - 1].HasSupportingWallBelow(
+                && HasSupportingWallBelow(
+                    containers[assignment - 1],
                     positions[lowerDrop],
                     dropRadii[lowerDrop] + wallContactOffset);
             if (hasWallBelow)
@@ -189,6 +190,53 @@ internal sealed partial class LiquidSimulation
             var minimumContactDistance = minimumDistance + dropRadii[other];
             if (difference.sqrMagnitude
                 <= minimumContactDistance * minimumContactDistance)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasSupportingWallBelow(
+        ContainerShape container,
+        Vector2 rootPoint,
+        float supportDistance)
+    {
+        var supportDistanceSquared = supportDistance * supportDistance;
+        var wall = container.TransformedCenterWall;
+        for (var point = 0; point + 1 < wall.Length; point++)
+        {
+            var start = wall[point];
+            var segment = wall[point + 1] - start;
+            var lengthSquared = segment.sqrMagnitude;
+            if (lengthSquared <= Mathf.Epsilon)
+            {
+                continue;
+            }
+
+            var amount = Mathf.Clamp01(
+                Vector2.Dot(rootPoint - start, segment) / lengthSquared);
+            var nearestPoint = start + segment * amount;
+            if ((rootPoint - nearestPoint).sqrMagnitude > supportDistanceSquared)
+            {
+                continue;
+            }
+
+            if (container.HasOpening
+                && ((nearestPoint - container.OpeningStart).sqrMagnitude <= supportDistanceSquared
+                    || (nearestPoint - container.OpeningEnd).sqrMagnitude <= supportDistanceSquared))
+            {
+                continue;
+            }
+
+            var normal = new Vector2(-segment.y, segment.x).normalized;
+            if (!container.Contains(nearestPoint + normal * 0.1f))
+            {
+                normal = -normal;
+            }
+
+            if (normal.y > 0f)
             {
                 return true;
             }
@@ -291,7 +339,8 @@ internal sealed partial class LiquidSimulation
             }
 
             if (!HasDropBelow(candidateDrop)
-                && !containers[containerIndex].HasSupportingWallBelow(
+                && !HasSupportingWallBelow(
+                    containers[containerIndex],
                     position,
                     dropRadii[candidateDrop] + wallContactOffset))
             {
