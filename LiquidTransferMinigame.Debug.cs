@@ -354,7 +354,7 @@ internal sealed partial class LiquidTransferMinigame
 
         var legend = CreateDebugLabel(
             "ContainerWallDebugLegend",
-            "Sub walls: yellow | Other walls: blue\nOpening: red",
+            "Inner walls: magenta | Other walls: blue\nOpening: red",
             panelRect,
             new Vector2(10f, -82f),
             new Vector2(270f, 40f),
@@ -394,13 +394,15 @@ internal sealed partial class LiquidTransferMinigame
 
     private void CreateContainerDebugVisuals(ContainerVisual container)
     {
+        var other = container == receivingContainer ? sourceContainer : receivingContainer;
+        var isInnerWall = IsSubContainer(container, other);
         AddContainerDebugPolyline(
             container,
             container.CenterWallPoints,
             false,
             GetCenterWallDebugColor(container),
             5f,
-            "CenterWall");
+            isInnerWall ? "InnerWall" : "CenterWall");
         if (container.HasOpening)
         {
             AddContainerDebugLine(
@@ -512,7 +514,7 @@ internal sealed partial class LiquidTransferMinigame
             GetOpeningWidth(container),
             GetOpeningWidth(other));
         return isSubContainer
-            ? new Color(1f, 1f, 0f, 1f)
+            ? Color.magenta
             : new Color(0.1f, 0.55f, 1f, 0.95f);
     }
 

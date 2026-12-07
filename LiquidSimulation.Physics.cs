@@ -1293,10 +1293,48 @@ internal sealed partial class LiquidSimulation
 
     private void ConstrainDropPositionsToContainerWalls()
     {
+        var subContainerIndex = GetSubContainerIndex();
+        var outerContainerIndex = subContainerIndex >= 0
+            ? 1 - subContainerIndex
+            : -1;
         for (var drop = 0; drop < count; drop++)
         {
             var radius = dropRadii[drop];
             var memberships = containerMemberships[drop];
+            var assignment = GetContainerAssignment(memberships);
+            if (subContainerIndex >= 0
+                && assignment == outerContainerIndex + 1
+                && containers[subContainerIndex].Contains(positions[drop]))
+            {
+                var previous = previousPositions[drop];
+                var current = positions[drop];
+                var crossedOpeningIntoSubContainer =
+                    containers[subContainerIndex].TryGetOpeningCrossing(
+                        previous,
+                        current,
+                        out _,
+                        out var insideDirection)
+                    && Vector2.Dot(current - previous, insideDirection) > 0f;
+                if (!crossedOpeningIntoSubContainer
+                    && TryGetNearestValidPosition(
+                        current,
+                        assignment,
+                        subContainerIndex,
+                        radius,
+                        out var outsidePosition,
+                        out var outwardDirection))
+                {
+                    positions[drop] = outsidePosition;
+                    var velocityIntoWall = Vector2.Dot(
+                        velocities[drop],
+                        outwardDirection);
+                    if (velocityIntoWall < 0f)
+                    {
+                        velocities[drop] -= outwardDirection * velocityIntoWall;
+                    }
+                }
+            }
+
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
                 var container = containers[containerIndex];
