@@ -1807,6 +1807,8 @@ public static class LiquidSimulationDiagnosticsRunner
             var trackedIds = new[] { lowDensityDrop.Id, highDensityDrop.Id };
             var cancellationCountAtTraceStart =
                 simulation.GetDensitySwapCancellationCountForDiagnostics();
+            var swapCollisionCountAtTraceStart =
+                simulation.GetDensitySwapCollisionCountForDiagnostics();
             var previousPositions = new Dictionary<int, Vector2>();
             var previousVisualPositions = new Dictionary<int, Vector2>();
             var previousVisualChangeFrames = new Dictionary<int, int>();
@@ -1827,6 +1829,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var maximumPhysicsVelocity = 0f;
             var maximumActiveSwapPhysicsVelocity = 0f;
             var maximumPostSwapPhysicsVelocity = 0f;
+            var maximumActiveSwapPositionMovement = 0f;
             var maximumVisualVelocity = 0f;
             var maximumActiveSwapVisualVelocity = 0f;
             var maximumObservedSwapSpeed = 0f;
@@ -1896,6 +1899,19 @@ public static class LiquidSimulationDiagnosticsRunner
                     if (wasActive && !swapActive)
                     {
                         trackedSwapCompleted = true;
+                    }
+
+                    if (wasActive && swapActive)
+                    {
+                        maximumActiveSwapPositionMovement = Mathf.Max(
+                            maximumActiveSwapPositionMovement,
+                            frameMovement);
+                        if (frameMovement > 0.0001f)
+                        {
+                            throw new InvalidOperationException(
+                                $"Swap drop {dropId} moved {frameMovement:F3} units while its "
+                                + "swap remained active.");
+                        }
                     }
 
                     maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
@@ -1987,12 +2003,15 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"physicsVelocity={maximumPhysicsVelocity:F3}, "
                 + $"activeSwapPhysicsVelocity={maximumActiveSwapPhysicsVelocity:F3}, "
                 + $"postSwapPhysicsVelocity={maximumPostSwapPhysicsVelocity:F3}, "
+                + $"activeSwapPositionMovement={maximumActiveSwapPositionMovement:F3}, "
                 + $"visualVelocity={maximumVisualVelocity:F3}, "
                 + $"activeSwapVisualVelocity={maximumActiveSwapVisualVelocity:F3}, "
                 + $"swapSpeed={maximumObservedSwapSpeed:F3}; "
                 + $"activeSwapFrames={activeSwapFrames}, completedSwapTransitions={completedSwapCount}, "
                 + $"cancelledSwaps="
                 + $"{simulation.GetDensitySwapCancellationCountForDiagnostics() - cancellationCountAtTraceStart}, "
+                + $"collisionsWithSwapDrops="
+                + $"{simulation.GetDensitySwapCollisionCountForDiagnostics() - swapCollisionCountAtTraceStart}, "
                 + $"removedTrackedDrops={removedDropIds.Count}.");
 
             var finalAmounts = new float[2 * simulation.LiquidTypeBufferLength];
@@ -2015,6 +2034,8 @@ public static class LiquidSimulationDiagnosticsRunner
 
             if (activeSwapFrames == 0
                 || completedSwapCount == 0
+                || simulation.GetDensitySwapCollisionCountForDiagnostics()
+                    == swapCollisionCountAtTraceStart
                 || simulation.GetDensitySwapCancellationCountForDiagnostics()
                     != cancellationCountAtTraceStart
                 || removedDropIds.Count > 0

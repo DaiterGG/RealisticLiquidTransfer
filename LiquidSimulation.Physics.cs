@@ -209,11 +209,6 @@ internal sealed partial class LiquidSimulation
         BuildDropCollisionGrid();
         for (var first = 0; first < count - 1; first++)
         {
-            if (IsDensitySwapActive(first))
-            {
-                continue;
-            }
-
             var group = dropCollisionGroupByDrop[first];
             var candidateCount = CollectDropCollisionCandidates(
                 first,
@@ -226,11 +221,6 @@ internal sealed partial class LiquidSimulation
                 candidateIndex++)
             {
                 var second = dropCollisionCandidates[candidateIndex];
-                if (IsDensitySwapActive(second))
-                {
-                    continue;
-                }
-
                 var difference = positions[second] - positions[first];
                 var minimumDistance = dropRadii[first]
                     + dropRadii[second]
@@ -252,11 +242,18 @@ internal sealed partial class LiquidSimulation
                     continue;
                 }
 
-                var inverseMassFirst =
-                    1f / Mathf.Max(0.01f, GetDropDensity(first));
-                var inverseMassSecond =
-                    1f / Mathf.Max(0.01f, GetDropDensity(second));
+                var inverseMassFirst = IsDensitySwapActive(first)
+                    ? 0f
+                    : 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                var inverseMassSecond = IsDensitySwapActive(second)
+                    ? 0f
+                    : 1f / Mathf.Max(0.01f, GetDropDensity(second));
                 var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                if (inverseMassSum <= 0f)
+                {
+                    continue;
+                }
+
                 var impulse = -approachSpeed / inverseMassSum;
                 velocities[first] -= normal * impulse * inverseMassFirst;
                 velocities[second] += normal * impulse * inverseMassSecond;
@@ -412,11 +409,6 @@ internal sealed partial class LiquidSimulation
             for (var firstIndex = groupStart; firstIndex < groupEnd - 1; firstIndex++)
             {
                 var first = dropCollisionIndices[firstIndex];
-                if (IsDensitySwapActive(first))
-                {
-                    continue;
-                }
-
                 var firstRadius = dropRadii[first];
                 var previousSecond = first;
                 while (true)
@@ -439,12 +431,6 @@ internal sealed partial class LiquidSimulation
                         candidateIndex++)
                     {
                         var second = dropCollisionCandidates[candidateIndex];
-                        if (IsDensitySwapActive(second))
-                        {
-                            previousSecond = second;
-                            continue;
-                        }
-
                         var delta = positions[second] - positions[first];
                         var minimumDistance = firstRadius + dropRadii[second];
                         var distanceSquared = delta.sqrMagnitude;
@@ -464,11 +450,26 @@ internal sealed partial class LiquidSimulation
                             normal = delta / distance;
                         }
 
-                        var inverseMassFirst =
-                            1f / Mathf.Max(0.01f, GetDropDensity(first));
-                        var inverseMassSecond =
-                            1f / Mathf.Max(0.01f, GetDropDensity(second));
+                        var firstIsSwapActive = IsDensitySwapActive(first);
+                        var secondIsSwapActive = IsDensitySwapActive(second);
+                        var inverseMassFirst = firstIsSwapActive
+                            ? 0f
+                            : 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                        var inverseMassSecond = secondIsSwapActive
+                            ? 0f
+                            : 1f / Mathf.Max(0.01f, GetDropDensity(second));
                         var inverseMassSum = inverseMassFirst + inverseMassSecond;
+                        if (inverseMassSum <= 0f)
+                        {
+                            previousSecond = second;
+                            continue;
+                        }
+
+                        if (firstIsSwapActive || secondIsSwapActive)
+                        {
+                            densitySwapCollisionCount++;
+                        }
+
                         var overlap = minimumDistance - distance;
                         var correction = overlap / inverseMassSum;
                         positions[first] -= normal * correction * inverseMassFirst;

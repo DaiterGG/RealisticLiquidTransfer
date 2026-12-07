@@ -27,6 +27,7 @@ internal sealed partial class LiquidSimulation
     private float densitySwapActivationVelocityThreshold =
         DefaultDensitySwapActivationVelocityThreshold;
     private int densitySwapCancellationCount;
+    private int densitySwapCollisionCount;
     private readonly int[] pendingDensitySwapFirstDrops =
         new int[MaximumDensitySwapPairsPerStep];
     private readonly int[] pendingDensitySwapSecondDrops =
@@ -207,7 +208,7 @@ internal sealed partial class LiquidSimulation
         for (var candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++)
         {
             var other = dropCollisionCandidates[candidateIndex];
-            if (other == drop || IsDensitySwapActive(other))
+            if (other == drop)
             {
                 continue;
             }

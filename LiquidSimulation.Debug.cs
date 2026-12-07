@@ -325,6 +325,11 @@ internal sealed partial class LiquidSimulation
         return densitySwapCancellationCount;
     }
 
+    internal int GetDensitySwapCollisionCountForDiagnostics()
+    {
+        return densitySwapCollisionCount;
+    }
+
     internal bool TryGetDensitySwapDiagnostics(
         int id,
         out bool active,
