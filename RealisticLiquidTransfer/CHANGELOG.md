@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.0
+
+- (fix) funnel from being uncraftable
+- complete physics redesign
+- new shader system with transparency and dentsity and liquid specific shaders
+- faster swap mechanic (+ depend on density)
+- slower performance and no drop splitting (for now)
+
 ## v0.2.0
 
 - added sound to the containers colliding and to the liquid

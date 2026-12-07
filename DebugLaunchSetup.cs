@@ -402,7 +402,7 @@ internal static class DebugLaunchTutorialPatch
         },
         new[]
         {
-            new LiquidMix("Clean water", 0.60f),
+            new LiquidMix("lumalgae", 0.60f),
             new LiquidMix("Red sludge", 0.20f),
             new LiquidMix("Mercury", 0.20f)
         }
