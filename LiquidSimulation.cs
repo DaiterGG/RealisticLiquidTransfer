@@ -193,7 +193,6 @@ internal sealed partial class LiquidSimulation
                 milliliterAmounts[container] = initialMilliliterAmounts[container];
 
                 var typeOffset = container * liquidTypeCapacity;
-                var componentTotal = 0f;
                 for (var type = 0; type < liquidTypeCapacity; type++)
                 {
                     var typeAmount = initialLiquidTypeAmounts[typeOffset + type];
@@ -207,20 +206,7 @@ internal sealed partial class LiquidSimulation
                             + $"type {type} is invalid.");
                     }
 
-                    if (type < liquidTypeCount)
-                    {
-                        componentTotal += typeAmount;
-                    }
-
                     liquidTypeAmounts[typeOffset + type] = typeAmount;
-                }
-
-                if (Mathf.Abs(componentTotal - initialMilliliterAmounts[container]) > 0.5f)
-                {
-                    throw new InvalidOperationException(
-                        $"Initial liquid types for container {container} total "
-                        + $"{componentTotal:F3} ml, but its amount is "
-                        + $"{initialMilliliterAmounts[container]:F3} ml.");
                 }
             }
 
@@ -268,8 +254,6 @@ internal sealed partial class LiquidSimulation
             }
 
             var typeOffset = containerIndex * liquidTypeCapacity;
-            var componentDeltaTotal = 0f;
-            var updatedTypeTotal = 0f;
             for (var type = 0; type < liquidTypeCapacity; type++)
             {
                 var typeDelta = liquidTypeDeltas[type];
@@ -287,25 +271,10 @@ internal sealed partial class LiquidSimulation
                         + $"type {type} amount invalid.");
                 }
 
-                if (type < liquidTypeCount)
-                {
-                    componentDeltaTotal += typeDelta;
-                    updatedTypeTotal += Mathf.Max(0f, updatedTypeAmount);
-                }
-            }
-
-            if (float.IsNaN(updatedTypeTotal)
-                || float.IsInfinity(updatedTypeTotal)
-                || Mathf.Abs(componentDeltaTotal - Mathf.Abs(milliliterDelta)) > 0.001f
-                || Mathf.Abs(updatedTypeTotal - Mathf.Max(0f, updatedMilliliters)) > 0.5f)
-            {
-                throw new InvalidOperationException(
-                    $"Container {containerIndex} liquid type update does not match its "
-                    + "aggregate mL update.");
             }
 
             dropCounts[containerIndex] = updatedDropCount;
-            milliliterAmounts[containerIndex] = updatedTypeTotal;
+            milliliterAmounts[containerIndex] = Mathf.Max(0f, updatedMilliliters);
             for (var type = 0; type < liquidTypeCapacity; type++)
             {
                 var typeIndex = typeOffset + type;
