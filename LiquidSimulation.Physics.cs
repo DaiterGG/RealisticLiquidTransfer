@@ -119,6 +119,7 @@ internal sealed partial class LiquidSimulation
         ApplyContainerPoseChanges();
         // Check the saved carry segment before previousPositions is set to the post-carry position below.
         ResolveContainerMovementOpeningCrossings();
+        CancelUnsupportedDensitySwaps();
 
         // These groups remain based on pre-movement memberships for this pass and rebuild next
         // physics frame. This one-frame staleness may affect cosmetic cases where drop collisions
@@ -2141,6 +2142,49 @@ internal sealed partial class LiquidSimulation
             return new PointClassification(
                 inside,
                 GetNearestDistanceSquared(point, transformedCenterWall));
+        }
+
+        internal bool HasSupportingWallBelow(Vector2 rootPoint, float supportDistance)
+        {
+            var supportDistanceSquared = supportDistance * supportDistance;
+            for (var point = 0; point + 1 < transformedCenterWall.Length; point++)
+            {
+                var start = transformedCenterWall[point];
+                var segment = transformedCenterWall[point + 1] - start;
+                var lengthSquared = segment.sqrMagnitude;
+                if (lengthSquared <= Mathf.Epsilon)
+                {
+                    continue;
+                }
+
+                var amount = Mathf.Clamp01(
+                    Vector2.Dot(rootPoint - start, segment) / lengthSquared);
+                var nearestPoint = start + segment * amount;
+                if ((rootPoint - nearestPoint).sqrMagnitude > supportDistanceSquared)
+                {
+                    continue;
+                }
+
+                if (HasOpening
+                    && ((nearestPoint - OpeningStart).sqrMagnitude <= supportDistanceSquared
+                        || (nearestPoint - OpeningEnd).sqrMagnitude <= supportDistanceSquared))
+                {
+                    continue;
+                }
+
+                var normal = new Vector2(-segment.y, segment.x).normalized;
+                if (!Contains(nearestPoint + normal * 0.1f))
+                {
+                    normal = -normal;
+                }
+
+                if (normal.y > 0f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private float GetNearestDistanceSquared(Vector2 point, Vector2[] points)

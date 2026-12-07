@@ -320,6 +320,11 @@ internal sealed partial class LiquidSimulation
         throw new InvalidOperationException($"Could not find diagnostic drop id {id}.");
     }
 
+    internal int GetDensitySwapCancellationCountForDiagnostics()
+    {
+        return densitySwapCancellationCount;
+    }
+
     internal bool TryGetDensitySwapDiagnostics(
         int id,
         out bool active,

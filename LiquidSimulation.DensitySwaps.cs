@@ -16,6 +16,7 @@ internal sealed partial class LiquidSimulation
     private readonly float[] densitySwapProgress = new float[MaximumDrops];
     private readonly float[] densitySwapSpeeds = new float[MaximumDrops];
     private readonly bool[] densitySwapActive = new bool[MaximumDrops];
+    private int densitySwapCancellationCount;
     private readonly int[] pendingDensitySwapFirstDrops =
         new int[MaximumDensitySwapPairsPerStep];
     private readonly int[] pendingDensitySwapSecondDrops =
@@ -67,30 +68,12 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var path = densitySwapPaths[drop];
-            var partner = -1;
-            for (var other = 0; other < count; other++)
-            {
-                if (other == drop || !densitySwapActive[other])
-                {
-                    continue;
-                }
-
-                var otherPath = densitySwapPaths[other];
-                if (otherPath.x == path.z
-                    && otherPath.y == path.w
-                    && otherPath.z == path.x
-                    && otherPath.w == path.y)
-                {
-                    partner = other;
-                    break;
-                }
-            }
-
+            var partner = FindActiveDensitySwapPartner(drop);
             if (partner < 0)
             {
-                throw new System.InvalidOperationException(
-                    $"Could not find the active density-swap partner for drop {dropIds[drop]}.");
+                CancelOrphanedDensitySwap(drop);
+                updated = true;
+                continue;
             }
 
             if (partner < drop)
@@ -98,19 +81,7 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            if (densitySwapProgress[drop] < 0.5f)
-            {
-                var currentPosition = positions[drop];
-                positions[drop] = positions[partner];
-                positions[partner] = currentPosition;
-            }
-
-            previousPositions[drop] = positions[drop];
-            previousPositions[partner] = positions[partner];
-            velocities[drop] = Vector2.zero;
-            velocities[partner] = Vector2.zero;
-            ResetDensitySwapState(drop);
-            ResetDensitySwapState(partner);
+            CancelDensitySwapAtHalfway(drop, partner);
             updated = true;
         }
 
@@ -118,6 +89,163 @@ internal sealed partial class LiquidSimulation
         {
             graphicsDirty = true;
         }
+    }
+
+    private void CancelUnsupportedDensitySwaps()
+    {
+        if (count < 2)
+        {
+            return;
+        }
+
+        var hasActiveSwap = false;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (densitySwapActive[drop])
+            {
+                hasActiveSwap = true;
+                break;
+            }
+        }
+
+        if (!hasActiveSwap)
+        {
+            return;
+        }
+
+        dropCollisionGridBuilt = false;
+        BuildDropCollisionGrid();
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (!densitySwapActive[drop])
+            {
+                continue;
+            }
+
+            var partner = FindActiveDensitySwapPartner(drop);
+            if (partner < 0)
+            {
+                CancelOrphanedDensitySwap(drop);
+                continue;
+            }
+
+            if (partner < drop)
+            {
+                continue;
+            }
+
+            var lowerDrop = positions[drop].y < positions[partner].y
+                ? drop
+                : partner;
+            if (HasDropBelow(lowerDrop))
+            {
+                continue;
+            }
+
+            var assignment = GetContainerAssignment(containerMemberships[lowerDrop]);
+            var hasWallBelow = assignment > 0
+                && containers[assignment - 1].HasSupportingWallBelow(
+                    positions[lowerDrop],
+                    dropRadii[lowerDrop] + wallContactOffset);
+            if (hasWallBelow)
+            {
+                continue;
+            }
+
+#if LIQUID_TRANSFER_DIAGNOSTICS
+            DebugLog.Write(
+                $"Density swap cancelled: lowerDropId={dropIds[lowerDrop]}, "
+                + $"partnerId={dropIds[lowerDrop == drop ? partner : drop]}, "
+                + $"progress={densitySwapProgress[drop]:F4}, "
+                + $"reason=no drops or supporting wall below.");
+#endif
+            CancelDensitySwapAtHalfway(drop, partner);
+        }
+    }
+
+    private bool HasDropBelow(int drop)
+    {
+        var group = dropCollisionGroupByDrop[drop];
+        var candidateCount = CollectDropCollisionCandidates(
+            drop,
+            group,
+            previousSecond: -1,
+            cellRadius: 2);
+        var minimumDistance = dropRadii[drop] + DropVelocityContactMargin;
+        for (var candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++)
+        {
+            var other = dropCollisionCandidates[candidateIndex];
+            if (other == drop || IsDensitySwapActive(other))
+            {
+                continue;
+            }
+
+            var difference = positions[other] - positions[drop];
+            if (difference.y >= 0f)
+            {
+                continue;
+            }
+
+            var minimumContactDistance = minimumDistance + dropRadii[other];
+            if (difference.sqrMagnitude
+                <= minimumContactDistance * minimumContactDistance)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int FindActiveDensitySwapPartner(int drop)
+    {
+        var path = densitySwapPaths[drop];
+        for (var other = 0; other < count; other++)
+        {
+            if (other == drop || !densitySwapActive[other])
+            {
+                continue;
+            }
+
+            var otherPath = densitySwapPaths[other];
+            if (otherPath.x == path.z
+                && otherPath.y == path.w
+                && otherPath.z == path.x
+                && otherPath.w == path.y)
+            {
+                return other;
+            }
+        }
+
+        return -1;
+    }
+
+    private void CancelDensitySwapAtHalfway(int firstDrop, int secondDrop)
+    {
+        if (densitySwapProgress[firstDrop] < 0.5f)
+        {
+            var currentPosition = positions[firstDrop];
+            positions[firstDrop] = positions[secondDrop];
+            positions[secondDrop] = currentPosition;
+        }
+
+        previousPositions[firstDrop] = positions[firstDrop];
+        previousPositions[secondDrop] = positions[secondDrop];
+        velocities[firstDrop] = Vector2.zero;
+        velocities[secondDrop] = Vector2.zero;
+        ResetDensitySwapState(firstDrop);
+        ResetDensitySwapState(secondDrop);
+        densitySwapCancellationCount++;
+        graphicsDirty = true;
+    }
+
+    private void CancelOrphanedDensitySwap(int drop)
+    {
+        previousPositions[drop] = positions[drop];
+        velocities[drop] = Vector2.zero;
+        ResetDensitySwapState(drop);
+        densitySwapCancellationCount++;
+        graphicsDirty = true;
     }
 
     private void TryStartDensitySwaps()
@@ -158,6 +286,14 @@ internal sealed partial class LiquidSimulation
                     containerIndex,
                     candidateDensity,
                     out var higherDensityDrop))
+            {
+                continue;
+            }
+
+            if (!HasDropBelow(candidateDrop)
+                && !containers[containerIndex].HasSupportingWallBelow(
+                    position,
+                    dropRadii[candidateDrop] + wallContactOffset))
             {
                 continue;
             }

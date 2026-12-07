@@ -1805,6 +1805,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"{expectedSwapSpeed:F3} units/s.");
 
             var trackedIds = new[] { lowDensityDrop.Id, highDensityDrop.Id };
+            var cancellationCountAtTraceStart =
+                simulation.GetDensitySwapCancellationCountForDiagnostics();
             var previousPositions = new Dictionary<int, Vector2>();
             var previousVisualPositions = new Dictionary<int, Vector2>();
             var previousVisualChangeFrames = new Dictionary<int, int>();
@@ -1989,6 +1991,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"activeSwapVisualVelocity={maximumActiveSwapVisualVelocity:F3}, "
                 + $"swapSpeed={maximumObservedSwapSpeed:F3}; "
                 + $"activeSwapFrames={activeSwapFrames}, completedSwapTransitions={completedSwapCount}, "
+                + $"cancelledSwaps="
+                + $"{simulation.GetDensitySwapCancellationCountForDiagnostics() - cancellationCountAtTraceStart}, "
                 + $"removedTrackedDrops={removedDropIds.Count}.");
 
             var finalAmounts = new float[2 * simulation.LiquidTypeBufferLength];
@@ -2011,6 +2015,8 @@ public static class LiquidSimulationDiagnosticsRunner
 
             if (activeSwapFrames == 0
                 || completedSwapCount == 0
+                || simulation.GetDensitySwapCancellationCountForDiagnostics()
+                    != cancellationCountAtTraceStart
                 || removedDropIds.Count > 0
                 || Mathf.Abs(finalWater - waterAmount) > 0.01f
                 || Mathf.Abs(finalOil - oilAmount) > 0.01f
@@ -2019,6 +2025,8 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new InvalidOperationException(
                     $"Swap or accounting invariant failed: activeFrames={activeSwapFrames}, "
                     + $"completed={completedSwapCount}, removed={removedDropIds.Count}, "
+                    + $"cancelledSwaps="
+                    + $"{simulation.GetDensitySwapCancellationCountForDiagnostics() - cancellationCountAtTraceStart}, "
                     + $"final bottle water={finalWater:F3}ml/oil={finalOil:F3}ml/"
                     + $"{simulation.GetContainerLiquidAmount(1):F3}ml.");
             }
