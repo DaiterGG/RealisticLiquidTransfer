@@ -294,6 +294,85 @@ internal sealed partial class LiquidSimulation
         return snapshots;
     }
 
+    internal float GetDropDensityForDiagnostics(int id)
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] == id)
+            {
+                return GetDropDensity(drop);
+            }
+        }
+
+        throw new InvalidOperationException($"Could not find diagnostic drop id {id}.");
+    }
+
+    internal float GetDropRadiusForDiagnostics(int id)
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] == id)
+            {
+                return dropRadii[drop];
+            }
+        }
+
+        throw new InvalidOperationException($"Could not find diagnostic drop id {id}.");
+    }
+
+    internal bool TryGetDensitySwapDiagnostics(
+        int id,
+        out bool active,
+        out int partnerId,
+        out float progress,
+        out float speed,
+        out Vector2 visualPosition)
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] != id)
+            {
+                continue;
+            }
+
+            active = IsDensitySwapActive(drop);
+            partnerId = 0;
+            if (active)
+            {
+                var path = densitySwapPaths[drop];
+                for (var other = 0; other < count; other++)
+                {
+                    if (other == drop || !IsDensitySwapActive(other))
+                    {
+                        continue;
+                    }
+
+                    var otherPath = densitySwapPaths[other];
+                    if (otherPath.x == path.z
+                        && otherPath.y == path.w
+                        && otherPath.z == path.x
+                        && otherPath.w == path.y)
+                    {
+                        partnerId = dropIds[other];
+                        break;
+                    }
+                }
+            }
+
+            progress = active ? densitySwapProgress[drop] : 0f;
+            speed = active ? densitySwapSpeeds[drop] : 0f;
+            visualPosition = GetDensitySwapVisualPosition(drop);
+            return true;
+        }
+
+        active = false;
+        partnerId = 0;
+        progress = 0f;
+        speed = 0f;
+        visualPosition = Vector2.zero;
+        return false;
+    }
+
     internal bool SetDropKinematicsForDiagnostics(
         int id,
         Vector2 position,
@@ -314,6 +393,47 @@ internal sealed partial class LiquidSimulation
         }
 
         return false;
+    }
+
+    internal bool SwapDropLiquidsForDiagnostics(int firstId, int secondId)
+    {
+        var firstDrop = -1;
+        var secondDrop = -1;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] == firstId)
+            {
+                firstDrop = drop;
+            }
+            else if (dropIds[drop] == secondId)
+            {
+                secondDrop = drop;
+            }
+        }
+
+        if (firstDrop < 0 || secondDrop < 0)
+        {
+            return false;
+        }
+
+        if (dropVolumes[firstDrop] != dropVolumes[secondDrop]
+            || GetContainerAssignment(containerMemberships[firstDrop])
+                != GetContainerAssignment(containerMemberships[secondDrop])
+            || IsDensitySwapActive(firstDrop)
+            || IsDensitySwapActive(secondDrop))
+        {
+            throw new InvalidOperationException(
+                "Diagnostic liquid swaps require equal-volume, co-owned, inactive drops.");
+        }
+
+        (dropUnitHeads[firstDrop], dropUnitHeads[secondDrop]) =
+            (dropUnitHeads[secondDrop], dropUnitHeads[firstDrop]);
+        (dropUnitTails[firstDrop], dropUnitTails[secondDrop]) =
+            (dropUnitTails[secondDrop], dropUnitTails[firstDrop]);
+        dropColors[firstDrop] = GetDropColor(firstDrop);
+        dropColors[secondDrop] = GetDropColor(secondDrop);
+        graphicsDirty = true;
+        return true;
     }
 
     internal int SeedDropOutsideForDiagnostics(

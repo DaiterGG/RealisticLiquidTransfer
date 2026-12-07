@@ -128,6 +128,15 @@ internal sealed partial class LiquidSimulation
             pendingDensitySwapFirstDrops[pendingCount] = candidateDrop;
             pendingDensitySwapSecondDrops[pendingCount] = higherDensityDrop;
             pendingCount++;
+#if LIQUID_TRANSFER_DIAGNOSTICS
+            DebugLog.Write(
+                $"Density swap started: lowDropId={dropIds[candidateDrop]}, "
+                + $"lowDensity={candidateDensity:F4}, highDropId={dropIds[higherDensityDrop]}, "
+                + $"highDensity={GetDropDensity(higherDensityDrop):F4}, "
+                + $"densityDifference={densityDifference:F4}, densityFactor={densityFactor:F4}, "
+                + $"radius={dropRadii[candidateDrop]:F3}, "
+                + $"referenceRadius={DensitySwapReferenceRadius:F3}, swapSpeed={swapSpeed:F3}.");
+#endif
         }
 
         for (var pair = 0; pair < pendingCount; pair++)

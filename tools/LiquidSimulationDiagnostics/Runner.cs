@@ -51,6 +51,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
+    private const string WaterOilDensitySwapVelocityScenario =
+        "water-oil-inverted-layer-swap-velocity";
     private const string StationaryBottleScenario = "water-bottle-stationary-250-drops";
     private const int StationaryBottleDropCount = 250;
     private const string DropCollisionAssignmentGroupsScenario =
@@ -109,6 +111,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == SyringeCenterBottleScenario)
             {
                 RunSyringeCenterBottleIntakeScenario();
+                return;
+            }
+
+            if (scenario == WaterOilDensitySwapVelocityScenario)
+            {
+                RunWaterOilDensitySwapVelocityScenario();
                 return;
             }
 
@@ -1490,6 +1498,534 @@ public static class LiquidSimulationDiagnosticsRunner
                 : stationaryBottleScenario
                     ? "PASS: stationary full-bottle diagnostic completed; inspect tracked-drop metrics above."
                     : "PASS: full water bottle retained all liquid and settled.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunWaterOilDensitySwapVelocityScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            var repositoryRoot = GetArgument("-repositoryRoot");
+            if (string.IsNullOrWhiteSpace(logPath)
+                || string.IsNullOrWhiteSpace(repositoryRoot))
+            {
+                throw new ArgumentException(
+                    "Expected diagnostic-log and repository-root arguments.");
+            }
+
+            if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
+                || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
+                || !referenceBoundary.HasOpening
+                || !bottleBoundary.HasOpening)
+            {
+                throw new InvalidOperationException(
+                    "Generated coffee or water-bottle boundaries are missing.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = false
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{WaterOilDensitySwapVelocityScenario}' started at {DateTime.Now:O}.");
+
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
+            if (referenceArea <= 0d || bottleArea <= 0d)
+            {
+                throw new InvalidOperationException(
+                    "Could not calculate gameplay container areas.");
+            }
+
+            var screenPixelSize = new Vector2(Screen.width, Screen.height);
+            var uiScale = screenPixelSize.y / 1080f;
+            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid Unity screen dimensions: {screenPixelSize}.");
+            }
+
+            var viewportSize = screenPixelSize / uiScale;
+            screenObject = new GameObject("WaterOilSwapDiagnosticsCanvas", typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            canvasRoot.localScale = Vector3.one * uiScale;
+            var screen = new GameObject(
+                    "WaterOilSwapDiagnosticsScreen",
+                    typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var root = new GameObject(
+                    "WaterOilSwapDiagnosticsRoot",
+                    typeof(RectTransform))
+                .GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var coffeeSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "coffee.png"));
+            var bottleSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(repositoryRoot, "resources", "sprites", "containers", "waterbottle.png"));
+            var receiver = CreateContainer(root, "EmptyCoffeeReceiver", coffeeSpriteSize);
+            var bottle = CreateContainer(root, "WaterOilBottle", bottleSpriteSize);
+            var receiverScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                ReferenceCapacity,
+                ReferenceCapacity,
+                referenceArea,
+                referenceArea,
+                out var calculatedReceiverScale)
+                ? calculatedReceiverScale
+                : throw new InvalidOperationException(
+                    "Could not calculate the coffee receiver scale.");
+            var bottleScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                WaterBottleCapacity,
+                ReferenceCapacity,
+                referenceArea,
+                bottleArea,
+                out var calculatedBottleScale)
+                ? calculatedBottleScale
+                : throw new InvalidOperationException(
+                    "Could not calculate the water-bottle scale.");
+            receiver.localScale = Vector3.one * receiverScale;
+            bottle.localScale = Vector3.one * bottleScale;
+            receiver.localRotation = Quaternion.identity;
+            bottle.localRotation = Quaternion.identity;
+            LiquidContainerLayout.PositionContainersSideBySide(
+                receiver,
+                referenceBoundary.OpeningPosition,
+                bottle,
+                bottleBoundary.OpeningPosition);
+            root.localScale = Vector3.one
+                * LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
+
+            const float waterAmount = 50f;
+            const float oilAmount = 50f;
+            const float totalAmount = waterAmount + oilAmount;
+            var bottleLiquids = new[]
+            {
+                new LiquidProfileEntry("water", waterAmount, new Color(0.16f, 0.5f, 0.95f)),
+                new LiquidProfileEntry("oil", oilAmount, new Color(0.82f, 0.68f, 0.24f))
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                receiver,
+                referenceBoundary.WallCenterlinePoints,
+                ReferenceCapacity,
+                bottle,
+                bottleBoundary.WallCenterlinePoints,
+                WaterBottleCapacity,
+                0f,
+                totalAmount,
+                Array.Empty<LiquidProfileEntry>(),
+                bottleLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true,
+                firstOpeningWidth: referenceBoundary.OpeningWidth,
+                secondOpeningWidth: bottleBoundary.OpeningWidth,
+                firstOpeningLeft: referenceBoundary.OpeningPosition
+                    + Vector2.left * (referenceBoundary.OpeningWidth * 0.5f),
+                firstOpeningRight: referenceBoundary.OpeningPosition
+                    + Vector2.right * (referenceBoundary.OpeningWidth * 0.5f),
+                secondOpeningLeft: bottleBoundary.OpeningPosition
+                    + Vector2.left * (bottleBoundary.OpeningWidth * 0.5f),
+                secondOpeningRight: bottleBoundary.OpeningPosition
+                    + Vector2.right * (bottleBoundary.OpeningWidth * 0.5f));
+            simulation.ConfigureForMinigame(false);
+
+            if (simulation.GetInitialContainerDropCount(0) != 0
+                || simulation.GetInitialContainerDropCount(1) != totalAmount
+                || simulation.Count != totalAmount)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture seeded {simulation.Count} units; expected {totalAmount:F0} "
+                    + "units in the bottle and none in the receiver.");
+            }
+
+            var initialAmounts = new float[2 * simulation.LiquidTypeBufferLength];
+            simulation.GetInitialSimulatedLiquidAmounts(initialAmounts);
+            var initialWater = 0f;
+            var initialOil = 0f;
+            for (var type = 0; type < simulation.LiquidTypeCount; type++)
+            {
+                var liquidId = simulation.GetLiquidId(type);
+                var amount = initialAmounts[simulation.LiquidTypeBufferLength + type];
+                if (liquidId == "water")
+                {
+                    initialWater += amount;
+                }
+                else if (liquidId == "oil")
+                {
+                    initialOil += amount;
+                }
+            }
+
+            if (Mathf.Abs(initialWater - waterAmount) > 0.01f
+                || Mathf.Abs(initialOil - oilAmount) > 0.01f)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture composition was water={initialWater:F3}ml, "
+                    + $"oil={initialOil:F3}ml; expected 50ml each.");
+            }
+
+            const int fixtureSettleSeconds = 3;
+            for (var frame = 0; frame < fixtureSettleSeconds * GameUpdatesPerSecond; frame++)
+            {
+                simulation.Tick(UpdateDeltaTime);
+            }
+
+            var initialDrops = simulation.CaptureDropSnapshots();
+            var lowDensityDrop = default(LiquidDropSnapshot);
+            var highDensityDrop = default(LiquidDropSnapshot);
+            var lowDensity = 0f;
+            var highDensity = 0f;
+            var matchedOffset = Vector2.zero;
+            var bestOffsetDistanceSquared = float.PositiveInfinity;
+            foreach (var firstDrop in initialDrops)
+            {
+                if (firstDrop.ContainerAssignment != 2)
+                {
+                    continue;
+                }
+
+                var firstDensity = simulation.GetDropDensityForDiagnostics(firstDrop.Id);
+                foreach (var secondDrop in initialDrops)
+                {
+                    if (firstDrop.Id == secondDrop.Id
+                        || secondDrop.ContainerAssignment != 2
+                        || firstDrop.Volume != secondDrop.Volume)
+                    {
+                        continue;
+                    }
+
+                    var secondDensity =
+                        simulation.GetDropDensityForDiagnostics(secondDrop.Id);
+                    var highDrop = firstDensity > secondDensity ? firstDrop : secondDrop;
+                    var lowDrop = firstDensity > secondDensity ? secondDrop : firstDrop;
+                    var pairHighDensity = Mathf.Max(firstDensity, secondDensity);
+                    var pairLowDensity = Mathf.Min(firstDensity, secondDensity);
+                    if (pairHighDensity - pairLowDensity <= 0.005f
+                        || highDrop.Position.y >= lowDrop.Position.y)
+                    {
+                        continue;
+                    }
+
+                    var radius = simulation.GetDropRadiusForDiagnostics(lowDrop.Id);
+                    var difference = highDrop.Position - lowDrop.Position;
+                    var targetOffsets = new[]
+                    {
+                        new Vector2(0f, -radius * 2f),
+                        new Vector2(-radius, -radius * 1.7320508f),
+                        new Vector2(radius, -radius * 1.7320508f)
+                    };
+                    foreach (var offset in targetOffsets)
+                    {
+                        var offsetDistanceSquared = (difference - offset).sqrMagnitude;
+                        if (offsetDistanceSquared > radius * radius * 0.85f * 0.85f
+                            || offsetDistanceSquared >= bestOffsetDistanceSquared)
+                        {
+                            continue;
+                        }
+
+                        lowDensityDrop = lowDrop;
+                        highDensityDrop = highDrop;
+                        lowDensity = pairLowDensity;
+                        highDensity = pairHighDensity;
+                        matchedOffset = offset;
+                        bestOffsetDistanceSquared = offsetDistanceSquared;
+                    }
+                }
+            }
+
+            if (lowDensityDrop.Id == 0
+                || !simulation.ContainsContainer(1, lowDensityDrop.Position)
+                || !simulation.ContainsContainer(1, highDensityDrop.Position))
+            {
+                throw new InvalidOperationException(
+                    "Could not find same-volume, adjacent water/oil drops inside the bottle.");
+            }
+
+            if (!simulation.SwapDropLiquidsForDiagnostics(
+                    lowDensityDrop.Id,
+                    highDensityDrop.Id))
+            {
+                throw new InvalidOperationException(
+                    "Could not exchange the selected water/oil compositions.");
+            }
+
+            (lowDensityDrop, highDensityDrop) = (highDensityDrop, lowDensityDrop);
+            matchedOffset = -matchedOffset;
+            var lowStart = lowDensityDrop.Position;
+            var highStart = highDensityDrop.Position;
+            var densityDifference = highDensity - lowDensity;
+            var densityFactor = Mathf.Clamp01(densityDifference / 0.5f);
+            var radiusForPair = simulation.GetDropRadiusForDiagnostics(lowDensityDrop.Id);
+            var expectedSwapSpeed = Mathf.Lerp(60f, 300f, densityFactor)
+                * radiusForPair / LiquidSimulation.DefaultDropRadius;
+            WriteLine(
+                $"Fixture: bottle={totalAmount:F0}ml, water={waterAmount:F0}ml, "
+                + $"oil={oilAmount:F0}ml; inverted pair lowId={lowDensityDrop.Id} "
+                + $"density={lowDensity:F4} at ({lowStart.x:F3},{lowStart.y:F3}), "
+                + $"highId={highDensityDrop.Id} density={highDensity:F4} "
+                + $"at ({highStart.x:F3},{highStart.y:F3}), volume={lowDensityDrop.Volume}ml, "
+                + $"composition swap after {fixtureSettleSeconds}s settling, "
+                + $"pair offset=({matchedOffset.x:F3},{matchedOffset.y:F3}).");
+            WriteLine(
+                $"Expected swap-speed source: densityDifference={densityDifference:F4}, "
+                + $"densityFactor=clamp01(difference/0.5)={densityFactor:F4}, "
+                + $"radius={radiusForPair:F3}, referenceRadius={LiquidSimulation.DefaultDropRadius:F3}, "
+                + $"expectedSwapSpeed=lerp(60,300,factor)*radius/reference="
+                + $"{expectedSwapSpeed:F3} units/s.");
+
+            var trackedIds = new[] { lowDensityDrop.Id, highDensityDrop.Id };
+            var previousPositions = new Dictionary<int, Vector2>();
+            var previousVisualPositions = new Dictionary<int, Vector2>();
+            var previousVisualChangeFrames = new Dictionary<int, int>();
+            var initialSourceOffsets = new Dictionary<int, Vector2>();
+            foreach (var drop in simulation.CaptureDropSnapshots())
+            {
+                var localPosition = GetSourceLocalPosition(root, bottle, drop.Position);
+                previousPositions[drop.Id] = drop.Position;
+                previousVisualPositions[drop.Id] = drop.Position;
+                previousVisualChangeFrames[drop.Id] = 0;
+                initialSourceOffsets[drop.Id] = localPosition;
+            }
+
+            const int durationSeconds = 16;
+            var totalFrames = durationSeconds * GameUpdatesPerSecond;
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumPhysicsVelocity = 0f;
+            var maximumActiveSwapPhysicsVelocity = 0f;
+            var maximumPostSwapPhysicsVelocity = 0f;
+            var maximumVisualVelocity = 0f;
+            var maximumActiveSwapVisualVelocity = 0f;
+            var maximumObservedSwapSpeed = 0f;
+            var activeSwapFrames = 0;
+            var completedSwapCount = 0;
+            var trackedSwapCompleted = false;
+            var previousSwapActive = new Dictionary<int, bool>();
+            var removedDropIds = new HashSet<int>();
+
+            for (var frame = 0; frame <= totalFrames; frame++)
+            {
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime);
+                }
+
+                var currentDrops = new Dictionary<int, LiquidDropSnapshot>();
+                foreach (var drop in simulation.CaptureDropSnapshots())
+                {
+                    currentDrops[drop.Id] = drop;
+                }
+
+                var anyActive = false;
+                foreach (var dropId in trackedIds)
+                {
+                    if (!currentDrops.TryGetValue(dropId, out var drop))
+                    {
+                        removedDropIds.Add(dropId);
+                        WriteLine(
+                            $"frame={frame:D3} t={frame * UpdateDeltaTime:F3}s "
+                            + $"dropId={dropId} removed=true.");
+                        continue;
+                    }
+
+                    if (!simulation.TryGetDensitySwapDiagnostics(
+                            dropId,
+                            out var swapActive,
+                            out var swapPartnerId,
+                            out var progress,
+                            out var swapSpeed,
+                            out var visualPosition))
+                    {
+                        throw new InvalidOperationException(
+                            $"Could not read swap diagnostics for drop {dropId}.");
+                    }
+
+                    var sourceLocal = GetSourceLocalPosition(root, bottle, drop.Position);
+                    var frameMovement = Vector2.Distance(
+                        previousPositions[dropId],
+                        drop.Position);
+                    var sourceRelativeDrift = Vector2.Distance(
+                        initialSourceOffsets[dropId],
+                        sourceLocal);
+                    var visualMovement = Vector2.Distance(
+                        previousVisualPositions[dropId],
+                        visualPosition);
+                    var framesSinceVisualChange =
+                        frame - previousVisualChangeFrames[dropId];
+                    var visualVelocity = visualMovement > 0.0001f
+                        && framesSinceVisualChange > 0
+                        ? visualMovement
+                            / (framesSinceVisualChange * UpdateDeltaTime)
+                        : 0f;
+                    var physicsVelocity = drop.Velocity.magnitude;
+                    var wasActive = previousSwapActive.TryGetValue(dropId, out var activeBefore)
+                        && activeBefore;
+                    if (wasActive && !swapActive)
+                    {
+                        trackedSwapCompleted = true;
+                    }
+
+                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                    maximumSourceRelativeDrift = Mathf.Max(
+                        maximumSourceRelativeDrift,
+                        sourceRelativeDrift);
+                    maximumPhysicsVelocity = Mathf.Max(maximumPhysicsVelocity, physicsVelocity);
+                    maximumVisualVelocity = Mathf.Max(maximumVisualVelocity, visualVelocity);
+                    maximumObservedSwapSpeed = Mathf.Max(maximumObservedSwapSpeed, swapSpeed);
+                    if (swapActive)
+                    {
+                        maximumActiveSwapPhysicsVelocity = Mathf.Max(
+                            maximumActiveSwapPhysicsVelocity,
+                            physicsVelocity);
+                        maximumActiveSwapVisualVelocity = Mathf.Max(
+                            maximumActiveSwapVisualVelocity,
+                            visualVelocity);
+                    }
+                    else if (trackedSwapCompleted)
+                    {
+                        maximumPostSwapPhysicsVelocity = Mathf.Max(
+                            maximumPostSwapPhysicsVelocity,
+                            physicsVelocity);
+                    }
+
+                    anyActive |= swapActive;
+
+                    if (wasActive && !swapActive)
+                    {
+                        if (dropId == trackedIds[0])
+                        {
+                            completedSwapCount++;
+                        }
+                    }
+
+                    if (!wasActive && swapActive)
+                    {
+                        if (swapPartnerId == 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"Could not identify swap partner for drop {dropId}.");
+                        }
+
+                        if (dropId == trackedIds[0] && swapPartnerId != trackedIds[1])
+                        {
+                            WriteLine(
+                                $"Tracked swap pair resolved: selected lowId={trackedIds[0]}, "
+                                + $"selected highId={trackedIds[1]}, actual partnerId={swapPartnerId}.");
+                            trackedIds[1] = swapPartnerId;
+                            if (!currentDrops.ContainsKey(swapPartnerId))
+                            {
+                                throw new InvalidOperationException(
+                                    $"Could not capture swap partner {swapPartnerId}.");
+                            }
+                        }
+                    }
+
+                    previousSwapActive[dropId] = swapActive;
+                    WriteLine(
+                        $"frame={frame:D3} t={frame * UpdateDeltaTime:F3}s "
+                        + $"dropId={dropId} membership=0x{drop.ContainerMemberships:X2} "
+                        + $"accountingOwner={drop.ContainerAssignment} volume={drop.Volume}ml "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"speed={physicsVelocity:F3} frameMovement={frameMovement:F3} "
+                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
+                        + $"sourceDrift={sourceRelativeDrift:F3} removed=false "
+                        + $"swapActive={swapActive} progress={progress:F4} "
+                        + $"swapPartnerId={swapPartnerId} swapSpeed={swapSpeed:F3} visualPosition="
+                        + $"({visualPosition.x:F3},{visualPosition.y:F3}) "
+                        + $"visualSpeed={visualVelocity:F3} composition='{drop.Composition}'.");
+                    previousPositions[dropId] = drop.Position;
+                    if (visualMovement > 0.0001f)
+                    {
+                        previousVisualPositions[dropId] = visualPosition;
+                        previousVisualChangeFrames[dropId] = frame;
+                    }
+                }
+
+                if (anyActive)
+                {
+                    activeSwapFrames++;
+                }
+            }
+
+            WriteLine(
+                $"Observed maxima over {durationSeconds}s: frameMovement={maximumFrameMovement:F3}, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}, "
+                + $"physicsVelocity={maximumPhysicsVelocity:F3}, "
+                + $"activeSwapPhysicsVelocity={maximumActiveSwapPhysicsVelocity:F3}, "
+                + $"postSwapPhysicsVelocity={maximumPostSwapPhysicsVelocity:F3}, "
+                + $"visualVelocity={maximumVisualVelocity:F3}, "
+                + $"activeSwapVisualVelocity={maximumActiveSwapVisualVelocity:F3}, "
+                + $"swapSpeed={maximumObservedSwapSpeed:F3}; "
+                + $"activeSwapFrames={activeSwapFrames}, completedSwapTransitions={completedSwapCount}, "
+                + $"removedTrackedDrops={removedDropIds.Count}.");
+
+            var finalAmounts = new float[2 * simulation.LiquidTypeBufferLength];
+            simulation.GetFinalSimulatedLiquidAmounts(finalAmounts);
+            var finalWater = 0f;
+            var finalOil = 0f;
+            for (var type = 0; type < simulation.LiquidTypeCount; type++)
+            {
+                var liquidId = simulation.GetLiquidId(type);
+                var amount = finalAmounts[simulation.LiquidTypeBufferLength + type];
+                if (liquidId == "water")
+                {
+                    finalWater += amount;
+                }
+                else if (liquidId == "oil")
+                {
+                    finalOil += amount;
+                }
+            }
+
+            if (activeSwapFrames == 0
+                || completedSwapCount == 0
+                || removedDropIds.Count > 0
+                || Mathf.Abs(finalWater - waterAmount) > 0.01f
+                || Mathf.Abs(finalOil - oilAmount) > 0.01f
+                || Mathf.Abs(simulation.GetContainerLiquidAmount(1) - totalAmount) > 0.01f)
+            {
+                throw new InvalidOperationException(
+                    $"Swap or accounting invariant failed: activeFrames={activeSwapFrames}, "
+                    + $"completed={completedSwapCount}, removed={removedDropIds.Count}, "
+                    + $"final bottle water={finalWater:F3}ml/oil={finalOil:F3}ml/"
+                    + $"{simulation.GetContainerLiquidAmount(1):F3}ml.");
+            }
+
+            WriteLine(
+                "PASS: the inverted water/oil pair swapped in the bottle; inspect the per-frame "
+                + "velocity and animation-speed trace above. No motion thresholds were applied.");
         }
         catch (Exception exception)
         {

@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Single')]
     [ValidateSet(
         'water-bottle-single-drop',
+        'water-oil-inverted-layer-swap-velocity',
         'water-bottle-stationary-250-drops',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
@@ -35,6 +36,7 @@ $historyPath = Join-Path $PSScriptRoot 'test-history.md'
 $scenariosToRun = if ($All) {
     @(
         'water-bottle-single-drop',
+        'water-oil-inverted-layer-swap-velocity',
         'water-bottle-stationary-250-drops',
         'drop-collision-assignment-groups',
         'container-pose-carries-drops',
@@ -79,6 +81,7 @@ New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
+    'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',
     'LiquidSimulation.Debug.cs',
