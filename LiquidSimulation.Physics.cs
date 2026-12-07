@@ -1581,6 +1581,11 @@ internal sealed partial class LiquidSimulation
         int assignment,
         int subContainerIndex)
     {
+        if (IsInsideAnyInteriorWall(position))
+        {
+            return false;
+        }
+
         if (assignment == 0)
         {
             return !containers[0].Contains(position)
@@ -1600,6 +1605,19 @@ internal sealed partial class LiquidSimulation
         // Outer-only membership must stay outside the nested container or it is misassigned.
         return containerIndex != nonSubContainerIndex
             || !containers[subContainerIndex].Contains(position);
+    }
+
+    private bool IsInsideAnyInteriorWall(Vector2 position)
+    {
+        foreach (var container in containers)
+        {
+            if (container.IsInsideInteriorWall(position))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool TryGetNearestValidPosition(
@@ -2311,7 +2329,7 @@ internal sealed partial class LiquidSimulation
 
         internal PointClassification Classify(Vector2 point)
         {
-            var inside = Contains(point);
+            var inside = Contains(point) && !IsInsideInteriorWall(point);
             var nearestDistanceSquared = GetNearestDistanceSquared(
                 point,
                 transformedCenterWall);
@@ -2360,13 +2378,8 @@ internal sealed partial class LiquidSimulation
 
         internal bool Contains(Vector2 rootPoint)
         {
-            if (transformedCenterWall.Length < 3
-                || !IsInsidePolygon(rootPoint, transformedCenterWall))
-            {
-                return false;
-            }
-
-            return !IsInsideInteriorWall(rootPoint);
+            return transformedCenterWall.Length >= 3
+                && IsInsidePolygon(rootPoint, transformedCenterWall);
         }
 
         internal bool IsInsideInteriorWall(Vector2 rootPoint)
