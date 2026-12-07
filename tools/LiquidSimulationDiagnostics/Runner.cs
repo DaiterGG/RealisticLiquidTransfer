@@ -1217,15 +1217,15 @@ public static class LiquidSimulationDiagnosticsRunner
             var trackedDropRemoved = false;
             var trackedDropInsideReceiver = false;
             byte trackedDropOwner = 0;
-            var previousContainerInflowTotals = new float[2];
-            var currentContainerInflowTotals = new float[2];
+            var previousContainerInflowAmounts = new float[2];
+            var currentContainerInflowAmounts = new float[2];
             var movementInitialSourcePosition = source.anchoredPosition;
             var maximumFrameInflow = 0f;
             var totalPositiveInflow = 0f;
             var framesWithPositiveInflow = 0;
             if (containerMovementScenario)
             {
-                simulation.GetContainerInflowTotals(previousContainerInflowTotals);
+                simulation.GetContainerInflowAmounts(previousContainerInflowAmounts);
             }
 
             var minimumFunnelWallClearance = float.PositiveInfinity;
@@ -1267,15 +1267,15 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 if (containerMovementScenario)
                 {
-                    simulation.GetContainerInflowTotals(currentContainerInflowTotals);
+                    simulation.GetContainerInflowAmounts(currentContainerInflowAmounts);
                     for (var containerIndex = 0;
-                        containerIndex < currentContainerInflowTotals.Length;
+                        containerIndex < currentContainerInflowAmounts.Length;
                         containerIndex++)
                     {
                         frameInflow += Mathf.Max(
                             0f,
-                            currentContainerInflowTotals[containerIndex]
-                                - previousContainerInflowTotals[containerIndex]);
+                            currentContainerInflowAmounts[containerIndex]
+                                - previousContainerInflowAmounts[containerIndex]);
                     }
 
                     maximumFrameInflow = Mathf.Max(maximumFrameInflow, frameInflow);
@@ -1286,9 +1286,9 @@ public static class LiquidSimulationDiagnosticsRunner
                     }
 
                     Array.Copy(
-                        currentContainerInflowTotals,
-                        previousContainerInflowTotals,
-                        currentContainerInflowTotals.Length);
+                        currentContainerInflowAmounts,
+                        previousContainerInflowAmounts,
+                        currentContainerInflowAmounts.Length);
                 }
 
                 var drops = simulation.CaptureDropSnapshots();
@@ -3655,7 +3655,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var liquidTypeCapacity = simulation.LiquidTypeBufferLength;
             var finalLiquidTypeAmounts = new float[2 * liquidTypeCapacity];
             simulation.GetContainerLiquidAmounts(containerAmounts);
-            simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetContainerInflowAmounts(containerInflows);
             simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
             if (simulation.LiquidTypeCount != 2
                 || simulation.GetLiquidId(0) != "water"
@@ -3718,7 +3718,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 forceDestination: true);
             initialDrops = simulation.CaptureDropSnapshots();
             simulation.GetContainerLiquidAmounts(containerAmounts);
-            simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetContainerInflowAmounts(containerInflows);
             simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
             if (transferredUnits != 1
                 || initialDrops.Length != 2
@@ -3764,9 +3764,10 @@ public static class LiquidSimulationDiagnosticsRunner
             simulation.Tick(2f * UpdateDeltaTime);
             initialDrops = simulation.CaptureDropSnapshots();
             simulation.GetContainerLiquidAmounts(containerAmounts);
-            simulation.GetContainerInflowTotals(containerInflows);
+            simulation.GetContainerInflowAmounts(containerInflows);
             simulation.GetFinalSimulatedLiquidAmounts(finalLiquidTypeAmounts);
             finalDropCounts = simulation.GetFinalContainerDropCounts();
+            var expectedDecayedInflow = Mathf.Exp(-4f * 2f * UpdateDeltaTime);
             if (movedRemainingUnits != 1
                 || initialDrops.Length != 1
                 || simulation.Count != 1
@@ -3774,7 +3775,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 || simulation.GetContainerDropCount(1) != 0
                 || Mathf.Abs(containerAmounts[0] - 1f) > 0.001f
                 || Mathf.Abs(containerAmounts[1]) > 0.001f
-                || Mathf.Abs(containerInflows[0] - 1f) > 0.001f
+                || Mathf.Abs(containerInflows[0] - expectedDecayedInflow) > 0.001f
                 || Mathf.Abs(containerInflows[1]) > 0.001f
                 || Mathf.Abs(finalLiquidTypeAmounts[0] - 1f) > 0.001f
                 || Mathf.Abs(finalLiquidTypeAmounts[1]) > 0.001f

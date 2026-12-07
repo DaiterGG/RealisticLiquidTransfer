@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace RealisticLiquidTransfer;
@@ -9,7 +7,6 @@ internal sealed class LiquidTransferAudioController
     private const float MinimumFillAudioSpeed = 0f;
     private const float MaximumFillAudioSpeed = 1000f;
     private const float DefaultMaximumFillAudioSpeed = 100f;
-    private const float FillAudioWindowDuration = 1f;
     private const float FillAudioFadeStartFillPercent = 0.95f;
     private const float FillAudioEffectStartFillPercent = 0f;
     private const float DefaultFillAudioSpeedAtFull = 0.5f;
@@ -50,26 +47,9 @@ internal sealed class LiquidTransferAudioController
     private const string FillAudioLowPassCutoffAtFullPref =
         "realliquidtransfer.fillaudiolowpasscutoffatfull";
 
-    private readonly struct FillRateSample
-    {
-        internal FillRateSample(int containerIndex, float time, float amount)
-        {
-            ContainerIndex = containerIndex;
-            Time = time;
-            Amount = amount;
-        }
-
-        internal int ContainerIndex { get; }
-        internal float Time { get; }
-        internal float Amount { get; }
-    }
-
     private readonly WaterContainerItem receivingContainer;
     private readonly WaterContainerItem sourceContainer;
     private readonly float[] capacities;
-    private readonly float[] lastContainerInflowTotals = new float[2];
-    private readonly float[] fillRateWindowAmounts = new float[2];
-    private readonly List<FillRateSample> fillRateSamples = new();
     private readonly AudioSource impactAudioSource;
     private readonly AudioSource fillAudioSource;
     private readonly AudioLowPassFilter fillAudioLowPassFilter;
@@ -188,57 +168,16 @@ internal sealed class LiquidTransferAudioController
             MaximumFillAudioLowPassCutoff);
     }
 
-    internal void InitializeInflow(float[] inflowTotals)
+    internal void UpdateFill(float[] inflowAmounts, float[] liquidAmounts)
     {
-        Array.Copy(inflowTotals, lastContainerInflowTotals,
-            Mathf.Min(inflowTotals.Length, lastContainerInflowTotals.Length));
-        fillRateSamples.Clear();
-        Array.Clear(fillRateWindowAmounts, 0, fillRateWindowAmounts.Length);
-    }
-
-    internal void UpdateFill(float currentTime, float[] inflowTotals, float[] liquidAmounts)
-    {
-        for (var containerIndex = 0;
-            containerIndex < fillRateWindowAmounts.Length;
-            containerIndex++)
-        {
-            var enteredAmount = inflowTotals[containerIndex]
-                - lastContainerInflowTotals[containerIndex];
-            if (enteredAmount > 0.001f)
-            {
-                fillRateSamples.Add(
-                    new FillRateSample(containerIndex, currentTime, enteredAmount));
-                fillRateWindowAmounts[containerIndex] += enteredAmount;
-            }
-        }
-
-        var cutoffTime = currentTime - FillAudioWindowDuration;
-        while (fillRateSamples.Count > 0 && fillRateSamples[0].Time < cutoffTime)
-        {
-            var sample = fillRateSamples[0];
-            fillRateWindowAmounts[sample.ContainerIndex] -= sample.Amount;
-            fillRateSamples.RemoveAt(0);
-        }
-
-        for (var containerIndex = 0;
-            containerIndex < fillRateWindowAmounts.Length;
-            containerIndex++)
-        {
-            fillRateWindowAmounts[containerIndex] =
-                Mathf.Max(0f, fillRateWindowAmounts[containerIndex]);
-        }
-
-        Array.Copy(inflowTotals, lastContainerInflowTotals,
-            Mathf.Min(inflowTotals.Length, lastContainerInflowTotals.Length));
-
         if (!fillAudioSource || !fillAudioClip)
         {
             return;
         }
 
         var volume = Mathf.Max(
-            GetFillAudioVolume(0, liquidAmounts),
-            GetFillAudioVolume(1, liquidAmounts));
+            GetFillAudioVolume(0, inflowAmounts, liquidAmounts),
+            GetFillAudioVolume(1, inflowAmounts, liquidAmounts));
         fillAudioSource.volume = volume;
         if (volume > 0f)
         {
@@ -247,7 +186,7 @@ internal sealed class LiquidTransferAudioController
                 fillAudioSource.Play();
             }
 
-            var effectProgress = GetFillAudioEffectProgress(liquidAmounts);
+            var effectProgress = GetFillAudioEffectProgress(inflowAmounts, liquidAmounts);
             fillAudioSource.pitch = Mathf.Lerp(1f, fillAudioSpeedAtFull, effectProgress);
             fillAudioLowPassFilter.cutoffFrequency = Mathf.Lerp(
                 DefaultFillAudioLowPassCutoff,
@@ -262,15 +201,18 @@ internal sealed class LiquidTransferAudioController
         }
     }
 
-    private float GetFillAudioEffectProgress(float[] liquidAmounts)
+    private float GetFillAudioEffectProgress(float[] inflowAmounts, float[] liquidAmounts)
     {
         var loudestContainer = -1;
         var loudestVolume = 0f;
         for (var containerIndex = 0;
-            containerIndex < fillRateWindowAmounts.Length;
+            containerIndex < inflowAmounts.Length;
             containerIndex++)
         {
-            var containerVolume = GetFillAudioVolume(containerIndex, liquidAmounts);
+            var containerVolume = GetFillAudioVolume(
+                containerIndex,
+                inflowAmounts,
+                liquidAmounts);
             if (containerVolume > loudestVolume)
             {
                 loudestContainer = containerIndex;
@@ -289,9 +231,12 @@ internal sealed class LiquidTransferAudioController
         return Mathf.InverseLerp(FillAudioEffectStartFillPercent, 1f, fullness);
     }
 
-    private float GetFillAudioVolume(int containerIndex, float[] liquidAmounts)
+    private float GetFillAudioVolume(
+        int containerIndex,
+        float[] inflowAmounts,
+        float[] liquidAmounts)
     {
-        if (fillRateWindowAmounts[containerIndex] <= minimumFillAudioSpeed
+        if (inflowAmounts[containerIndex] <= minimumFillAudioSpeed
             || IsMiniBarrelContainer(containerIndex))
         {
             return 0f;
@@ -314,7 +259,7 @@ internal sealed class LiquidTransferAudioController
         var speedMultiplier = Mathf.InverseLerp(
             minimumFillAudioSpeed,
             fullVolumeSpeed,
-            fillRateWindowAmounts[containerIndex]);
+            inflowAmounts[containerIndex]);
         return Mathf.Clamp01(speedMultiplier * fillAudioVolumeMultiplier)
             * fullnessMultiplier;
     }

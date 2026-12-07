@@ -139,6 +139,8 @@ internal sealed partial class LiquidSimulation
 
     private sealed class ContainerAmountState
     {
+        private const float InflowDecayRate = 4f;
+        private const float MinimumInflowAmount = 0.01f;
         private readonly int[] dropCounts;
         private readonly float[] milliliterAmounts;
         private readonly int liquidTypeCapacity;
@@ -279,6 +281,23 @@ internal sealed partial class LiquidSimulation
             inflowAmounts[containerIndex] = ClampNonNegativeFinite(
                 (double)inflowAmounts[containerIndex]
                     + ClampNonNegativeFinite(milliliters));
+        }
+
+        internal void DecayInflow(float deltaTime)
+        {
+            if (!initialized)
+            {
+                throw new InvalidOperationException("Container amount state is not initialized.");
+            }
+
+            var decayFactor = Mathf.Exp(-InflowDecayRate * Mathf.Max(0f, deltaTime));
+            for (var container = 0; container < inflowAmounts.Length; container++)
+            {
+                var decayedAmount = inflowAmounts[container] * decayFactor;
+                inflowAmounts[container] = decayedAmount > MinimumInflowAmount
+                    ? decayedAmount
+                    : 0f;
+            }
         }
 
         internal void ResetInflow()
@@ -631,16 +650,16 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyMilliliterAmounts(amounts);
     }
 
-    internal void GetContainerInflowTotals(float[] totals)
+    internal void GetContainerInflowAmounts(float[] amounts)
     {
-        if (totals == null || totals.Length < containers.Length)
+        if (amounts == null || amounts.Length < containers.Length)
         {
             throw new ArgumentException(
                 "The container inflow buffer is too small.",
-                nameof(totals));
+                nameof(amounts));
         }
 
-        containerAmountState.CopyInflowAmounts(totals);
+        containerAmountState.CopyInflowAmounts(amounts);
     }
 
     private float AccumulateLiquidTypeAmounts(
@@ -1366,9 +1385,9 @@ internal sealed partial class LiquidSimulation
                 1f);
         }
 
-        if (destinationContainerIndex >= 0)
+        if (assignedDestinationIndex >= 0)
         {
-            containerAmountState.RecordInflow(destinationContainerIndex, transferredAmount);
+            containerAmountState.RecordInflow(assignedDestinationIndex, transferredAmount);
         }
 
         return transferVolume;

@@ -52,6 +52,8 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+        containerAmountState.DecayInflow(deltaTime);
+
         for (var drop = 0; drop < count; drop++)
         {
             frameStartPositions[drop] = positions[drop];
@@ -1592,6 +1594,7 @@ internal sealed partial class LiquidSimulation
                         liquidAmount,
                         liquidTypeDeltaBuffer,
                         1f);
+                    containerAmountState.RecordInflow(assignment - 1, liquidAmount);
                 }
             }
         }

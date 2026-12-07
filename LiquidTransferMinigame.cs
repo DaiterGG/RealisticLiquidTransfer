@@ -19,7 +19,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private Vector2 originalHandSize;
     private bool originalPreserveAspect;
     private LiquidTransferAudioController liquidTransferAudio;
-    private readonly float[] currentContainerInflowTotals = new float[2];
+    private readonly float[] currentContainerInflowAmounts = new float[2];
     private readonly float[] currentContainerLiquidAmounts = new float[2];
     private bool warnedMissingSimulation;
     private float fitScale;
@@ -237,8 +237,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         InitializeSyringeHandlePositions();
         liquidSimulation.ConfigureForMinigame(false);
         InitializeDebugOptions();
-        liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
-        liquidTransferAudio.InitializeInflow(currentContainerInflowTotals);
         DebugLog.Write(
             $"Minigame started: receiver center-wall points={receivingContainer.CenterWallPoints.Length}, "
             + $"source center-wall points={sourceContainer.CenterWallPoints.Length}, fitScale={fitScale:F3}, "
@@ -435,10 +433,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         UpdateDebugContainerLines();
         liquidSimulation.Tick(Time.unscaledDeltaTime);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
-        liquidSimulation.GetContainerInflowTotals(currentContainerInflowTotals);
+        liquidSimulation.GetContainerInflowAmounts(currentContainerInflowAmounts);
         liquidTransferAudio.UpdateFill(
-            Time.unscaledTime,
-            currentContainerInflowTotals,
+            currentContainerInflowAmounts,
             currentContainerLiquidAmounts);
     }
 
