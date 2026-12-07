@@ -202,15 +202,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 NeverMixLiquidsWithSameDensitySetting.IsEnabled);
         liquidSimulation.HighSpeedDropCollisionDetected +=
             liquidTransferAudio.PlaySplashOnDropCollision;
-        liquidSimulation.WallRecoveryPushSpeed = WallRecoveryPushSpeedSetting.Value;
-        liquidSimulation.WallContactOffset = WallContactOffsetSetting.Value;
-        liquidSimulation.DensitySwapSupportContactTolerance =
-            DensitySwapSupportToleranceSetting.Value;
-        liquidSimulation.DensitySwapActivationVelocityThreshold =
-            DensitySwapActivationVelocityThresholdSetting.Value;
-        liquidSimulation.DensitySwapMinimumSpeed = DensitySwapMinimumSpeedSetting.Value;
-        liquidSimulation.DensitySwapMaximumSpeed = DensitySwapMaximumSpeedSetting.Value;
-        liquidSimulation.DropCollisionPasses = DropCollisionPassesSetting.Value;
         if (leftFunnelSide)
         {
             leftFunnelSide.transform.SetAsLastSibling();
