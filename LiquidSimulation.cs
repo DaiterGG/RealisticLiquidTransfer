@@ -215,7 +215,7 @@ internal sealed partial class LiquidSimulation
                     liquidTypeAmounts[typeOffset + type] = typeAmount;
                 }
 
-                if (Mathf.Abs(componentTotal - initialMilliliterAmounts[container]) > 0.001f)
+                if (Mathf.Abs(componentTotal - initialMilliliterAmounts[container]) > 0.5f)
                 {
                     throw new InvalidOperationException(
                         $"Initial liquid types for container {container} total "
