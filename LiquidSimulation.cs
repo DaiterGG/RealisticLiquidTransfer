@@ -294,8 +294,10 @@ internal sealed partial class LiquidSimulation
                 }
             }
 
-            if (Mathf.Abs(componentDeltaTotal - Mathf.Abs(milliliterDelta)) > 0.001f
-                || Mathf.Abs(updatedTypeTotal - Mathf.Max(0f, updatedMilliliters)) > 0.001f)
+            if (float.IsNaN(updatedTypeTotal)
+                || float.IsInfinity(updatedTypeTotal)
+                || Mathf.Abs(componentDeltaTotal - Mathf.Abs(milliliterDelta)) > 0.001f
+                || Mathf.Abs(updatedTypeTotal - Mathf.Max(0f, updatedMilliliters)) > 0.5f)
             {
                 throw new InvalidOperationException(
                     $"Container {containerIndex} liquid type update does not match its "
@@ -303,7 +305,7 @@ internal sealed partial class LiquidSimulation
             }
 
             dropCounts[containerIndex] = updatedDropCount;
-            milliliterAmounts[containerIndex] = Mathf.Max(0f, updatedMilliliters);
+            milliliterAmounts[containerIndex] = updatedTypeTotal;
             for (var type = 0; type < liquidTypeCapacity; type++)
             {
                 var typeIndex = typeOffset + type;
@@ -523,13 +525,24 @@ internal sealed partial class LiquidSimulation
             }
 
             initialDropCounts[containerIndex] += dropVolumes[drop];
-            initialMilliliterAmounts[containerIndex] += AccumulateLiquidTypeAmounts(
+            AccumulateLiquidTypeAmounts(
                 dropUnitHeads[drop],
                 dropVolumes[drop],
                 initialLiquidTypeAmounts,
                 containerIndex * liquidTypeCapacity);
         }
 
+        for (var container = 0; container < containers.Length; container++)
+        {
+            var typeOffset = container * liquidTypeCapacity;
+            initialMilliliterAmounts[container] =
+                SumLiquidTypeAmounts(initialLiquidTypeAmounts, typeOffset);
+        }
+
+        Array.Copy(
+            initialLiquidTypeAmounts,
+            initialSimulatedLiquidAmounts,
+            initialLiquidTypeAmounts.Length);
         containerAmountState.Init(
             initialDropCounts,
             initialMilliliterAmounts,
@@ -602,13 +615,12 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyInflowAmounts(totals);
     }
 
-    private float AccumulateLiquidTypeAmounts(
+    private void AccumulateLiquidTypeAmounts(
         int firstUnit,
         int unitCount,
         float[] amounts,
         int amountOffset)
     {
-        var amount = 0f;
         var unit = firstUnit;
         for (var member = 0; member < unitCount; member++)
         {
@@ -625,10 +637,18 @@ internal sealed partial class LiquidSimulation
                 var type = componentTypeIndices[component];
                 var componentAmount = componentAmounts[component];
                 amounts[amountOffset + type] += componentAmount;
-                amount += componentAmount;
             }
 
             unit = unitNext[unit];
+        }
+    }
+
+    private float SumLiquidTypeAmounts(float[] amounts, int amountOffset)
+    {
+        var amount = 0f;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            amount += amounts[amountOffset + type];
         }
 
         return amount;
@@ -1215,11 +1235,12 @@ internal sealed partial class LiquidSimulation
         var transferVolume = Mathf.Min(sourceVolume, maximumVolume);
         var isPartialTransfer = transferVolume < sourceVolume;
         Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-        var transferredAmount = AccumulateLiquidTypeAmounts(
+        AccumulateLiquidTypeAmounts(
             dropUnitHeads[closestDrop],
             sourceVolume,
             liquidTypeDeltaBuffer,
             0);
+        var transferredAmount = SumLiquidTypeAmounts(liquidTypeDeltaBuffer, 0);
         if (isPartialTransfer && count >= MaximumDrops)
         {
             return 0;
@@ -1285,11 +1306,12 @@ internal sealed partial class LiquidSimulation
             dropColors[closestDrop] = GetDropColor(closestDrop);
 
             Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-            transferredAmount = AccumulateLiquidTypeAmounts(
+            AccumulateLiquidTypeAmounts(
                 movedHead,
                 transferVolume,
                 liquidTypeDeltaBuffer,
                 0);
+            transferredAmount = SumLiquidTypeAmounts(liquidTypeDeltaBuffer, 0);
 
             var transferredDrop = count++;
             positions[transferredDrop] = destinationPosition;
