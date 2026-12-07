@@ -23,6 +23,7 @@ internal readonly struct LiquidProfileEntry
 internal sealed partial class LiquidSimulation
 {
     private const int MaximumDrops = 20000;
+    internal const bool DefaultNeverMixLiquidsWithSameDensity = false;
     internal const float DefaultDropRadius = 12f * 0.7368063f;
     internal const int MinimumDropRadiusTenths = 40;
     internal const int MaximumDropRadiusTenths = 160;
@@ -38,6 +39,7 @@ internal sealed partial class LiquidSimulation
     private const float DensityContribution = 1.2f;
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
+    private readonly bool neverMixLiquidsWithSameDensity;
     private const int DropsPerGraphic = 4096;
     private const byte FirstContainerMembership = 1;
     private const byte SecondContainerMembership = 2;
@@ -395,10 +397,12 @@ internal sealed partial class LiquidSimulation
         Vector2 firstOpeningRight = default,
         Vector2 secondOpeningLeft = default,
         Vector2 secondOpeningRight = default,
-        float funnelWallHalfWidth = 0f)
+        float funnelWallHalfWidth = 0f,
+        bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity)
     {
         this.root = root;
         this.headless = headless;
+        this.neverMixLiquidsWithSameDensity = neverMixLiquidsWithSameDensity;
         ValidateOpeningWidth(firstOpeningWidth, nameof(firstOpeningWidth));
         ValidateOpeningWidth(secondOpeningWidth, nameof(secondOpeningWidth));
         if (funnelWallPoints != null && funnelWallPoints.Length != FunnelGeometry.WallPointCount)
@@ -828,7 +832,8 @@ internal sealed partial class LiquidSimulation
             var groupEnd = cursor;
             var lastAvailableEntry = -1;
             while (groupEnd < profile.Length
-                && liquidTypeDensities[typeIndices[order[groupEnd]]] == layerDensity)
+                && liquidTypeDensities[typeIndices[order[groupEnd]]] == layerDensity
+                && (!neverMixLiquidsWithSameDensity || groupEnd == cursor))
             {
                 var amountIndex = profileOffset + order[groupEnd];
                 if (remainingProfileAmounts[amountIndex] > 0.00001f)
@@ -902,6 +907,13 @@ internal sealed partial class LiquidSimulation
         if (cursor >= profile.Length)
         {
             return 0f;
+        }
+
+        if (neverMixLiquidsWithSameDensity)
+        {
+            return Mathf.Max(
+                0f,
+                remainingProfileAmounts[profileOffset + order[cursor]]);
         }
 
         var density = liquidTypeDensities[typeIndices[order[cursor]]];
@@ -1491,6 +1503,18 @@ internal sealed partial class LiquidSimulation
         var cursor = 0;
         while (cursor < profile.Length)
         {
+            if (neverMixLiquidsWithSameDensity)
+            {
+                count += Mathf.CeilToInt(profile[order[cursor]].Amount - 0.00001f);
+                if (count >= MaximumDrops)
+                {
+                    return MaximumDrops;
+                }
+
+                cursor++;
+                continue;
+            }
+
             var density = liquidTypeDensities[typeIndices[order[cursor]]];
             var layerAmount = 0f;
             while (cursor < profile.Length

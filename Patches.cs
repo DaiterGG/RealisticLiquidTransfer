@@ -403,6 +403,29 @@ internal static class NoLiquidLossSetting
     }
 }
 
+internal static class NeverMixLiquidsWithSameDensitySetting
+{
+    internal const string Name = "realliquidtransfer.nevermixliquidswithsamedensity";
+    internal const string Label = "[Liquid] Never mix liquids with same density";
+    internal const string Description =
+        "Seed liquids with the same density into separate drops instead of blending them.";
+
+    internal static bool IsEnabled
+    {
+        get
+        {
+            var setting = Settings.Get<SettingBool>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 internal static class WallRecoveryPushSpeedSetting
 {
     internal const string Name = "realliquidtransfer.wallrecoverypushspeed";
@@ -595,6 +618,18 @@ internal static class LiquidTransferSettingsPatch
             {
                 name = UnlockQuickLiquidTransferSetting.Name,
                 value = false,
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!__result.Exists(
+                setting => setting != null
+                    && setting.name == NeverMixLiquidsWithSameDensitySetting.Name))
+        {
+            __result.Add(new SettingBool
+            {
+                name = NeverMixLiquidsWithSameDensitySetting.Name,
+                value = LiquidSimulation.DefaultNeverMixLiquidsWithSameDensity,
                 category = Setting.SettingCategory.Game
             });
         }
@@ -819,6 +854,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name + "dsc", StringComparison.Ordinal))
         {
             __result = NoLiquidLossSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + NeverMixLiquidsWithSameDensitySetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = NeverMixLiquidsWithSameDensitySetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + NeverMixLiquidsWithSameDensitySetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = NeverMixLiquidsWithSameDensitySetting.Description;
         }
         else if (string.Equals(
                      __result,

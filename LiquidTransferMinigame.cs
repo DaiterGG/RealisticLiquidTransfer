@@ -197,7 +197,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             firstOpeningLeft: receivingContainer.LeftOpeningPoint,
             firstOpeningRight: receivingContainer.RightOpeningPoint,
             secondOpeningLeft: sourceContainer.LeftOpeningPoint,
-            secondOpeningRight: sourceContainer.RightOpeningPoint);
+            secondOpeningRight: sourceContainer.RightOpeningPoint,
+            neverMixLiquidsWithSameDensity:
+                NeverMixLiquidsWithSameDensitySetting.IsEnabled);
         liquidSimulation.WallRecoveryPushSpeed = WallRecoveryPushSpeedSetting.Value;
         liquidSimulation.WallContactOffset = WallContactOffsetSetting.Value;
         liquidSimulation.DensitySwapSupportContactTolerance =
