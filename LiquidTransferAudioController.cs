@@ -8,7 +8,7 @@ internal sealed class LiquidTransferAudioController
     private const float MaximumFillAudioSpeed = 1000f;
     private const float DefaultMaximumFillAudioSpeed = 100f;
     private const float SplashCollisionSpeedThreshold = 400f;
-    private const float SplashPlaybackChance = 0.35f;
+    private const float SplashPlaybackChance = 0.01f;
     private const int MaximumConcurrentSplashSounds = 3;
     private const int SplashAudioClipCount = 8;
     private const string SplashAudioAddressPrefix = "Liquid.Splash";
