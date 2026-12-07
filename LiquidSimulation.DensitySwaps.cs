@@ -57,6 +57,69 @@ internal sealed partial class LiquidSimulation
         }
     }
 
+    internal void CancelDensitySwapsAtHalfway()
+    {
+        var updated = false;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (!densitySwapActive[drop])
+            {
+                continue;
+            }
+
+            var path = densitySwapPaths[drop];
+            var partner = -1;
+            for (var other = 0; other < count; other++)
+            {
+                if (other == drop || !densitySwapActive[other])
+                {
+                    continue;
+                }
+
+                var otherPath = densitySwapPaths[other];
+                if (otherPath.x == path.z
+                    && otherPath.y == path.w
+                    && otherPath.z == path.x
+                    && otherPath.w == path.y)
+                {
+                    partner = other;
+                    break;
+                }
+            }
+
+            if (partner < 0)
+            {
+                throw new System.InvalidOperationException(
+                    $"Could not find the active density-swap partner for drop {dropIds[drop]}.");
+            }
+
+            if (partner < drop)
+            {
+                continue;
+            }
+
+            if (densitySwapProgress[drop] < 0.5f)
+            {
+                var currentPosition = positions[drop];
+                positions[drop] = positions[partner];
+                positions[partner] = currentPosition;
+            }
+
+            previousPositions[drop] = positions[drop];
+            previousPositions[partner] = positions[partner];
+            velocities[drop] = Vector2.zero;
+            velocities[partner] = Vector2.zero;
+            ResetDensitySwapState(drop);
+            ResetDensitySwapState(partner);
+            updated = true;
+        }
+
+        if (updated)
+        {
+            graphicsDirty = true;
+        }
+    }
+
     private void TryStartDensitySwaps()
     {
         if (count < 2)
