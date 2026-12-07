@@ -130,6 +130,12 @@ internal sealed partial class LiquidSimulation
         for (var i = 0; i < count; i++)
         {
             previousPositions[i] = positions[i];
+            if (IsDensitySwapActive(i))
+            {
+                velocities[i] = Vector2.zero;
+                continue;
+            }
+
             velocities[i].y -= Gravity * GravityMultiplier * deltaTime;
             velocities[i] *= velocityRampRatio;
             velocities[i] *= DropDamping;
@@ -151,6 +157,12 @@ internal sealed partial class LiquidSimulation
 
         for (var drop = 0; drop < count; drop++)
         {
+            if (IsDensitySwapActive(drop))
+            {
+                velocities[drop] = Vector2.zero;
+                continue;
+            }
+
             velocities[drop] = (positions[drop] - previousPositions[drop]) / deltaTime;
         }
 
