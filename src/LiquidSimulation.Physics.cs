@@ -1392,9 +1392,7 @@ internal sealed partial class LiquidSimulation
             {
                 var container = containers[containerIndex];
                 if ((memberships & (1 << containerIndex)) == 0
-                    && !ContainerShape.IsInsidePolygon(
-                        positions[drop],
-                        container.TransformedCenterWall))
+                    && !container.Contains(positions[drop]))
                 {
                     continue;
                 }
@@ -2474,6 +2472,10 @@ internal sealed partial class LiquidSimulation
         internal bool Contains(Vector2 rootPoint)
         {
             return transformedCenterWall.Length >= 3
+                && rootPoint.x >= Minimum.x
+                && rootPoint.x <= Maximum.x
+                && rootPoint.y >= Minimum.y
+                && rootPoint.y <= Maximum.y
                 && IsInsidePolygon(rootPoint, transformedCenterWall);
         }
 

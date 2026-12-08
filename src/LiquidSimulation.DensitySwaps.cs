@@ -519,8 +519,7 @@ internal sealed partial class LiquidSimulation
                         || densitySwapActive[neighbor]
                         || containerMemberships[neighbor] == 0
                         || GetContainerAssignment(containerMemberships[neighbor]) != assignment
-                        || dropVolumes[neighbor] != dropVolumes[drop]
-                        || !containers[containerIndex].Contains(positions[neighbor]))
+                        || dropVolumes[neighbor] != dropVolumes[drop])
                     {
                         continue;
                     }
@@ -529,6 +528,11 @@ internal sealed partial class LiquidSimulation
                     if ((difference - above).sqrMagnitude > maximumOffsetSquared
                         && (difference - aboveLeft).sqrMagnitude > maximumOffsetSquared
                         && (difference - aboveRight).sqrMagnitude > maximumOffsetSquared)
+                    {
+                        continue;
+                    }
+
+                    if (!containers[containerIndex].Contains(positions[neighbor]))
                     {
                         continue;
                     }
