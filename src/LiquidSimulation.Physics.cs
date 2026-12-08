@@ -217,7 +217,7 @@ internal sealed partial class LiquidSimulation
                 group,
                 first,
                 cellRadius: 2);
-            Array.Sort(dropCollisionCandidates, 0, candidateCount);
+            SortDropCollisionCandidates(candidateCount);
             for (var candidateIndex = 0;
                 candidateIndex < candidateCount;
                 candidateIndex++)
@@ -426,7 +426,7 @@ internal sealed partial class LiquidSimulation
                         break;
                     }
 
-                    Array.Sort(dropCollisionCandidates, 0, candidateCount);
+                    SortDropCollisionCandidates(candidateCount);
                     var resolvedCollision = false;
                     for (var candidateIndex = 0;
                         candidateIndex < candidateCount;
@@ -576,6 +576,45 @@ internal sealed partial class LiquidSimulation
         }
 
         return candidateCount;
+    }
+
+    private void SortDropCollisionCandidates(int candidateCount)
+    {
+        for (var root = candidateCount / 2 - 1; root >= 0; root--)
+        {
+            SiftDownDropCollisionCandidates(root, candidateCount);
+        }
+
+        for (var end = candidateCount - 1; end > 0; end--)
+        {
+            var candidate = dropCollisionCandidates[end];
+            dropCollisionCandidates[end] = dropCollisionCandidates[0];
+            dropCollisionCandidates[0] = candidate;
+            SiftDownDropCollisionCandidates(0, end);
+        }
+    }
+
+    private void SiftDownDropCollisionCandidates(int root, int length)
+    {
+        while (root < length / 2)
+        {
+            var child = root * 2 + 1;
+            if (child + 1 < length
+                && dropCollisionCandidates[child + 1] > dropCollisionCandidates[child])
+            {
+                child++;
+            }
+
+            if (dropCollisionCandidates[root] >= dropCollisionCandidates[child])
+            {
+                return;
+            }
+
+            var candidate = dropCollisionCandidates[root];
+            dropCollisionCandidates[root] = dropCollisionCandidates[child];
+            dropCollisionCandidates[child] = candidate;
+            root = child;
+        }
     }
 
     private void UpdateDropCollisionGridCell(int drop)
