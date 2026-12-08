@@ -12,7 +12,7 @@ Set-StrictMode -Version Latest
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $unityProjectPath = Join-Path $repositoryRoot 'unity-shader-project'
 $generatedDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidProfiling'
-$sourceRoot = $repositoryRoot
+$sourceRoot = Join-Path $repositoryRoot 'src'
 $resultDirectory = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     Join-Path $repositoryRoot 'obj\liquid-simulation-profiling'
 }

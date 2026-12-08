@@ -29,6 +29,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$sourceRoot = Join-Path $repositoryRoot 'src'
 $unityProjectPath = Join-Path $repositoryRoot 'unity-shader-project'
 $generatedDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidDiagnostics'
 $outputDirectory = Join-Path $repositoryRoot 'obj\liquid-simulation-diagnostics'
@@ -96,7 +97,7 @@ $generatedFiles = @()
 try {
     foreach ($sourceFile in $sourceFiles) {
         $destination = Join-Path $generatedDirectory (Split-Path -Leaf $sourceFile)
-        $source = Get-Content -LiteralPath (Join-Path $repositoryRoot $sourceFile) -Raw
+        $source = Get-Content -LiteralPath (Join-Path $sourceRoot $sourceFile) -Raw
         $source = "#define LIQUID_TRANSFER_DIAGNOSTICS`r`n" + $source
         $source = [regex]::Replace(
             $source,
