@@ -318,7 +318,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     radius);
                 float ringWidth = max(
                     0.08,
-                    0.34 + (ringSeed - 0.5) * 0.52 * saturate(ringVariation));
+                    0.34 + (ringSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
                 float fuzzyHalo = smoothstep(
                     edgeRadius - 0.035,
                     edgeRadius + 0.025,
@@ -327,7 +327,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         edgeRadius + 0.06,
                         edgeRadius + ringWidth,
                         radius))
-                    * lerp(0.2, 0.9, grain);
+                    * lerp(0.72, 1.0, grain);
                 float innerRim = 1.0 - smoothstep(
                     0.05,
                     0.2,
@@ -336,10 +336,15 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float3(0.018, 0.14, 0.16),
                     float3(0.05, 0.34, 0.36),
                     saturate((1.0 - radius) * 0.6 + innerRim * 0.25));
-                float outputAlpha = saturate(max(core, fuzzyHalo * 0.78)) * alpha;
+                float centerNoise = frac(sin(dot(
+                    floor(position * 18.0 + ringSeed * 19.0),
+                    float2(127.1, 311.7))) * 43758.5453);
+                float centerBrightness = 0.72 + centerNoise * 0.56 + grain * 0.18;
+                coreColor *= centerBrightness;
+                float outputAlpha = saturate(max(core, fuzzyHalo * 0.98)) * alpha;
                 float3 outputColor = lerp(
                     coreColor,
-                    float3(0.74, 0.69, 0.54),
+                    float3(0.98, 0.98, 0.95),
                     saturate(fuzzyHalo));
                 return float4(outputColor, outputAlpha);
             }

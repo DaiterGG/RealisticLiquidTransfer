@@ -18,6 +18,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
+    private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
     private const float DefaultMoldRingVariationSliderValue = 400f;
     private const float DefaultMoldCircleCoverageSliderValue = 1000f;
@@ -1063,7 +1064,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private void SetMoldRingVariationSliderValue(float sliderValue, bool savePreference)
     {
-        moldRingWidthVariation = Mathf.Clamp01(sliderValue / MoldSliderMaximum);
+        moldRingWidthVariation = Mathf.Clamp(
+            sliderValue / MoldSliderMaximum,
+            0f,
+            MoldRingVariationSliderMaximum / MoldSliderMaximum);
         liquidSimulation?.ApplyMoldVisualSettings(
             moldRingWidthVariation,
             moldCircleCoverage);
@@ -1075,7 +1079,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (moldRingVariationValueText)
         {
             moldRingVariationValueText.text =
-                $"{moldRingWidthVariation * 100f:F0}%";
+                $"{sliderValue / 10f:F0}%";
         }
     }
 
@@ -1576,14 +1580,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             parent,
             "MoldRingVariationSlider",
             groupCenter,
-            MoldSliderMaximum,
+            MoldRingVariationSliderMaximum,
             savedValue,
             OnMoldRingVariationSliderChanged);
         SetMoldRingVariationSliderValue(slider.value, false);
         CreateText(
             parent,
             "MoldRingVariationRange",
-            "0% (uniform)  -  100% (maximum variation)",
+            "0% (uniform)  -  300% (extreme width variation)",
             12,
             new Color(0.63f, 0.76f, 0.84f),
             new Vector2(0f, groupCenter - 34f),

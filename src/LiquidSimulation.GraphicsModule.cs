@@ -575,7 +575,10 @@ internal sealed partial class LiquidSimulation
         float ringWidthVariation,
         float circleCoverage)
     {
-        moldRingWidthVariation = Mathf.Clamp01(ringWidthVariation);
+        moldRingWidthVariation = Mathf.Clamp(
+            ringWidthVariation,
+            0f,
+            3f);
         moldCircleCoverage = Mathf.Clamp01(circleCoverage);
         surfaceGraphic?.SetMoldRingWidthVariation(moldRingWidthVariation);
     }
