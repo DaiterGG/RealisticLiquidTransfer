@@ -304,43 +304,15 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float ringVariation)
             {
                 float2 position = uv * 2.0 - 1.0;
-                float doubleMode = step(ringSeed, 0.22);
-                float pairSeedA = frac(sin(ringSeed * 91.7 + 17.0) * 43758.5453);
-                float pairSeedB = frac(sin(ringSeed * 73.3 + 41.0) * 24634.6345);
-                float pairSeedC = frac(sin(ringSeed * 53.1 + 29.0) * 56445.2341);
-                float pairSeedD = frac(sin(ringSeed * 37.9 + 11.0) * 13821.5327);
-                float leftScale = lerp(0.64, 0.78, pairSeedA);
-                float rightScale = lerp(0.6, 0.8, pairSeedB);
-                float pairOffset = lerp(0.12, 0.18, pairSeedC);
-                float verticalOffset = (pairSeedD - 0.5) * 0.13;
-                float2 leftCenter = float2(-pairOffset, -verticalOffset);
-                float2 rightCenter = float2(pairOffset, verticalOffset);
-                float2 leftPosition = (position - leftCenter) / leftScale;
-                float2 rightPosition = (position - rightCenter) / rightScale;
-                float useRightCircle = step(
-                    dot(rightPosition, rightPosition),
-                    dot(leftPosition, leftPosition));
-                float2 pairedPosition = lerp(
-                    leftPosition,
-                    rightPosition,
-                    useRightCircle);
-                float2 shapePosition = lerp(position, pairedPosition, doubleMode);
-                float leftShapeSeed = frac(ringSeed + pairSeedD * 0.41);
-                float rightShapeSeed = frac(ringSeed + pairSeedB * 0.63 + 0.37);
-                float pairedShapeSeed = lerp(
-                    leftShapeSeed,
-                    rightShapeSeed,
-                    useRightCircle);
-                float shapeSeed = lerp(ringSeed, pairedShapeSeed, doubleMode);
-                float radius = length(shapePosition);
+                float radius = length(position);
                 float grain = frac(sin(dot(
-                    floor(shapePosition * 64.0 + shapeSeed * 13.0),
+                    floor(position * 64.0),
                     float2(127.1, 311.7))) * 43758.5453);
-                float angle = atan2(shapePosition.y, shapePosition.x);
-                float edgeNoise = sin(angle * 2.7 + shapeSeed * 6.28318) * 0.065
-                    + sin(angle * 5.0 - shapeSeed * 9.0) * 0.038
-                    + sin(angle * 9.0 + shapeSeed * 4.0) * 0.018
-                    + (grain - 0.5) * 0.035;
+                float angle = atan2(position.y, position.x);
+                float edgeNoise = sin(angle * 3.0 + ringSeed * 6.28318) * 0.045
+                    + sin(angle * 5.0 - ringSeed * 9.0) * 0.026
+                    + sin(angle * 9.0 + ringSeed * 4.0) * 0.012
+                    + (grain - 0.5) * 0.025;
                 float edgeRadius = 0.86 + edgeNoise;
                 float core = 1.0 - smoothstep(
                     edgeRadius - 0.075,
@@ -348,7 +320,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     radius);
                 float ringWidth = max(
                     0.08,
-                    0.34 + (shapeSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
+                    0.34 + (ringSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
                 float fuzzyHalo = smoothstep(
                     edgeRadius - 0.035,
                     edgeRadius + 0.025,
@@ -362,12 +334,22 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     0.05,
                     0.2,
                     abs(radius - (edgeRadius - 0.09)));
-                float3 coreColor = lerp(
+                float coreBlend = saturate((1.0 - radius) * 0.6 + innerRim * 0.25);
+                float3 tealCoreColor = lerp(
                     float3(0.018, 0.14, 0.16),
                     float3(0.05, 0.34, 0.36),
-                    saturate((1.0 - radius) * 0.6 + innerRim * 0.25));
+                    coreBlend);
+                float3 brownCoreColor = lerp(
+                    float3(0.16, 0.055, 0.012),
+                    float3(0.42, 0.18, 0.04),
+                    coreBlend);
+                float brownCenter = 1.0 - step(0.3, ringSeed);
+                float3 coreColor = lerp(
+                    tealCoreColor,
+                    brownCoreColor,
+                    brownCenter);
                 float centerNoise = frac(sin(dot(
-                    floor(shapePosition * 18.0 + shapeSeed * 19.0),
+                    floor(position * 18.0 + ringSeed * 19.0),
                     float2(127.1, 311.7))) * 43758.5453);
                 float centerBrightness = 0.72 + centerNoise * 0.56 + grain * 0.18;
                 coreColor *= centerBrightness;
@@ -376,38 +358,6 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     coreColor,
                     float3(0.98, 0.98, 0.95),
                     saturate(fuzzyHalo));
-                float2 pairAxis = normalize(rightCenter - leftCenter);
-                float2 pairTangent = float2(-pairAxis.y, pairAxis.x);
-                float pairDistance = length(rightCenter - leftCenter);
-                float leftRadius = leftScale * 0.86;
-                float rightRadius = rightScale * 0.86;
-                float dividerCenter = pairDistance * 0.5
-                    * (leftScale - rightScale)
-                    / max(leftScale + rightScale, 0.001);
-                float separatorAlong = dot(position, pairTangent);
-                float separatorNoise = sin(
-                    separatorAlong * 11.0 + ringSeed * 6.28318) * 0.018
-                    + sin(separatorAlong * 23.0 - ringSeed * 8.0) * 0.009;
-                float separatorDistance = abs(
-                    dot(position, pairAxis) - dividerCenter - separatorNoise);
-                float separatorLimit = sqrt(max(
-                    min(leftRadius, rightRadius) * min(leftRadius, rightRadius)
-                        - pairDistance * pairDistance * 0.25,
-                    0.0)) * 0.9;
-                float separatorLine = 1.0 - smoothstep(
-                    0.02 + pairSeedA * 0.012,
-                    0.07 + pairSeedA * 0.02,
-                    separatorDistance);
-                float separatorEnds = 1.0 - smoothstep(
-                    separatorLimit * 0.82,
-                    separatorLimit,
-                    abs(separatorAlong));
-                float separator = separatorLine * separatorEnds * doubleMode;
-                outputColor = lerp(
-                    outputColor,
-                    float3(1.0, 1.0, 1.0),
-                    separator);
-                outputAlpha = max(outputAlpha, separator * alpha);
                 return float4(outputColor, outputAlpha);
             }
 
