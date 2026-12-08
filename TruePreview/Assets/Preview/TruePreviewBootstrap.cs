@@ -42,11 +42,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     };
     private static readonly LiquidLayer[] SevenLiquidJarContents =
     {
-        new LiquidLayer(100f, Ketchup),
-        new LiquidLayer(100f, Mercury),
-        new LiquidLayer(100f, Mold),
-        new LiquidLayer(100f, Oil),
-        new LiquidLayer(100f, DirtyWater)
+        new LiquidLayer(143f, Ketchup),
+        new LiquidLayer(143f, Mercury),
+        new LiquidLayer(143f, Mold),
+        new LiquidLayer(143f, Oil),
+        new LiquidLayer(142f, DirtyWater)
     };
     private static readonly PreviewScenario[] Scenarios =
     {
@@ -117,17 +117,17 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new PreviewScenario(
             "jug-seven-liquids-1000ml",
             "1,000 ml jar: seven liquids",
-            "Start with 100 ml each of Lumalgae, water, ketchup, mercury, mold, oil, and dirty water "
-                + "in the 1,000 ml jar; transfer them into the empty bottle.",
+            "Start with 143 ml each of Lumalgae, water, ketchup, mercury, mold, and oil, plus "
+                + "142 ml dirty water (1,000 ml total) in the jar; transfer into the empty bottle.",
             "waterbottle",
             500f,
             0f,
             Water,
             "emptyjar",
             1000f,
-            100f,
+            143f,
             Lumalgae,
-            sourceSecondaryAmount: 100f,
+            sourceSecondaryAmount: 143f,
             sourceSecondaryLiquid: Water,
             sourceAdditionalLiquids: SevenLiquidJarContents,
             neverMixLiquidsWithSameDensity: true),
