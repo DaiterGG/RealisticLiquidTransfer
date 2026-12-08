@@ -145,9 +145,17 @@ local function readSliderSettings()
         local key, textValue = line:match("^([%w_]+)=([%d%.]+)$")
         local value = tonumber(textValue)
         if key and value and value == value and value < math.huge then
-            settings[key] = key == "liquid_count"
-                and math.max(1, math.floor(value))
-                or clamp(value, 0, 1)
+            if key == "liquid_count" then
+                settings[key] = math.max(1, math.floor(value))
+            elseif key == "drop_count" then
+                settings[key] = clamp(
+                    math.floor(value),
+                    0,
+                    Simulation.maxDropCount
+                )
+            else
+                settings[key] = clamp(value, 0, 1)
+            end
         end
     end
     return settings
@@ -160,6 +168,7 @@ local function saveSliderSettings()
 
     local settings = {
         size = (simulation.dropRadius - 4) / 38,
+        drop_count = #simulation.drops,
         borderOpacity = borderOpacityInfluence,
         neighborAlpha = neighborAlphaInfluence / 5,
         colorLeak = colorLeakInfluence / 5,
@@ -191,9 +200,10 @@ local function saveSliderSettings()
 
     local lines = {}
     for _, key in ipairs(keys) do
-        local value = key == "liquid_count"
-            and settings[key]
-            or clamp(settings[key], 0, 1)
+        local value = settings[key]
+        if key ~= "liquid_count" and key ~= "drop_count" then
+            value = clamp(value, 0, 1)
+        end
         lines[#lines + 1] = key .. "=" .. string.format("%.6f", value)
     end
 
@@ -532,6 +542,12 @@ local function controlLayout()
         neighborAlpha = { labelX = 43, x = 150, y = height - 112, width = 140 },
         colorLeak = { labelX = 355, x = 445, y = height - 112, width = 180 },
         spawnInfo = { x = 150, y = height - 82 },
+        dropCount = {
+            labelX = 43,
+            x = 150,
+            y = height - 48,
+            width = math.max(70, math.min(380, love.graphics.getWidth() - 250)),
+        },
         spinButton = { x = 390, y = height - 170, width = 126, height = 18 },
     }
 end
@@ -730,6 +746,8 @@ local function setControlValue(control, x)
         bubbleParameters[parameter.key] = parameterValue
     elseif control.kind == "size" then
         simulation:setDropRadius(4 + value * 38)
+    elseif control.kind == "dropCount" then
+        simulation:setDropCount(value * value * Simulation.maxDropCount)
     elseif control.kind == "borderOpacity" then
         borderOpacityInfluence = value
     elseif control.kind == "neighborAlpha" then
@@ -836,6 +854,14 @@ local function controlAt(x, y)
         and x <= colorLeakSlider.x + colorLeakSlider.width + 6
     then
         return { kind = "colorLeak", slider = colorLeakSlider }
+    end
+
+    local dropCountSlider = layout.dropCount
+    if math.abs(y - dropCountSlider.y) <= 11
+        and x >= dropCountSlider.x - 6
+        and x <= dropCountSlider.x + dropCountSlider.width + 6
+    then
+        return { kind = "dropCount", slider = dropCountSlider }
     end
 
 end
@@ -959,7 +985,11 @@ function love.load()
             and 1 + math.floor(normalizedIndex * (#Simulation.liquidCatalog - 1) + 0.5)
             or Simulation.defaultLiquidIndices[(kind - 1) % #Simulation.defaultLiquidIndices + 1]
     end
-    simulation = Simulation.new(tankBounds(), selectedLiquidIndices)
+    simulation = Simulation.new(
+        tankBounds(),
+        selectedLiquidIndices,
+        savedSettings.drop_count
+    )
     loadFieldShader()
     loadResolveShader()
     reloadShader()
@@ -1232,6 +1262,20 @@ function love.draw()
         layout.colorLeak.y - 7
     )
 
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print("Drops in field", layout.dropCount.labelX, layout.dropCount.y - 7)
+    drawSlider(
+        layout.dropCount,
+        math.sqrt(#simulation.drops / Simulation.maxDropCount),
+        { 0.42, 0.82, 0.66 }
+    )
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print(
+        string.format("%d / %d", #simulation.drops, Simulation.maxDropCount),
+        layout.dropCount.x + layout.dropCount.width + 8,
+        layout.dropCount.y - 7
+    )
+
     local liquid = selectedLiquid
     local rowY = layout.spawnInfo.y
     love.graphics.setColor(1, 1, 1, 1)
@@ -1345,7 +1389,7 @@ function love.keypressed(key)
             selectedKind = newKind
             saveSliderSettings()
         else
-            status = "Maximum of 75 liquid slots reached"
+            status = "Maximum of 3 liquid slots reached"
         end
     elseif key == "-" or key == "kp-" then
         if simulation:removeTypeLiquid(selectedKind) then
@@ -1388,7 +1432,7 @@ function love.mousepressed(x, y, button)
                         selectedKind = newSlot
                         changed = true
                     else
-                        status = "Maximum of 75 liquid slots reached"
+                        status = "Maximum of 3 liquid slots reached"
                     end
                 end
                 if changed then

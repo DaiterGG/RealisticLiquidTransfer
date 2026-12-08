@@ -3,14 +3,15 @@ Simulation.__index = Simulation
 
 Simulation.liquidCatalog = require("liquid_catalog")
 
-local DROP_COUNT = 198
 local GRAVITY = 430
 local SORT_STRENGTH = 1900
 local FIXED_STEP = 1 / 60
 local RESTITUTION = 0.08
 
 Simulation.defaultDropRadius = 30
-Simulation.maxLiquidTypes = 75
+Simulation.maxLiquidTypes = 3
+Simulation.defaultDropCount = 1980
+Simulation.maxDropCount = 10000
 
 local liquidIndexById = {}
 for index, liquid in ipairs(Simulation.liquidCatalog) do
@@ -26,16 +27,21 @@ local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
-function Simulation.new(bounds, selectedLiquidIndices)
+function Simulation.new(bounds, selectedLiquidIndices, dropCount)
     selectedLiquidIndices = selectedLiquidIndices or Simulation.defaultLiquidIndices
     if #selectedLiquidIndices > Simulation.maxLiquidTypes then
-        error("At most 75 liquid types are supported")
+        error("At most 3 liquid types are supported")
     end
     local self = setmetatable({
         bounds = bounds,
         drops = {},
         accumulator = 0,
         dropRadius = Simulation.defaultDropRadius,
+        dropCount = math.floor(clamp(
+            dropCount or Simulation.defaultDropCount,
+            0,
+            Simulation.maxDropCount
+        )),
         types = {},
         selectedLiquidIndices = {},
     }, Simulation)
@@ -59,6 +65,35 @@ function Simulation:setDropRadius(radius)
         drop.x = clamp(drop.x, self.bounds.left + drop.radius, self.bounds.right - drop.radius)
         drop.y = clamp(drop.y, self.bounds.top + drop.radius, self.bounds.bottom - drop.radius)
     end
+end
+
+function Simulation:setDropCount(count)
+    if type(count) ~= "number" then
+        return false
+    end
+
+    count = math.floor(clamp(count, 0, Simulation.maxDropCount) + 0.5)
+    local currentCount = #self.drops
+    if count < currentCount then
+        for index = currentCount, count + 1, -1 do
+            self.drops[index] = nil
+        end
+    elseif count > currentCount then
+        local bounds = self.bounds
+        local width = math.max(0, bounds.right - bounds.left - self.dropRadius * 2)
+        local height = math.max(0, bounds.bottom - bounds.top - self.dropRadius * 2)
+        for index = currentCount + 1, count do
+            local kind = (index - 1) % #self.types + 1
+            self:addDrop(
+                kind,
+                bounds.left + self.dropRadius + love.math.random() * width,
+                bounds.top + self.dropRadius + love.math.random() * height
+            )
+        end
+    end
+
+    self.dropCount = #self.drops
+    return true
 end
 
 function Simulation:setTypeLiquid(kind, catalogIndex)
@@ -131,6 +166,7 @@ function Simulation:removeTypeLiquid(kind)
         end
     end
     self.drops = remainingDrops
+    self.dropCount = #self.drops
     return true
 end
 
@@ -148,8 +184,8 @@ function Simulation:reset(bounds)
     self.accumulator = 0
 
     local kinds = {}
-    local countPerType = math.floor(DROP_COUNT / #self.types)
-    local remainder = DROP_COUNT % #self.types
+    local countPerType = math.floor(self.dropCount / #self.types)
+    local remainder = self.dropCount % #self.types
     for kind in ipairs(self.types) do
         local count = countPerType + (kind <= remainder and 1 or 0)
         for _ = 1, count do
@@ -204,6 +240,7 @@ function Simulation:addDrop(kind, x, y)
         vx = love.math.random() * 24 - 12,
         vy = 0,
     }
+    self.dropCount = #self.drops
     return true
 end
 
