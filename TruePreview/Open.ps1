@@ -77,7 +77,22 @@ if ([string]::IsNullOrWhiteSpace($UnityEditorPath) -or
 }
 
 $unity = Get-Command 'unity' -ErrorAction Stop
-& $unity.Source projects open $PSScriptRoot --editor-path $UnityEditorPath
+$buildDirectory = Join-Path $PSScriptRoot 'Build'
+$playerPath = Join-Path $buildDirectory 'TruePreview.exe'
+New-Item -ItemType Directory -Path $buildDirectory -Force | Out-Null
+
+& $unity.Source build $PSScriptRoot `
+    --target StandaloneWindows64 `
+    --execute-method RealisticLiquidTransfer.TruePreview.Editor.TruePreviewBuild.BuildWindowsPlayer `
+    --output $playerPath `
+    --editor-path $UnityEditorPath `
+    --allow-dirty-build `
+    --no-provenance
 if ($LASTEXITCODE -ne 0) {
-    throw "Unity failed to open the preview project with exit code $LASTEXITCODE."
+    throw "Unity failed to build the standalone preview with exit code $LASTEXITCODE."
+}
+
+& $unity.Source build run $PSScriptRoot --build-path $playerPath
+if ($LASTEXITCODE -ne 0) {
+    throw "Unity failed to launch the standalone preview with exit code $LASTEXITCODE."
 }
