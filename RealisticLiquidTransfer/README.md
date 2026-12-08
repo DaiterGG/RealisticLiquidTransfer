@@ -8,8 +8,6 @@
 
 Adds minigames for liquid transfer and draining
 
-wip but playable, sill a bit laggy, not tested with other mods
-
 Let me know if anything is broken
 
 Source code: github.com/DaiterGG/RealisticLiquidTransfer

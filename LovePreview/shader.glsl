@@ -48,7 +48,6 @@ extern number bubbleRimInner;
 extern number bubbleRimEdge;
 extern number bubbleRimDarkening;
 
-
 // ------------------------------------------------------------
 // BUBBLE
 // ------------------------------------------------------------
@@ -110,13 +109,42 @@ vec4 renderBubble(vec4 vertexColor, vec2 screenCoords)
 // DENSITY
 // ------------------------------------------------------------
 
-number getDensity(vec2 uv)
+number getFieldDensity(vec2 uv)
 {
     return clamp(
         Texel(densityField, uv).r,
         0.0,
         1.0
     );
+}
+
+number getDensity(vec2 uv)
+{
+    return getFieldDensity(uv);
+}
+
+number getSurfaceDensity(vec2 uv)
+{
+    vec2 texel = fieldTexelSize;
+    number center = getDensity(uv);
+    number left = getDensity(uv - vec2(texel.x, 0.0));
+    number right = getDensity(uv + vec2(texel.x, 0.0));
+    number down = getDensity(uv - vec2(0.0, texel.y));
+    number up = getDensity(uv + vec2(0.0, texel.y));
+    number northEast = getDensity(uv + texel);
+    number southWest = getDensity(uv - texel);
+    number southEast = getDensity(uv + vec2(texel.x, -texel.y));
+    number northWest = getDensity(uv + vec2(-texel.x, texel.y));
+    number diagonal = northEast + southWest + southEast + northWest;
+
+    number density = center * 0.25
+        + (left + right + down + up) * 0.125
+        + diagonal * 0.0625;
+    number neighborPeak = max(
+        max(max(left, right), max(down, up)),
+        max(max(northEast, southWest), max(southEast, northWest))
+    );
+    return clamp(max(density, neighborPeak * 0.72), 0.0, 1.0);
 }
 
 
@@ -264,7 +292,8 @@ vec3 getLiquidMaterialFlags(number liquidIndex)
 vec3 shadeMercury(
     vec3 normal,
     number movement,
-    number edge
+    number edge,
+    number density
 )
 {
     vec3 lightDirection = normalize(vec3(-0.45, 0.65, 0.8));
@@ -285,6 +314,7 @@ vec3 shadeMercury(
         shapedCycleBrightness,
         clamp(mercuryCycleStrength, 0.0, 1.0)
     );
+    cycleBrightness = max(cycleBrightness, density * 0.4);
     vec3 blackColor = vec3(mercuryBlackR, mercuryBlackG, mercuryBlackB)
         * mercuryBlackLevel;
     vec3 whiteColor = vec3(mercuryWhiteR, mercuryWhiteG, mercuryWhiteB)
@@ -294,6 +324,8 @@ vec3 shadeMercury(
         whiteColor,
         cycleBrightness
     );
+    number densityBlackness = smoothstep(0.35, 0.85, density) * 0.45;
+    chrome = mix(chrome, blackColor, densityBlackness);
     number edgeReflection = max(fresnel, clamp(edge * 0.68, 0.0, 1.0));
     number chromeHighlight = (
         max(reflection, fresnel * 0.45) * mercuryReflection
@@ -342,7 +374,7 @@ vec4 effect(
         0.0,
         1.0
     );
-    number density = getDensity(uv);
+    number density = getSurfaceDensity(uv);
     vec4 densitySample = Texel(densityField, uv);
     vec2 velocity = clamp(
         densitySample.gb / max(densitySample.r, 0.0001),
@@ -434,11 +466,10 @@ vec4 effect(
         secondWeight
     );
     vec3 materialFlags = getLiquidMaterialFlags(firstLiquid);
-
-    number leftDensity = getDensity(uv - vec2(fieldTexelSize.x, 0.0));
-    number rightDensity = getDensity(uv + vec2(fieldTexelSize.x, 0.0));
-    number downDensity = getDensity(uv - vec2(0.0, fieldTexelSize.y));
-    number upDensity = getDensity(uv + vec2(0.0, fieldTexelSize.y));
+    number leftDensity = getSurfaceDensity(uv - vec2(fieldTexelSize.x, 0.0));
+    number rightDensity = getSurfaceDensity(uv + vec2(fieldTexelSize.x, 0.0));
+    number downDensity = getSurfaceDensity(uv - vec2(0.0, fieldTexelSize.y));
+    number upDensity = getSurfaceDensity(uv + vec2(0.0, fieldTexelSize.y));
     vec2 gradient = vec2(
         rightDensity - leftDensity,
         upDensity - downDensity
@@ -496,7 +527,7 @@ vec4 effect(
     ) * velocityLength;
     vec4 result = vec4(
         liquidColor.rgb,
-        vertexColor.a * liquidColor.a * step(0.5, density)
+        vertexColor.a * liquidColor.a * smoothstep(0.42, 0.58, density)
     );
 
     if (materialFlags.y > 0.5)
@@ -508,7 +539,8 @@ vec4 effect(
         result.rgb = shadeMercury(
             normal,
             movement,
-            edge
+            edge,
+            density
         );
     }
     else

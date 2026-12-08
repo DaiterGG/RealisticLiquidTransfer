@@ -3,10 +3,11 @@
 ## v0.3.0
 
 - (fix) funnel from being uncraftable
-- complete physics redesign
-- new shader system with transparency and dentsity and liquid specific shaders
-- faster swap mechanic (+ depend on density)
+- complete redesign of collision system
+- new shader system with transparency and density and liquid specific shaders
+- faster swap mechanic (+ depend on density )
 - slower performance and no drop splitting (for now)
+- audio settings (sliders)
 
 ## v0.2.0
 
