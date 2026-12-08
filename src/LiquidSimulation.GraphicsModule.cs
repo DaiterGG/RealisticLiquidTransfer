@@ -518,10 +518,31 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+        if (surfaceShaderEnabled)
+        {
+            foreach (var graphic in moldGraphics)
+            {
+                if (graphic.enabled)
+                {
+                    graphic.enabled = false;
+                }
+            }
+
+            return;
+        }
+
         var typeIndex = GetMoldTypeIndex();
         if (typeIndex < 0)
         {
             return;
+        }
+
+        foreach (var graphic in moldGraphics)
+        {
+            if (!graphic.enabled)
+            {
+                graphic.enabled = true;
+            }
         }
 
         for (var drop = 0; drop < count; drop++)
@@ -533,11 +554,7 @@ internal sealed partial class LiquidSimulation
             }
 
             moldPositions[drop] = GetDensitySwapVisualPosition(drop);
-            var sizeVariation = Mathf.Lerp(
-                0.75f,
-                1.25f,
-                HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
-            moldRadii[drop] = dropRadii[drop] * sizeVariation;
+            moldRadii[drop] = GetMoldDropRadius(drop);
             moldAlphas[drop] = 1f;
         }
 
@@ -561,12 +578,15 @@ internal sealed partial class LiquidSimulation
     private void UpdateComputeGraphics()
     {
         BuildDropLiquidFractions();
+        var moldType = GetMoldTypeIndex();
         for (var i = 0; i < count; i++)
         {
             var position = densitySwapVisualPositions[i];
             var velocity = IsDensitySwapActive(i) ? Vector2.zero : velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
-            computeDropRadii[i] = dropRadii[i];
+            computeDropRadii[i] = moldType >= 0 && DropContainsLiquidType(i, moldType)
+                ? GetMoldDropRadius(i)
+                : dropRadii[i];
             computeDropOpacities[i] = dropColors[i].w;
         }
 
@@ -629,6 +649,16 @@ internal sealed partial class LiquidSimulation
             (densityTextureHeight + 7) / 8,
             1);
     }
+
+    private float GetMoldDropRadius(int drop)
+    {
+        var sizeVariation = Mathf.Lerp(
+            0.75f,
+            1.25f,
+            HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
+        return dropRadii[drop] * sizeVariation;
+    }
+
     private void BuildDropLiquidFractions()
     {
         var typeStride = Mathf.Max(1, liquidTypeCount);
