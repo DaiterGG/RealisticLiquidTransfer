@@ -20,6 +20,7 @@ internal sealed partial class LiquidSimulation
 
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
     private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
+    private readonly List<LiquidBubbleGraphic> moldGraphics = new List<LiquidBubbleGraphic>();
     private readonly Dictionary<int, BubbleMotionState> bubbleMotionStates =
         new Dictionary<int, BubbleMotionState>();
     private readonly HashSet<int> activeBubbleDropIds = new HashSet<int>();
@@ -27,10 +28,14 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] bubblePositions = new Vector2[MaximumDrops];
     private readonly float[] bubbleRadii = new float[MaximumDrops];
     private readonly float[] bubbleAlphas = new float[MaximumDrops];
+    private readonly Vector2[] moldPositions = new Vector2[MaximumDrops];
+    private readonly float[] moldRadii = new float[MaximumDrops];
+    private readonly float[] moldAlphas = new float[MaximumDrops];
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;
     private int specialBubbleTypeIndex = int.MinValue;
+    private int moldTypeIndex = int.MinValue;
     private RenderTexture densityRenderTexture;
     private RenderTexture opacityRenderTexture;
     private RenderTexture liquidTopRenderTexture;
@@ -195,6 +200,13 @@ internal sealed partial class LiquidSimulation
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
         }
 
+        if (LiquidShaderAssets.SurfaceMaterial)
+        {
+            var moldMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
+            moldMaterial.SetFloat("_BubbleMode", 3f);
+            surfaceGraphic.SetMoldMaterial(moldMaterial);
+        }
+
         surfaceGraphic.raycastTarget = false;
         surfaceGraphic.enabled = false;
         rect.SetAsFirstSibling();
@@ -245,6 +257,30 @@ internal sealed partial class LiquidSimulation
 
             bubbleRect.SetAsLastSibling();
             bubbleGraphics.Add(bubbleGraphic);
+
+            var moldGraphic = new GameObject(
+                $"MoldDrops{i}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(LiquidBubbleGraphic)).GetComponent<LiquidBubbleGraphic>();
+            var moldRect = moldGraphic.rectTransform;
+            moldRect.SetParent(root, false);
+            moldRect.anchorMin = new Vector2(0.5f, 0.5f);
+            moldRect.anchorMax = new Vector2(0.5f, 0.5f);
+            moldRect.pivot = new Vector2(0.5f, 0.5f);
+            moldRect.sizeDelta = new Vector2(width, height);
+            moldRect.anchoredPosition = screenCenter;
+            moldGraphic.color = Color.white;
+            moldGraphic.raycastTarget = false;
+            moldGraphic.enabled = false;
+            if (surfaceGraphic.MoldMaterial)
+            {
+                moldGraphic.SetBubbleMaterial(surfaceGraphic.MoldMaterial);
+                moldGraphic.enabled = true;
+            }
+
+            moldRect.SetAsLastSibling();
+            moldGraphics.Add(moldGraphic);
         }
 
         DebugLog.Write(
@@ -465,6 +501,7 @@ internal sealed partial class LiquidSimulation
     private void UpdateGraphics()
     {
         UpdateDensitySwapVisualPositions();
+        UpdateMoldGraphics();
         if (!surfaceShaderEnabled || !useComputeRendering)
         {
             UpdateIndividualDropGraphics();
@@ -472,6 +509,53 @@ internal sealed partial class LiquidSimulation
         }
 
         UpdateComputeGraphics();
+    }
+
+    private void UpdateMoldGraphics()
+    {
+        if (moldGraphics.Count == 0)
+        {
+            return;
+        }
+
+        var typeIndex = GetMoldTypeIndex();
+        if (typeIndex < 0)
+        {
+            return;
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (!DropContainsLiquidType(drop, typeIndex))
+            {
+                moldAlphas[drop] = 0f;
+                continue;
+            }
+
+            moldPositions[drop] = GetDensitySwapVisualPosition(drop);
+            var sizeVariation = Mathf.Lerp(
+                0.75f,
+                1.25f,
+                HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
+            moldRadii[drop] = dropRadii[drop] * sizeVariation;
+            moldAlphas[drop] = 1f;
+        }
+
+        var screenCenter = new Vector2(
+            (minimumScreenX + maximumScreenX) * 0.5f,
+            (minimumScreenY + maximumScreenY) * 0.5f);
+        for (var i = 0; i < moldGraphics.Count; i++)
+        {
+            var start = i * DropsPerGraphic;
+            var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
+            moldGraphics[i].SetBubbles(
+                moldPositions,
+                moldRadii,
+                moldAlphas,
+                start,
+                length,
+                screenCenter);
+        }
     }
 
     private void UpdateComputeGraphics()
@@ -707,6 +791,29 @@ internal sealed partial class LiquidSimulation
         return specialBubbleTypeIndex;
     }
 
+    private int GetMoldTypeIndex()
+    {
+        if (moldTypeIndex != int.MinValue)
+        {
+            return moldTypeIndex;
+        }
+
+        moldTypeIndex = -1;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            if (string.Equals(
+                liquidIds[type],
+                "mold",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                moldTypeIndex = type;
+                break;
+            }
+        }
+
+        return moldTypeIndex;
+    }
+
     private bool DropContainsLiquidType(int drop, int typeIndex)
     {
         for (var unit = dropUnitHeads[drop]; unit >= 0; unit = unitNext[unit])
@@ -791,6 +898,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     private ComputeBuffer liquidTypeColorBuffer;
     private Material surfaceMaterial;
     private Material bubbleMaterial;
+    private Material moldMaterial;
     private Vector2 tankSize;
     private Vector2 fieldTexelSize;
     private Vector2 atlasGrid;
@@ -848,6 +956,13 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     {
         bubbleMaterial = material;
     }
+
+    internal void SetMoldMaterial(Material material)
+    {
+        moldMaterial = material;
+    }
+
+    internal Material MoldMaterial => moldMaterial;
 
     private void ApplySurfaceTextures()
     {
@@ -972,6 +1087,12 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         {
             Destroy(bubbleMaterial);
             bubbleMaterial = null;
+        }
+
+        if (moldMaterial)
+        {
+            Destroy(moldMaterial);
+            moldMaterial = null;
         }
 
         base.OnDestroy();
