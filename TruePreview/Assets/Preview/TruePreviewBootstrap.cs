@@ -11,6 +11,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
     private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
+    private const string OpacityTransitionWidthPreference =
+        "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
+    private const float OpacityTransitionWidthSliderMaximum = 1000f;
     private static readonly LiquidPreset Water =
         new LiquidPreset("water", "Water", new Color(0.20f, 0.64f, 0.95f, 0.86f));
     private static readonly LiquidPreset Oil =
@@ -341,6 +344,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text statusText;
     private Text scenarioDescriptionText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
+    private Text opacityTransitionWidthValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
     private float fitScale;
@@ -423,6 +427,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         LiquidShaderAssets.Unload();
+        PlayerPrefs.Save();
 
         foreach (var sprite in ContainerSpriteCache.Values)
         {
@@ -546,6 +551,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(340f, 30f),
             ToggleSurfaceShaders,
             new Vector2(210f, 42f));
+        CreateOpacityTransitionWidthSlider(footer);
         UpdateSurfaceShaderButton();
     }
 
@@ -1186,6 +1192,59 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
+    private void OnOpacityTransitionWidthSliderChanged(float sliderValue)
+    {
+        SetOpacityTransitionWidthSliderValue(sliderValue, true);
+    }
+
+    private void SetOpacityTransitionWidthSliderValue(float sliderValue, bool savePreference)
+    {
+        var width = OpacityTransitionWidthFromSliderValue(sliderValue);
+        if (liquidSimulation != null)
+        {
+            liquidSimulation.ApplyOpacityTransitionWidth(width);
+        }
+        else
+        {
+            LiquidSimulation.SetOpacityTransitionWidth(width);
+        }
+
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(OpacityTransitionWidthPreference, sliderValue);
+        }
+
+        if (opacityTransitionWidthValueText)
+        {
+            opacityTransitionWidthValueText.text = width.ToString("G3");
+        }
+    }
+
+    private static float OpacityTransitionWidthFromSliderValue(float sliderValue)
+    {
+        var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumOpacityTransitionWidth);
+        var maximumExponent = Mathf.Log10(LiquidSimulation.MaximumOpacityTransitionWidth);
+        var normalizedValue = Mathf.Clamp01(
+            sliderValue / OpacityTransitionWidthSliderMaximum);
+        return Mathf.Pow(
+            10f,
+            Mathf.Lerp(minimumExponent, maximumExponent, normalizedValue));
+    }
+
+    private static float OpacityTransitionWidthToSliderValue(float width)
+    {
+        var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumOpacityTransitionWidth);
+        var maximumExponent = Mathf.Log10(LiquidSimulation.MaximumOpacityTransitionWidth);
+        var normalizedValue = (
+            Mathf.Log10(Mathf.Clamp(
+                width,
+                LiquidSimulation.MinimumOpacityTransitionWidth,
+                LiquidSimulation.MaximumOpacityTransitionWidth))
+            - minimumExponent)
+            / (maximumExponent - minimumExponent);
+        return normalizedValue * OpacityTransitionWidthSliderMaximum;
+    }
+
     private static Sprite LoadContainerSprite(string spriteName)
     {
         if (ContainerSpriteCache.TryGetValue(spriteName, out var cachedSprite) && cachedSprite)
@@ -1434,6 +1493,113 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return button;
     }
 
+    private void CreateOpacityTransitionWidthSlider(RectTransform parent)
+    {
+        CreateText(
+            parent,
+            "OpacityTransitionWidthLabel",
+            "Opacity transition width",
+            14,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(530f, 30f),
+            new Vector2(160f, 24f),
+            TextAnchor.MiddleRight);
+        opacityTransitionWidthValueText = CreateText(
+            parent,
+            "OpacityTransitionWidthValue",
+            string.Empty,
+            14,
+            Color.white,
+            new Vector2(865f, 30f),
+            new Vector2(80f, 24f),
+            TextAnchor.MiddleLeft);
+
+        var sliderObject = new GameObject(
+            "OpacityTransitionWidthSlider",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Slider));
+        var slider = sliderObject.GetComponent<UnityEngine.UI.Slider>();
+        var sliderRect = slider.GetComponent<RectTransform>();
+        sliderRect.SetParent(parent, false);
+        sliderRect.anchorMin = new Vector2(0.5f, 0.5f);
+        sliderRect.anchorMax = new Vector2(0.5f, 0.5f);
+        sliderRect.pivot = new Vector2(0.5f, 0.5f);
+        sliderRect.anchoredPosition = new Vector2(720f, 30f);
+        sliderRect.sizeDelta = new Vector2(200f, 20f);
+
+        var background = new GameObject(
+                "Background",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        background.transform.SetParent(sliderRect, false);
+        background.rectTransform.anchorMin = Vector2.zero;
+        background.rectTransform.anchorMax = Vector2.one;
+        background.rectTransform.offsetMin = Vector2.zero;
+        background.rectTransform.offsetMax = Vector2.zero;
+        background.color = new Color(0.16f, 0.22f, 0.27f, 1f);
+        background.raycastTarget = true;
+
+        var fillArea = CreateRect(sliderRect, "Fill Area");
+        fillArea.anchorMin = Vector2.zero;
+        fillArea.anchorMax = Vector2.one;
+        fillArea.offsetMin = new Vector2(8f, 6f);
+        fillArea.offsetMax = new Vector2(-8f, -6f);
+        var fill = new GameObject(
+                "Fill",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        fill.transform.SetParent(fillArea, false);
+        fill.rectTransform.anchorMin = Vector2.zero;
+        fill.rectTransform.anchorMax = Vector2.one;
+        fill.rectTransform.offsetMin = Vector2.zero;
+        fill.rectTransform.offsetMax = Vector2.zero;
+        fill.color = new Color(0.28f, 0.78f, 0.86f, 1f);
+        fill.raycastTarget = false;
+
+        var handleArea = CreateRect(sliderRect, "Handle Slide Area");
+        handleArea.anchorMin = Vector2.zero;
+        handleArea.anchorMax = Vector2.one;
+        handleArea.offsetMin = new Vector2(8f, 0f);
+        handleArea.offsetMax = new Vector2(-8f, 0f);
+        var handle = new GameObject(
+                "Handle",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        handle.transform.SetParent(handleArea, false);
+        handle.rectTransform.anchorMin = new Vector2(0f, 0f);
+        handle.rectTransform.anchorMax = new Vector2(0f, 1f);
+        handle.rectTransform.sizeDelta = new Vector2(14f, 0f);
+        handle.color = Color.white;
+        handle.raycastTarget = true;
+
+        slider.minValue = 0f;
+        slider.maxValue = OpacityTransitionWidthSliderMaximum;
+        slider.direction =
+            UnityEngine.UI.Slider.Direction.LeftToRight;
+        slider.fillRect = fill.rectTransform;
+        slider.handleRect = handle.rectTransform;
+        slider.targetGraphic = handle;
+        slider.navigation = new Navigation
+        {
+            mode = Navigation.Mode.None
+        };
+        slider.value = PlayerPrefs.GetFloat(
+            OpacityTransitionWidthPreference,
+            OpacityTransitionWidthToSliderValue(
+                LiquidSimulation.DefaultOpacityTransitionWidth));
+        slider.onValueChanged.AddListener(
+            OnOpacityTransitionWidthSliderChanged);
+        SetOpacityTransitionWidthSliderValue(
+            slider.value,
+            false);
+    }
+
     private UnityEngine.UI.Dropdown CreateScenarioDropdown(RectTransform parent)
     {
         var dropdownObject = new GameObject(
@@ -1492,11 +1658,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         templateObject.transform.SetParent(dropdownRect, false);
         templateObject.SetActive(false);
         var templateRect = templateObject.GetComponent<RectTransform>();
-        templateRect.anchorMin = new Vector2(0f, 0f);
-        templateRect.anchorMax = new Vector2(1f, 0f);
-        templateRect.pivot = new Vector2(0.5f, 1f);
-        templateRect.anchoredPosition = new Vector2(0f, -2f);
-        templateRect.sizeDelta = new Vector2(0f, 300f);
+        templateRect.anchorMin = new Vector2(0f, 1f);
+        templateRect.anchorMax = new Vector2(1f, 1f);
+        templateRect.pivot = new Vector2(0.5f, 0f);
+        templateRect.anchoredPosition = new Vector2(0f, 2f);
+        templateRect.sizeDelta = new Vector2(0f, 420f);
         var templateImage = templateObject.GetComponent<UnityEngine.UI.Image>();
         templateImage.color = new Color(0.05f, 0.1f, 0.14f, 1f);
 
@@ -1581,6 +1747,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         scrollRect.content = contentRect;
         scrollRect.horizontal = false;
         scrollRect.vertical = true;
+        scrollRect.scrollSensitivity = 32f;
+        scrollRect.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
         dropdown.targetGraphic = dropdownImage;
         dropdown.template = templateRect;
         dropdown.captionText = caption;

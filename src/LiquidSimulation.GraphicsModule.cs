@@ -863,6 +863,20 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
             new Vector4(fieldTexelSize.x, fieldTexelSize.y, 0f, 0f));
         surfaceMaterial.SetVector("_AtlasGrid", new Vector4(atlasGrid.x, atlasGrid.y, 0f, 0f));
         surfaceMaterial.SetFloat("_LiquidCount", liquidCount);
+        surfaceMaterial.SetFloat(
+            "_OpacityTransitionWidth",
+            LiquidSimulation.OpacityTransitionWidth);
+        SetMaterialDirty();
+    }
+
+    internal void SetOpacityTransitionWidth(float width)
+    {
+        if (!surfaceMaterial)
+        {
+            return;
+        }
+
+        surfaceMaterial.SetFloat("_OpacityTransitionWidth", width);
         SetMaterialDirty();
     }
 

@@ -37,6 +37,9 @@ internal sealed partial class LiquidSimulation
     private const float DensityTexturePixelsPerUnit = 0.5f;
     private const int MaximumDensityTextureDimension = 1024;
     private const float DensityContribution = 1.2f;
+    internal const float DefaultOpacityTransitionWidth = 0.25f;
+    internal const float MinimumOpacityTransitionWidth = 0.001f;
+    internal const float MaximumOpacityTransitionWidth = 1000f;
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
     private readonly bool neverMixLiquidsWithSameDensity;
@@ -105,7 +108,24 @@ internal sealed partial class LiquidSimulation
     private float dropRadius = DefaultDropRadius;
     // Largest seeded drop radius (not diameter), computed from both containers' capacities.
     private float biggestDropSize;
+    private static float opacityTransitionWidth = DefaultOpacityTransitionWidth;
     internal float BiggestDropSize => biggestDropSize;
+    internal static float OpacityTransitionWidth => opacityTransitionWidth;
+
+    internal static void SetOpacityTransitionWidth(float width)
+    {
+        opacityTransitionWidth = Mathf.Clamp(
+            width,
+            MinimumOpacityTransitionWidth,
+            MaximumOpacityTransitionWidth);
+    }
+
+    internal void ApplyOpacityTransitionWidth(float width)
+    {
+        SetOpacityTransitionWidth(width);
+        surfaceGraphic?.SetOpacityTransitionWidth(OpacityTransitionWidth);
+    }
+
     private float initialPacking = DefaultPackingTenths / 100f;
     private float wallRecoveryPushSpeed = DefaultWallRecoveryPushSpeed;
     private int count;

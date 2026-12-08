@@ -11,6 +11,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
         _LiquidCount ("Liquid Count", Float) = 1
+        _OpacityTransitionWidth ("Opacity Transition Width", Float) = 0.25
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
@@ -96,6 +97,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float4 _FieldTexelSize;
             float4 _AtlasGrid;
             float _LiquidCount;
+            float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
             float _BubbleMode;
             float _BubbleOpacity;
@@ -227,7 +229,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     (firstWeight - secondWeight)
                     / max(firstWeight + secondWeight, 0.0001));
 
-                float alphaFalloff = exp(-4.0 * borderDistance);
+                float alphaFalloff = exp(
+                    -borderDistance / max(_OpacityTransitionWidth, 0.001));
                 float alphaReduction = max(firstPalette.a - combinedOpacity, 0.0)
                     * alphaFalloff;
                 float selectedOpacity = firstPalette.a - alphaReduction;
