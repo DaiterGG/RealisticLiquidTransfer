@@ -40,7 +40,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidLayer(500f, Oil),
         new LiquidLayer(500f, DirtyWater)
     };
-    private static readonly LiquidLayer[] SevenLiquidJugContents =
+    private static readonly LiquidLayer[] SevenLiquidJarContents =
     {
         new LiquidLayer(100f, Ketchup),
         new LiquidLayer(100f, Mercury),
@@ -116,20 +116,20 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             neverMixLiquidsWithSameDensity: true),
         new PreviewScenario(
             "jug-seven-liquids-1000ml",
-            "1,000 ml jug: seven liquids",
+            "1,000 ml jar: seven liquids",
             "Start with 100 ml each of Lumalgae, water, ketchup, mercury, mold, oil, and dirty water "
-                + "in the 1,000 ml jug; transfer them into the minibarrel.",
-            "minibarreltop",
-            5000f,
+                + "in the 1,000 ml jar; transfer them into the empty bottle.",
+            "waterbottle",
+            500f,
             0f,
             Water,
-            "waterjug",
+            "emptyjar",
             1000f,
             100f,
             Lumalgae,
             sourceSecondaryAmount: 100f,
             sourceSecondaryLiquid: Water,
-            sourceAdditionalLiquids: SevenLiquidJugContents,
+            sourceAdditionalLiquids: SevenLiquidJarContents,
             neverMixLiquidsWithSameDensity: true),
     };
     private static readonly Dictionary<string, Sprite> ContainerSpriteCache =
