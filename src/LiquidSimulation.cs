@@ -94,6 +94,8 @@ internal sealed partial class LiquidSimulation
     private Vector4[] dropColors = new Vector4[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
+    private readonly float[] dropDensityCache = new float[MaximumDrops];
+    private readonly bool[] dropDensityCacheValid = new bool[MaximumDrops];
     private int[] unitNext = new int[MaximumDrops];
     private int[] unitComponentHeads = new int[MaximumDrops];
     private int[] unitComponentTails = new int[MaximumDrops];
@@ -1184,6 +1186,7 @@ internal sealed partial class LiquidSimulation
 
     private void ReleaseDropLiquidUnits(int dropIndex)
     {
+        dropDensityCacheValid[dropIndex] = false;
         var unit = dropUnitHeads[dropIndex];
         while (unit >= 0)
         {
@@ -1369,6 +1372,7 @@ internal sealed partial class LiquidSimulation
                 liquidTypeDeltaBuffer);
             dropUnitHeads[closestDrop] = remainingHead;
             dropUnitTails[closestDrop] = remainingTail;
+            dropDensityCacheValid[closestDrop] = false;
             SetDropVolume(closestDrop, sourceVolume - transferVolume);
             dropColors[closestDrop] = GetDropColor(closestDrop);
 
@@ -1389,6 +1393,7 @@ internal sealed partial class LiquidSimulation
             UpdateDropContainerMembership(transferredDrop);
             dropUnitHeads[transferredDrop] = movedHead;
             dropUnitTails[transferredDrop] = movedTail;
+            dropDensityCacheValid[transferredDrop] = false;
             dropColors[transferredDrop] = GetDropColor(transferredDrop);
         }
         else
@@ -1700,6 +1705,7 @@ internal sealed partial class LiquidSimulation
         previousPositions[count] = position;
         velocities[count] = velocity;
         dropIds[count] = nextDropId++;
+        dropDensityCacheValid[count] = false;
         ResetDensitySwapState(count);
         SetDropVolume(count, volume);
         var assignment = containerAssignment == 0

@@ -440,6 +440,8 @@ internal sealed partial class LiquidSimulation
             (dropUnitHeads[secondDrop], dropUnitHeads[firstDrop]);
         (dropUnitTails[firstDrop], dropUnitTails[secondDrop]) =
             (dropUnitTails[secondDrop], dropUnitTails[firstDrop]);
+        dropDensityCacheValid[firstDrop] = false;
+        dropDensityCacheValid[secondDrop] = false;
         dropColors[firstDrop] = GetDropColor(firstDrop);
         dropColors[secondDrop] = GetDropColor(secondDrop);
         graphicsDirty = true;

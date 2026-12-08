@@ -705,6 +705,11 @@ internal sealed partial class LiquidSimulation
 
     private float GetDropDensity(int drop)
     {
+        if (dropDensityCacheValid[drop])
+        {
+            return dropDensityCache[drop];
+        }
+
         var amount = 0f;
         var weightedDensity = 0f;
         var unit = dropUnitHeads[drop];
@@ -724,9 +729,12 @@ internal sealed partial class LiquidSimulation
             unit = unitNext[unit];
         }
 
-        return amount > 0f
+        var density = amount > 0f
             ? weightedDensity / amount
             : LiquidDensityCatalog.DefaultDensity;
+        dropDensityCache[drop] = density;
+        dropDensityCacheValid[drop] = true;
+        return density;
     }
 
     private void ResolveContainerWallCrossings()
@@ -1894,10 +1902,13 @@ internal sealed partial class LiquidSimulation
                 dropColors[drop] = dropColors[count];
                 dropUnitHeads[drop] = dropUnitHeads[count];
                 dropUnitTails[drop] = dropUnitTails[count];
+                dropDensityCache[drop] = dropDensityCache[count];
+                dropDensityCacheValid[drop] = dropDensityCacheValid[count];
                 frameStartContainerMemberships[drop] =
                     frameStartContainerMemberships[count];
                 CopyDensitySwapState(count, drop);
                 ResetDensitySwapState(count);
+                dropDensityCacheValid[count] = false;
             }
 
             removedAny = true;
