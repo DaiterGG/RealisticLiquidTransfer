@@ -1299,7 +1299,11 @@ internal sealed partial class LiquidSimulation
             var radius = dropRadii[drop];
             var memberships = containerMemberships[drop];
             var assignment = GetContainerAssignment(memberships);
-            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            var firstContainerIndex = assignment > 0 ? assignment - 1 : 0;
+            var containerEndIndex = assignment > 0 ? assignment : containers.Length;
+            for (var containerIndex = firstContainerIndex;
+                containerIndex < containerEndIndex;
+                containerIndex++)
             {
                 var container = containers[containerIndex];
                 if ((memberships & (1 << containerIndex)) == 0
@@ -1318,7 +1322,9 @@ internal sealed partial class LiquidSimulation
                     radius);
             }
 
-            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+            for (var containerIndex = firstContainerIndex;
+                containerIndex < containerEndIndex;
+                containerIndex++)
             {
                 var container = containers[containerIndex];
                 var position = positions[drop];
