@@ -250,10 +250,10 @@ internal sealed partial class LiquidSimulation
 
                 var inverseMassFirst = IsDensitySwapActive(first)
                     ? 0f
-                    : 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                    : GetDropInverseDensity(first);
                 var inverseMassSecond = IsDensitySwapActive(second)
                     ? 0f
-                    : 1f / Mathf.Max(0.01f, GetDropDensity(second));
+                    : GetDropInverseDensity(second);
                 var inverseMassSum = inverseMassFirst + inverseMassSecond;
                 if (inverseMassSum <= 0f)
                 {
@@ -463,10 +463,10 @@ internal sealed partial class LiquidSimulation
                         var secondIsSwapActive = IsDensitySwapActive(second);
                         var inverseMassFirst = firstIsSwapActive
                             ? 0f
-                            : 1f / Mathf.Max(0.01f, GetDropDensity(first));
+                            : GetDropInverseDensity(first);
                         var inverseMassSecond = secondIsSwapActive
                             ? 0f
-                            : 1f / Mathf.Max(0.01f, GetDropDensity(second));
+                            : GetDropInverseDensity(second);
                         var inverseMassSum = inverseMassFirst + inverseMassSecond;
                         if (inverseMassSum <= 0f)
                         {
@@ -733,8 +733,19 @@ internal sealed partial class LiquidSimulation
             ? weightedDensity / amount
             : LiquidDensityCatalog.DefaultDensity;
         dropDensityCache[drop] = density;
+        dropInverseDensityCache[drop] = 1f / Mathf.Max(0.01f, density);
         dropDensityCacheValid[drop] = true;
         return density;
+    }
+
+    private float GetDropInverseDensity(int drop)
+    {
+        if (!dropDensityCacheValid[drop])
+        {
+            GetDropDensity(drop);
+        }
+
+        return dropInverseDensityCache[drop];
     }
 
     private void ResolveContainerWallCrossings()
@@ -1903,6 +1914,7 @@ internal sealed partial class LiquidSimulation
                 dropUnitHeads[drop] = dropUnitHeads[count];
                 dropUnitTails[drop] = dropUnitTails[count];
                 dropDensityCache[drop] = dropDensityCache[count];
+                dropInverseDensityCache[drop] = dropInverseDensityCache[count];
                 dropDensityCacheValid[drop] = dropDensityCacheValid[count];
                 frameStartContainerMemberships[drop] =
                     frameStartContainerMemberships[count];

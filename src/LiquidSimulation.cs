@@ -95,6 +95,7 @@ internal sealed partial class LiquidSimulation
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private readonly float[] dropDensityCache = new float[MaximumDrops];
+    private readonly float[] dropInverseDensityCache = new float[MaximumDrops];
     private readonly bool[] dropDensityCacheValid = new bool[MaximumDrops];
     private int[] unitNext = new int[MaximumDrops];
     private int[] unitComponentHeads = new int[MaximumDrops];
