@@ -304,14 +304,26 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float ringVariation)
             {
                 float2 position = uv * 2.0 - 1.0;
-                float radius = length(position);
+                float doubleMode = step(ringSeed, 0.22);
+                float2 leftPosition = (position + float2(0.29, 0.0)) / 0.33;
+                float2 rightPosition = (position - float2(0.29, 0.0)) / 0.33;
+                float useRightCircle = step(
+                    dot(rightPosition, rightPosition),
+                    dot(leftPosition, leftPosition));
+                float2 pairedPosition = lerp(
+                    leftPosition,
+                    rightPosition,
+                    useRightCircle);
+                float2 shapePosition = lerp(position, pairedPosition, doubleMode);
+                float shapeSeed = frac(ringSeed + doubleMode * useRightCircle * 0.37);
+                float radius = length(shapePosition);
                 float grain = frac(sin(dot(
-                    floor(position * 64.0),
+                    floor(shapePosition * 64.0 + shapeSeed * 13.0),
                     float2(127.1, 311.7))) * 43758.5453);
-                float angle = atan2(position.y, position.x);
-                float edgeNoise = sin(angle * 3.0 + ringSeed * 6.28318) * 0.045
-                    + sin(angle * 5.0 - ringSeed * 9.0) * 0.026
-                    + sin(angle * 9.0 + ringSeed * 4.0) * 0.012
+                float angle = atan2(shapePosition.y, shapePosition.x);
+                float edgeNoise = sin(angle * 3.0 + shapeSeed * 6.28318) * 0.045
+                    + sin(angle * 5.0 - shapeSeed * 9.0) * 0.026
+                    + sin(angle * 9.0 + shapeSeed * 4.0) * 0.012
                     + (grain - 0.5) * 0.025;
                 float edgeRadius = 0.86 + edgeNoise;
                 float core = 1.0 - smoothstep(
@@ -320,7 +332,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     radius);
                 float ringWidth = max(
                     0.08,
-                    0.34 + (ringSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
+                    0.34 + (shapeSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
                 float fuzzyHalo = smoothstep(
                     edgeRadius - 0.035,
                     edgeRadius + 0.025,
@@ -339,7 +351,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float3(0.05, 0.34, 0.36),
                     saturate((1.0 - radius) * 0.6 + innerRim * 0.25));
                 float centerNoise = frac(sin(dot(
-                    floor(position * 18.0 + ringSeed * 19.0),
+                    floor(shapePosition * 18.0 + shapeSeed * 19.0),
                     float2(127.1, 311.7))) * 43758.5453);
                 float centerBrightness = 0.72 + centerNoise * 0.56 + grain * 0.18;
                 coreColor *= centerBrightness;
