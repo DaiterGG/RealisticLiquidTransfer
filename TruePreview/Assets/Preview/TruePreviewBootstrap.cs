@@ -198,7 +198,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
 
         var canvasRect = canvasObject.GetComponent<RectTransform>();
-        CreatePanel(canvasRect, "Backdrop", new Color(0.035f, 0.055f, 0.08f, 1f), true);
+        CreatePanel(canvasRect, "Backdrop", Color.black, true);
 
         contentRoot = CreateRect(canvasRect, "SimulationViewport");
         contentRoot.anchorMin = Vector2.zero;
