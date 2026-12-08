@@ -305,8 +305,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             {
                 float2 position = uv * 2.0 - 1.0;
                 float doubleMode = step(ringSeed, 0.22);
-                float2 leftPosition = (position + float2(0.29, 0.0)) / 0.33;
-                float2 rightPosition = (position - float2(0.29, 0.0)) / 0.33;
+                float2 leftPosition = (position + float2(0.1, 0.0)) / 0.74;
+                float2 rightPosition = (position - float2(0.1, 0.0)) / 0.74;
                 float useRightCircle = step(
                     dot(rightPosition, rightPosition),
                     dot(leftPosition, leftPosition));
@@ -360,6 +360,22 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     coreColor,
                     float3(0.98, 0.98, 0.95),
                     saturate(fuzzyHalo));
+                float separatorNoise = sin(position.y * 11.0 + ringSeed * 6.28318) * 0.018
+                    + sin(position.y * 23.0 - ringSeed * 8.0) * 0.009;
+                float separatorLine = 1.0 - smoothstep(
+                    0.02,
+                    0.07,
+                    abs(position.x - separatorNoise));
+                float separatorEnds = 1.0 - smoothstep(
+                    0.68,
+                    0.75,
+                    abs(position.y));
+                float separator = separatorLine * separatorEnds * doubleMode;
+                outputColor = lerp(
+                    outputColor,
+                    float3(1.0, 1.0, 1.0),
+                    separator);
+                outputAlpha = max(outputAlpha, separator * alpha);
                 return float4(outputColor, outputAlpha);
             }
 
