@@ -10,7 +10,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
-    internal const float DefaultMoldRingWidthVariation = 0.4f;
+    internal const float DefaultMoldRingWidthVariation = 0f;
     private const float LumalgaeScatterRadius = 30f;
     private float lumalgaeBubbleOpacity = 0.25f;
     private float lumalgaeShineRadius = 9f;
@@ -34,7 +34,7 @@ internal sealed partial class LiquidSimulation
     private readonly float[] moldAlphas = new float[MaximumDrops];
     private readonly float[] moldRingVariations = new float[MaximumDrops];
     private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
-    private float moldCircleCoverage = 1f;
+    private float moldCircleCoverage = 0.25f;
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;

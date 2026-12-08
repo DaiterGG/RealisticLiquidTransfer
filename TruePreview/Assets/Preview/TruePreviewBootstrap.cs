@@ -20,8 +20,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
     private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
-    private const float DefaultMoldRingVariationSliderValue = 400f;
-    private const float DefaultMoldCircleCoverageSliderValue = 1000f;
+    private const float DefaultMoldRingVariationSliderValue = 0f;
+    private const float DefaultMoldCircleCoverageSliderValue = 250f;
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
@@ -177,7 +177,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private bool surfaceShaderRequested = true;
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
-    private float moldCircleCoverage = 1f;
+    private float moldCircleCoverage = 0.25f;
 
     private readonly float[] liquidAmounts = new float[2];
 

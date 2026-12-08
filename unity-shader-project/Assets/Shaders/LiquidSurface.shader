@@ -14,7 +14,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _OpacityTransitionWidth ("Opacity Transition Width", Float) = 3
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
-        _MoldRingWidthVariation ("Mold Ring Width Variation", Float) = 0.4
+        _MoldRingWidthVariation ("Mold Ring Width Variation", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
         _BubbleCoverageSoftness ("Bubble Edge Softness", Float) = 0.28
@@ -308,10 +308,12 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float grain = frac(sin(dot(
                     floor(position * 64.0),
                     float2(127.1, 311.7))) * 43758.5453);
-                float edgeNoise = sin(position.x * 47.0 + sin(position.y * 53.0)) * 0.025
-                    + sin(position.y * 79.0 + position.x * 31.0) * 0.015
-                    + (grain - 0.5) * 0.035;
-                float edgeRadius = 0.88 + edgeNoise;
+                float angle = atan2(position.y, position.x);
+                float edgeNoise = sin(angle * 3.0 + ringSeed * 6.28318) * 0.045
+                    + sin(angle * 5.0 - ringSeed * 9.0) * 0.026
+                    + sin(angle * 9.0 + ringSeed * 4.0) * 0.012
+                    + (grain - 0.5) * 0.025;
+                float edgeRadius = 0.86 + edgeNoise;
                 float core = 1.0 - smoothstep(
                     edgeRadius - 0.075,
                     edgeRadius + 0.012,
