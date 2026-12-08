@@ -11,7 +11,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
         _LiquidCount ("Liquid Count", Float) = 1
-        _OpacityTransitionWidth ("Opacity Transition Width", Float) = 0.25
+        _OpacityTransitionWidth ("Opacity Transition Width", Float) = 3
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35

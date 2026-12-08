@@ -37,7 +37,7 @@ internal sealed partial class LiquidSimulation
     private const float DensityTexturePixelsPerUnit = 0.5f;
     private const int MaximumDensityTextureDimension = 1024;
     private const float DensityContribution = 1.2f;
-    internal const float DefaultOpacityTransitionWidth = 0.25f;
+    internal const float DefaultOpacityTransitionWidth = 3f;
     internal const float MinimumOpacityTransitionWidth = 0.001f;
     internal const float MaximumOpacityTransitionWidth = 1000f;
     private const float TailSpeedForMaximumLength = 600f;
