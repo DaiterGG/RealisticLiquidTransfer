@@ -768,7 +768,7 @@ internal sealed partial class LiquidSimulation
                             "mold",
                             StringComparison.OrdinalIgnoreCase))
                     {
-                        color = new Color(0.035f, 0.28f, 0.3f, color.a);
+                        color = new Color(0.5f, 0.21f, 0.045f, color.a);
                     }
 
                     liquidTypeColors[typeIndex] = new Vector4(
