@@ -32,6 +32,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidPreset("mold", "Mold", new Color(0.36f, 0.62f, 0.19f, 1f));
     private static readonly LiquidPreset DirtyWater =
         new LiquidPreset("dirtywater", "Dirty water", new Color(0.43f, 0.34f, 0.18f, 0.92f));
+    private static readonly LiquidLayer[] SevenLiquidBarrelContents =
+    {
+        new LiquidLayer(500f, Ketchup),
+        new LiquidLayer(500f, Mercury),
+        new LiquidLayer(500f, Mold),
+        new LiquidLayer(500f, Oil),
+        new LiquidLayer(500f, DirtyWater)
+    };
     private static readonly ContainerBoundaryData SyringeInteriorBoundary =
         new ContainerBoundaryData(
             true,
@@ -258,14 +266,23 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Lumalgae,
             sourceSecondaryAmount: 500f,
             sourceSecondaryLiquid: Water,
-            sourceAdditionalLiquids: new[]
-            {
-                new LiquidLayer(500f, Ketchup),
-                new LiquidLayer(500f, Mercury),
-                new LiquidLayer(500f, Mold),
-                new LiquidLayer(500f, Oil),
-                new LiquidLayer(500f, DirtyWater)
-            },
+            sourceAdditionalLiquids: SevenLiquidBarrelContents,
+            neverMixLiquidsWithSameDensity: true),
+        new PreviewScenario(
+            "minibarrel-seven-liquids-1000ml-jug",
+            "Minibarrel: seven liquids (1000 ml jug)",
+            "Pour Lumalgae, water, ketchup, mercury, mold, oil, and dirty water from the minibarrel into the 1,000 ml jug.",
+            "waterjug",
+            1000f,
+            0f,
+            Water,
+            "minibarreltop",
+            5000f,
+            500f,
+            Lumalgae,
+            sourceSecondaryAmount: 500f,
+            sourceSecondaryLiquid: Water,
+            sourceAdditionalLiquids: SevenLiquidBarrelContents,
             neverMixLiquidsWithSameDensity: true),
         new PreviewScenario(
             "minibarrel-rises-under-outside-drop",
