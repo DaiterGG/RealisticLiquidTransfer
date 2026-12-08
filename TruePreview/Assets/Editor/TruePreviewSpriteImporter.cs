@@ -21,6 +21,7 @@ internal sealed class TruePreviewSpriteImporter : AssetPostprocessor
         importer.spriteImportMode = SpriteImportMode.Single;
         importer.spritePixelsPerUnit = 1f;
         importer.alphaIsTransparency = true;
+        importer.isReadable = true;
         importer.mipmapEnabled = false;
         importer.filterMode = FilterMode.Bilinear;
     }

@@ -12,9 +12,12 @@ namespace RealisticLiquidTransfer.TruePreview.Editor
 internal static class TruePreviewBuild
 {
     private const string ScenePath = "Assets/Scenes/TruePreview.unity";
+    private const string PreviewSpriteDirectory = "Assets/Resources/PreviewContainers";
 
     public static void BuildWindowsPlayer()
     {
+        EnsurePreviewSpritesReadable();
+
         if (File.Exists(ScenePath))
         {
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -52,6 +55,41 @@ internal static class TruePreviewBuild
         {
             throw new InvalidOperationException(
                 $"Standalone player build failed with result '{report.summary.result}'.");
+        }
+    }
+
+    private static void EnsurePreviewSpritesReadable()
+    {
+        var spriteGuids = AssetDatabase.FindAssets(string.Empty, new[] { PreviewSpriteDirectory });
+        var spritePaths = spriteGuids
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Where(path => string.Equals(
+                Path.GetExtension(path),
+                ".png",
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (spritePaths.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"No preview sprite PNGs were found in '{PreviewSpriteDirectory}'.");
+        }
+
+        foreach (var spritePath in spritePaths)
+        {
+            var importer = AssetImporter.GetAtPath(spritePath) as TextureImporter;
+            if (importer == null)
+            {
+                throw new InvalidOperationException(
+                    $"Preview sprite '{spritePath}' does not have a texture importer.");
+            }
+
+            if (importer.isReadable)
+            {
+                continue;
+            }
+
+            importer.isReadable = true;
+            importer.SaveAndReimport();
         }
     }
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -63,6 +65,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             3500f,
             Water)
     };
+    private static readonly Dictionary<string, Sprite> ContainerSpriteCache =
+        new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
     private Canvas canvas;
     private RectTransform contentRoot;
@@ -144,6 +148,16 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             Destroy(canvas.gameObject);
         }
+
+        foreach (var sprite in ContainerSpriteCache.Values)
+        {
+            if (sprite)
+            {
+                Destroy(sprite);
+            }
+        }
+
+        ContainerSpriteCache.Clear();
     }
 
     private void CreateUi()
@@ -556,14 +570,83 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private static Sprite LoadContainerSprite(string spriteName)
     {
-        var sprite = Resources.Load<Sprite>($"PreviewContainers/{spriteName}");
-        if (!sprite)
+        if (ContainerSpriteCache.TryGetValue(spriteName, out var cachedSprite) && cachedSprite)
+        {
+            return cachedSprite;
+        }
+
+        var sourceSprite = Resources.Load<Sprite>($"PreviewContainers/{spriteName}");
+        if (!sourceSprite)
         {
             throw new System.InvalidOperationException(
                 $"Preview sprite '{spriteName}.png' is missing. Run TruePreview\\Open.ps1.");
         }
 
+        var texture = sourceSprite.texture;
+        var pixels = texture.GetPixels32();
+        if (!TryFindVisiblePixelBounds(
+                pixels,
+                texture.width,
+                texture.height,
+                out var visibleBounds))
+        {
+            throw new System.InvalidOperationException(
+                $"Preview sprite '{spriteName}.png' contains no visible pixels.");
+        }
+
+        var sprite = Sprite.Create(
+            texture,
+            new Rect(
+                visibleBounds.x,
+                visibleBounds.y,
+                visibleBounds.width,
+                visibleBounds.height),
+            new Vector2(0.5f, 0.5f),
+            sourceSprite.pixelsPerUnit);
+        sprite.name = sourceSprite.name;
+        ContainerSpriteCache[spriteName] = sprite;
         return sprite;
+    }
+
+    private static bool TryFindVisiblePixelBounds(
+        Color32[] pixels,
+        int width,
+        int height,
+        out RectInt bounds)
+    {
+        var minimumX = width;
+        var minimumY = height;
+        var maximumX = -1;
+        var maximumY = -1;
+        for (var y = 0; y < height; y++)
+        {
+            var rowStart = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                if (pixels[rowStart + x].a < 32)
+                {
+                    continue;
+                }
+
+                minimumX = Math.Min(minimumX, x);
+                minimumY = Math.Min(minimumY, y);
+                maximumX = Math.Max(maximumX, x);
+                maximumY = Math.Max(maximumY, y);
+            }
+        }
+
+        if (maximumX < minimumX || maximumY < minimumY)
+        {
+            bounds = default;
+            return false;
+        }
+
+        bounds = new RectInt(
+            minimumX,
+            minimumY,
+            maximumX - minimumX + 1,
+            maximumY - minimumY + 1);
+        return true;
     }
 
     private static ContainerBoundaryData GetBoundary(string spriteName)
