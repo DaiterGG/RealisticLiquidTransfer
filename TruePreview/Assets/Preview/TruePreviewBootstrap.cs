@@ -22,6 +22,16 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidPreset("milk", "Milk", new Color(0.94f, 0.96f, 0.99f, 0.95f));
     private static readonly LiquidPreset Coffee =
         new LiquidPreset("coffee", "Coffee", new Color(0.38f, 0.18f, 0.08f, 0.92f));
+    private static readonly LiquidPreset Lumalgae =
+        new LiquidPreset("lumalgae", "Lumalgae", new Color(0.28f, 0.82f, 0.3f, 0.2f));
+    private static readonly LiquidPreset Ketchup =
+        new LiquidPreset("ketchup", "Ketchup", new Color(0.82f, 0.12f, 0.08f, 1f));
+    private static readonly LiquidPreset Mercury =
+        new LiquidPreset("mercury", "Mercury", new Color(0.72f, 0.78f, 0.82f, 1f));
+    private static readonly LiquidPreset Mold =
+        new LiquidPreset("mold", "Mold", new Color(0.36f, 0.62f, 0.19f, 1f));
+    private static readonly LiquidPreset DirtyWater =
+        new LiquidPreset("dirtywater", "Dirty water", new Color(0.43f, 0.34f, 0.18f, 0.92f));
     private static readonly ContainerBoundaryData SyringeInteriorBoundary =
         new ContainerBoundaryData(
             true,
@@ -234,6 +244,29 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             5000f,
             5000f,
             Water),
+        new PreviewScenario(
+            "minibarrel-seven-liquids",
+            "Minibarrel: seven liquids",
+            "Pour Lumalgae, water, ketchup, mercury, mold, oil, and dirty water from the minibarrel into the bottle.",
+            "waterbottle",
+            500f,
+            0f,
+            Water,
+            "minibarreltop",
+            5000f,
+            500f,
+            Lumalgae,
+            sourceSecondaryAmount: 500f,
+            sourceSecondaryLiquid: Water,
+            sourceAdditionalLiquids: new[]
+            {
+                new LiquidLayer(500f, Ketchup),
+                new LiquidLayer(500f, Mercury),
+                new LiquidLayer(500f, Mold),
+                new LiquidLayer(500f, Oil),
+                new LiquidLayer(500f, DirtyWater)
+            },
+            neverMixLiquidsWithSameDensity: true),
         new PreviewScenario(
             "minibarrel-rises-under-outside-drop",
             "Minibarrel rises under a drop",
@@ -469,7 +502,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         contentRoot.anchorMin = Vector2.zero;
         contentRoot.anchorMax = Vector2.one;
         contentRoot.offsetMin = new Vector2(0f, 92f);
-        contentRoot.offsetMax = new Vector2(0f, -138f);
+        contentRoot.offsetMax = new Vector2(-330f, -138f);
 
         var header = CreateRect(canvasRect, "Header");
         header.anchorMin = new Vector2(0f, 1f);
@@ -551,7 +584,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(340f, 30f),
             ToggleSurfaceShaders,
             new Vector2(210f, 42f));
-        CreateOpacityTransitionWidthSlider(footer);
+        CreateSliderPanel(canvasRect);
         UpdateSurfaceShaderButton();
     }
 
@@ -689,7 +722,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceBoundary.WallCenterlinePoints,
             scenario.SourceCapacity,
             scenario.ReceiverAmount + scenario.ReceiverSecondaryAmount,
-            scenario.SourceAmount + scenario.SourceSecondaryAmount,
+            scenario.SourceAmount
+                + scenario.SourceSecondaryAmount
+                + GetLiquidLayerAmount(scenario.SourceAdditionalLiquids),
             CreateProfile(
                 scenario.ReceiverAmount,
                 scenario.ReceiverLiquid,
@@ -699,7 +734,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 scenario.SourceAmount,
                 scenario.SourceLiquid,
                 scenario.SourceSecondaryAmount,
-                scenario.SourceSecondaryLiquid),
+                scenario.SourceSecondaryLiquid,
+                scenario.SourceAdditionalLiquids),
             LiquidSimulation.DefaultPackingTenths / 100f,
             firstOpeningWidth: receiverBoundary.OpeningWidth,
             secondOpeningWidth: sourceBoundary.OpeningWidth,
@@ -708,7 +744,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             secondOpeningLeft: GetOpeningEdge(sourceBoundary, -1f),
             secondOpeningRight: GetOpeningEdge(sourceBoundary, 1f),
             funnelWallPoints: funnelWallPoints,
-            funnelWallHalfWidth: funnelWallHalfWidth);
+            funnelWallHalfWidth: funnelWallHalfWidth,
+            neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
         liquidSimulation.ConfigureForMinigame(false);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
@@ -1349,9 +1386,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         float amount,
         LiquidPreset liquid,
         float secondaryAmount,
-        LiquidPreset secondaryLiquid)
+        LiquidPreset secondaryLiquid,
+        LiquidLayer[] additionalLiquids = null)
     {
-        var profile = new List<LiquidProfileEntry>(2);
+        var profile = new List<LiquidProfileEntry>(2 + (additionalLiquids?.Length ?? 0));
         if (amount > 0f)
         {
             profile.Add(new LiquidProfileEntry(liquid.Id, amount, liquid.Color));
@@ -1365,7 +1403,35 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 secondaryLiquid.Color));
         }
 
+        if (additionalLiquids != null)
+        {
+            foreach (var additionalLiquid in additionalLiquids)
+            {
+                if (additionalLiquid.Amount > 0f)
+                {
+                    profile.Add(new LiquidProfileEntry(
+                        additionalLiquid.Liquid.Id,
+                        additionalLiquid.Amount,
+                        additionalLiquid.Liquid.Color));
+                }
+            }
+        }
+
         return profile.ToArray();
+    }
+
+    private static float GetLiquidLayerAmount(LiquidLayer[] liquids)
+    {
+        var amount = 0f;
+        if (liquids != null)
+        {
+            foreach (var liquid in liquids)
+            {
+                amount += liquid.Amount;
+            }
+        }
+
+        return amount;
     }
 
     private static string GetLiquidNames(
@@ -1499,20 +1565,20 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             parent,
             "OpacityTransitionWidthLabel",
             "Opacity transition width",
-            14,
+            15,
             new Color(0.76f, 0.84f, 0.9f),
-            new Vector2(530f, 30f),
-            new Vector2(160f, 24f),
-            TextAnchor.MiddleRight);
+            new Vector2(0f, 205f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
         opacityTransitionWidthValueText = CreateText(
             parent,
             "OpacityTransitionWidthValue",
             string.Empty,
-            14,
-            Color.white,
-            new Vector2(865f, 30f),
-            new Vector2(80f, 24f),
-            TextAnchor.MiddleLeft);
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, 170f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
 
         var sliderObject = new GameObject(
             "OpacityTransitionWidthSlider",
@@ -1524,8 +1590,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         sliderRect.anchorMin = new Vector2(0.5f, 0.5f);
         sliderRect.anchorMax = new Vector2(0.5f, 0.5f);
         sliderRect.pivot = new Vector2(0.5f, 0.5f);
-        sliderRect.anchoredPosition = new Vector2(720f, 30f);
-        sliderRect.sizeDelta = new Vector2(200f, 20f);
+        sliderRect.anchoredPosition = new Vector2(0f, 130f);
+        sliderRect.sizeDelta = new Vector2(240f, 20f);
 
         var background = new GameObject(
                 "Background",
@@ -1598,6 +1664,40 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         SetOpacityTransitionWidthSliderValue(
             slider.value,
             false);
+        CreateText(
+            parent,
+            "OpacityTransitionWidthRange",
+            "0.001 (sharp)  -  1000 (broad)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, 98f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void CreateSliderPanel(RectTransform parent)
+    {
+        var panel = CreateRect(parent, "SliderControls");
+        panel.anchorMin = new Vector2(1f, 0f);
+        panel.anchorMax = Vector2.one;
+        panel.pivot = new Vector2(1f, 0.5f);
+        panel.offsetMin = new Vector2(-320f, 126f);
+        panel.offsetMax = new Vector2(0f, -138f);
+        CreatePanel(
+            panel,
+            "SliderControlsBackground",
+            new Color(0.06f, 0.1f, 0.14f, 0.96f),
+            true);
+        CreateText(
+            panel,
+            "SliderControlsTitle",
+            "SLIDER CONTROLS",
+            19,
+            Color.white,
+            new Vector2(0f, 260f),
+            new Vector2(280f, 32f),
+            TextAnchor.MiddleCenter);
+        CreateOpacityTransitionWidthSlider(panel);
     }
 
     private UnityEngine.UI.Dropdown CreateScenarioDropdown(RectTransform parent)
@@ -1780,6 +1880,18 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal Color Color { get; }
     }
 
+    private readonly struct LiquidLayer
+    {
+        internal LiquidLayer(float amount, LiquidPreset liquid)
+        {
+            Amount = amount;
+            Liquid = liquid;
+        }
+
+        internal float Amount { get; }
+        internal LiquidPreset Liquid { get; }
+    }
+
     private readonly struct PreviewScenario
     {
         internal PreviewScenario(
@@ -1805,7 +1917,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ContainerBoundaryData sourceBoundaryOverride = null,
             float receiverScaleOverride = 0f,
             float sourceScaleOverride = 0f,
-            bool usesFunnelWalls = false)
+            bool usesFunnelWalls = false,
+            LiquidLayer[] sourceAdditionalLiquids = null,
+            bool neverMixLiquidsWithSameDensity = false)
         {
             Id = id;
             Name = name;
@@ -1830,6 +1944,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ReceiverScaleOverride = receiverScaleOverride;
             SourceScaleOverride = sourceScaleOverride;
             UsesFunnelWalls = usesFunnelWalls;
+            SourceAdditionalLiquids = sourceAdditionalLiquids ?? Array.Empty<LiquidLayer>();
+            NeverMixLiquidsWithSameDensity = neverMixLiquidsWithSameDensity;
         }
 
         internal string Id { get; }
@@ -1855,6 +1971,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal float ReceiverScaleOverride { get; }
         internal float SourceScaleOverride { get; }
         internal bool UsesFunnelWalls { get; }
+        internal LiquidLayer[] SourceAdditionalLiquids { get; }
+        internal bool NeverMixLiquidsWithSameDensity { get; }
     }
 
     private enum ScenarioPlacement
