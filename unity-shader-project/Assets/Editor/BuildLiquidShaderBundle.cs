@@ -50,6 +50,11 @@ namespace RealisticLiquidTransfer.Editor
             {
                 throw new InvalidOperationException($"The liquid density compute shader is missing: {ComputeShaderPath}");
             }
+            if (!computeShader.HasKernel("AdvectWaterCoordinates"))
+            {
+                throw new InvalidOperationException(
+                    "The liquid density compute shader is missing the AdvectWaterCoordinates kernel.");
+            }
 
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (!material)
@@ -210,6 +215,11 @@ namespace RealisticLiquidTransfer.Editor
                 {
                     throw new InvalidOperationException(
                         "The generated bundle does not contain the LiquidDensityCompute compute shader.");
+                }
+                if (!bundledComputeShader.HasKernel("AdvectWaterCoordinates"))
+                {
+                    throw new InvalidOperationException(
+                        "The generated bundle does not contain the AdvectWaterCoordinates kernel.");
                 }
 
                 foreach (var addressName in audioAddressNames)

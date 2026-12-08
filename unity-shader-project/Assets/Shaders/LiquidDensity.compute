@@ -6,6 +6,7 @@
 #pragma kernel ResolveLiquidWeights
 #pragma kernel ClearLiquidWeightsOutput
 #pragma kernel ResolveLiquidTop
+#pragma kernel AdvectWaterCoordinates
 
 #define FIELD_SCALE 4096.0
 #define WEIGHT_SCALE 4096.0
@@ -24,6 +25,10 @@ RWTexture2D<float4> _OpacityOutput;
 RWTexture2D<float4> _LiquidWeightsOutput;
 Texture2D<float4> _LiquidWeightsInput;
 RWTexture2D<float4> _LiquidTopOutput;
+Texture2D<float4> _DensityInput;
+Texture2D<float4> _WaterFlowInput;
+RWTexture2D<float4> _WaterFlowOutput;
+SamplerState sampler_WaterFlowInput;
 
 int _TextureWidth;
 int _TextureHeight;
@@ -41,6 +46,7 @@ float _XScale;
 float _YScale;
 float _DensityContribution;
 float _TailSpeedForMaximumLength;
+float _DeltaTime;
 
 [numthreads(256, 1, 1)]
 void ClearAccumulation(uint3 dispatchId : SV_DispatchThreadID)
@@ -355,4 +361,36 @@ void ResolveLiquidTop(uint3 dispatchId : SV_DispatchThreadID)
         0.0,
         secondLiquid / 255.0,
         0.0);
+}
+
+[numthreads(8, 8, 1)]
+void AdvectWaterCoordinates(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x >= (uint)_TextureWidth || dispatchId.y >= (uint)_TextureHeight)
+    {
+        return;
+    }
+
+    int2 pixel = int2(dispatchId.xy);
+    float2 uv = (float2(pixel) + 0.5) / float2(_TextureWidth, _TextureHeight);
+    float4 density = _DensityInput.Load(int3(pixel, 0));
+    if (density.r < 0.05)
+    {
+        _WaterFlowOutput[pixel] = 0.0;
+        return;
+    }
+
+    float2 encodedVelocity = saturate(density.gb / max(density.r, 0.0001));
+    float2 velocity = (encodedVelocity * 2.0 - 1.0) * MAX_ENCODED_VELOCITY;
+    float2 backtraceUV = uv - velocity * _DeltaTime
+        / max(_ScreenBounds.zw, float2(0.0001, 0.0001));
+    backtraceUV = saturate(backtraceUV);
+    float4 previousCoordinates = _WaterFlowInput.SampleLevel(
+        sampler_WaterFlowInput,
+        backtraceUV,
+        0);
+    float2 materialUV = previousCoordinates.z > 0.5
+        ? previousCoordinates.xy
+        : uv;
+    _WaterFlowOutput[pixel] = float4(materialUV, 1.0, 0.0);
 }

@@ -7,6 +7,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _LiquidTopField ("Top Liquid Field", 2D) = "black" {}
         _LiquidWeights ("Liquid Weights", 2D) = "black" {}
         _LiquidPalette ("Liquid Palette", 2D) = "white" {}
+        _WaterFlowField ("Water Flow Coordinates", 2D) = "black" {}
         _TankSize ("Tank Size", Vector) = (1, 1, 0, 0)
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
@@ -92,6 +93,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             sampler2D _LiquidTopField;
             sampler2D _LiquidWeights;
             sampler2D _LiquidPalette;
+            sampler2D _WaterFlowField;
             float4 _MainTex_TexelSize;
             float4 _ClipRect;
             float4 _TankSize;
@@ -246,9 +248,33 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return float4(selectedColor, saturate(selectedOpacity));
             }
 
-            float3 getLiquidMaterialFlags(float liquidIndex)
+            float4 getLiquidMaterialFlags(float liquidIndex)
             {
-                return getLiquidPalette(liquidIndex, 0.75).rgb;
+                return getLiquidPalette(liquidIndex, 0.75);
+            }
+
+            float getDirtyWaterWaveHeight(float2 uv)
+            {
+                float2 position = (uv - 0.5) * _TankSize.xy;
+                float2 p = position * 0.012;
+                float time = _Time.y * 0.18;
+                float2 warp = float2(
+                    sin(p.y * 1.25 + time * 0.22
+                        + sin(p.x * 0.62 - time * 0.12) * 1.1),
+                    sin(p.x * 1.05 - time * 0.17
+                        + sin(p.y * 0.7 + time * 0.15) * 1.1));
+                p += warp * 0.9;
+
+                float broadWave = sin(
+                    p.x * 2.2
+                    + sin(p.y * 1.15 + p.x * 0.4 + time * 0.12) * 1.6);
+                float crossingWave = sin(
+                    p.y * 2.7 - p.x * 0.55
+                    + sin(p.x * 1.1 - p.y * 0.4 - time * 0.18) * 1.2);
+                float fineWave = sin(
+                    (p.x + p.y * 0.8) * 4.0
+                    + sin(p.x * 2.0 - p.y * 1.5 + time * 0.32));
+                return broadWave * 0.58 + crossingWave * 0.28 + fineWave * 0.14;
             }
 
             float3 shadeMercury(float3 normal, float movement, float edge)
@@ -541,7 +567,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     secondLiquid,
                     firstWeight,
                     secondWeight);
-                float3 materialFlags = getLiquidMaterialFlags(firstLiquid);
+                float4 materialFlags = getLiquidMaterialFlags(firstLiquid);
 
                 float leftDensity = getDensity(uv - float2(_FieldTexelSize.x, 0.0));
                 float rightDensity = getDensity(uv + float2(_FieldTexelSize.x, 0.0));
@@ -593,6 +619,35 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 else if (materialFlags.x > 0.5)
                 {
                     result.rgb = shadeMercury(normal, movement, edge);
+                }
+                else if (materialFlags.w > 0.5)
+                {
+                    float4 flowCoordinates = tex2D(_WaterFlowField, uv);
+                    float2 materialUV = flowCoordinates.z > 0.5
+                        ? flowCoordinates.xy
+                        : uv;
+                    float waveHeight = getDirtyWaterWaveHeight(materialUV);
+                    float2 waveSlope = float2(ddx(waveHeight), ddy(waveHeight));
+                    float3 waveNormal = normalize(float3(
+                        normalXY - waveSlope * 34.0,
+                        sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
+                    float diffuse = 0.48 + 0.52
+                        * saturate(dot(waveNormal, lightDirection));
+                    float waveSpecular = pow(
+                        saturate(dot(waveNormal, lightDirection)),
+                        36.0);
+                    float ridges = pow(
+                        saturate(1.0 - abs(waveHeight)),
+                        5.0);
+                    float3 warmHighlight = lerp(
+                        float3(0.62, 0.38, 0.12),
+                        float3(1.0, 0.82, 0.48),
+                        waveSpecular);
+                    result.rgb = liquidColor.rgb * (0.62 + diffuse * 0.42);
+                    result.rgb = lerp(
+                        result.rgb,
+                        warmHighlight,
+                        saturate(ridges * 0.3 + waveSpecular * 0.72));
                 }
                 else
                 {
