@@ -627,6 +627,19 @@ local function liquidDropdownLayout()
     }
 end
 
+local function liquidSlotLayout(slot)
+    local screenWidth = love.graphics.getWidth()
+    local gap = 6
+    local totalWidth = math.min(660, screenWidth - 68)
+    local width = (totalWidth - gap * 2) / 3
+    return {
+        x = 34 + (slot - 1) * (width + gap),
+        y = 36,
+        width = width,
+        height = 27,
+    }
+end
+
 local function openLiquidDropdown(slot)
     activeLiquidDropdownSlot = slot
     local popup = liquidDropdownLayout()
@@ -882,7 +895,7 @@ local function drawLiquidDropdown()
     love.graphics.rectangle("line", popup.x, popup.y, popup.width, popup.height, 7, 7)
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.print(
-        "Choose liquid to spawn  |  scroll to browse",
+        string.format("Choose liquid for type %d  |  scroll to browse", activeLiquidDropdownSlot),
         popup.x + 14,
         popup.y + 13
     )
@@ -972,13 +985,7 @@ function love.load()
             + normalized * (parameter.maximum - parameter.minimum)
     end
     local selectedLiquidIndices = {}
-    local liquidCount = math.max(
-        1,
-        math.min(
-            Simulation.maxLiquidTypes,
-            math.floor(savedSettings.liquid_count or #Simulation.defaultLiquidIndices)
-        )
-    )
+    local liquidCount = Simulation.maxLiquidTypes
     for kind = 1, liquidCount do
         local normalizedIndex = savedSettings["liquid_" .. kind]
         selectedLiquidIndices[kind] = normalizedIndex
@@ -1022,7 +1029,6 @@ end
 
 function love.draw()
     local bounds = tankBounds()
-    local counts = simulation:countByType()
     local types = simulation.types
 
     love.graphics.setColor(0, 0, 0, 1)
@@ -1114,34 +1120,51 @@ function love.draw()
     love.graphics.print("Surface shader", 294, 12)
 
     local selectedLiquid = types[selectedKind]
-    love.graphics.setColor(0.08, 0.12, 0.14, 0.96)
-    love.graphics.rectangle("fill", 34, 36, 445, 27, 4, 4)
-    love.graphics.setColor(0.38, 0.56, 0.64, 0.9)
-    love.graphics.rectangle("line", 34, 36, 445, 27, 4, 4)
-    love.graphics.setColor(0.34, 0.4, 0.44, 1)
-    love.graphics.circle("fill", 41, 50, 6)
-    love.graphics.setColor(
-        selectedLiquid.color[1],
-        selectedLiquid.color[2],
-        selectedLiquid.color[3],
-        selectedLiquid.opacity
-    )
-    love.graphics.circle("fill", 41, 50, 5)
-    love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.print(
-        string.format(
-            "Spawn liquid: %s  |  Density %.2f  |  %d drops  v",
-            selectedLiquid.name,
-            selectedLiquid.density,
-            counts[selectedKind]
-        ),
-        56,
-        42
-    )
+    for slot, liquid in ipairs(types) do
+        local dropdown = liquidSlotLayout(slot)
+        love.graphics.setColor(0.08, 0.12, 0.14, 0.96)
+        love.graphics.rectangle(
+            "fill",
+            dropdown.x,
+            dropdown.y,
+            dropdown.width,
+            dropdown.height,
+            4,
+            4
+        )
+        love.graphics.setColor(
+            slot == selectedKind and 0.5 or 0.38,
+            slot == selectedKind and 0.78 or 0.56,
+            slot == selectedKind and 0.88 or 0.64,
+            0.9
+        )
+        love.graphics.rectangle(
+            "line",
+            dropdown.x,
+            dropdown.y,
+            dropdown.width,
+            dropdown.height,
+            4,
+            4
+        )
+        love.graphics.setColor(
+            liquid.color[1],
+            liquid.color[2],
+            liquid.color[3],
+            liquid.opacity
+        )
+        love.graphics.circle("fill", dropdown.x + 12, dropdown.y + 14, 5)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.print(
+            string.format("%d: %s  v", slot, liquid.name),
+            dropdown.x + 23,
+            dropdown.y + 6
+        )
+    end
 
     love.graphics.setColor(1, 1, 1, 0.9)
     love.graphics.print(
-        "Click liquid box to choose spawn liquid  |  Click tank to spawn  |  1-9 select  |  [ ] cycle  |  +/- add/remove slot",
+        "Click a type dropdown to choose its liquid  |  Click tank to spawn  |  1-3 select  |  [ ] cycle",
         34,
         64
     )
@@ -1383,19 +1406,6 @@ function love.keypressed(key)
         selectedKind = (selectedKind - 2) % #simulation.types + 1
     elseif key == "]" then
         selectedKind = selectedKind % #simulation.types + 1
-    elseif key == "=" or key == "+" or key == "kp+" then
-        local newKind = simulation:addTypeLiquid()
-        if newKind then
-            selectedKind = newKind
-            saveSliderSettings()
-        else
-            status = "Maximum of 3 liquid slots reached"
-        end
-    elseif key == "-" or key == "kp-" then
-        if simulation:removeTypeLiquid(selectedKind) then
-            selectedKind = math.min(selectedKind, #simulation.types)
-            saveSliderSettings()
-        end
     elseif key == "space" then
         paused = not paused
     elseif key == "backspace" then
@@ -1414,28 +1424,8 @@ function love.mousepressed(x, y, button)
             local row = math.floor((y - firstRow) / popup.rowHeight)
             local catalogIndex = liquidDropdownScroll + row
             if Simulation.liquidCatalog[catalogIndex] then
-                local existingSlot
-                for kind, selectedIndex in ipairs(simulation.selectedLiquidIndices) do
-                    if selectedIndex == catalogIndex then
-                        existingSlot = kind
-                        break
-                    end
-                end
-
-                local changed = false
-                if existingSlot then
-                    selectedKind = existingSlot
-                    changed = true
-                else
-                    local newSlot = simulation:addTypeLiquid(catalogIndex)
-                    if newSlot then
-                        selectedKind = newSlot
-                        changed = true
-                    else
-                        status = "Maximum of 3 liquid slots reached"
-                    end
-                end
-                if changed then
+                if simulation:setTypeLiquid(activeLiquidDropdownSlot, catalogIndex) then
+                    selectedKind = activeLiquidDropdownSlot
                     saveSliderSettings()
                 end
             end
@@ -1444,9 +1434,15 @@ function love.mousepressed(x, y, button)
         return
     end
 
-    if button == 1 and x >= 34 and x <= 479 and y >= 36 and y <= 63 then
-        openLiquidDropdown(selectedKind)
-        return
+    if button == 1 and y >= 36 and y <= 63 then
+        for slot = 1, #simulation.types do
+            local dropdown = liquidSlotLayout(slot)
+            if x >= dropdown.x and x <= dropdown.x + dropdown.width then
+                selectedKind = slot
+                openLiquidDropdown(slot)
+                return
+            end
+        end
     end
 
     if button == 1 and x >= 264 and x <= 440 and y >= 8 and y <= 34 then
