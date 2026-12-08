@@ -8,6 +8,9 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float HandScale = 0.85f;
+    private const float MinimumZoomFactor = 0.5f;
+    private const float MaximumZoomFactor = 4f;
+    private const float ZoomStep = 1.15f;
     private Image handImage;
     private Text controlsText;
     partial void InitializeDebugOptions();
@@ -23,6 +26,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly float[] currentContainerLiquidAmounts = new float[2];
     private bool warnedMissingSimulation;
     private float fitScale;
+    private float zoomFactor = 1f;
     private float[] initialSimulatedLiquidAmounts;
     private float[] finalSimulatedLiquidAmounts;
     private float[] targetLiquidAmounts;
@@ -85,6 +89,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             controlsText.text =
                 "Drag the syringe plunger up to draw liquid and down to inject through the needle | Esc: finish";
         }
+
+        controlsText.text += " | Scroll: zoom";
 
         receivingContainer = CreateContainer(
             screenRoot,
@@ -170,7 +176,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceContainer.Transform);
         }
 
-        screenRoot.localScale = Vector3.one * fitScale;
+        zoomFactor = 1f;
+        screenRoot.localScale = Vector3.one * EffectiveScale;
         if (hasFunnel)
         {
             UpdateFunnelGeometry();
@@ -319,7 +326,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         var game = Minigame.game;
-        var pointerPosition = game.handPos / fitScale;
+        UpdateZoom();
+        var pointerPosition = game.handPos / EffectiveScale;
         if (game.handStartedClicking)
         {
             heldContainer = null;
@@ -416,7 +424,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         else if (heldContainer && game.handClicking)
         {
             var previousPosition = heldContainer.anchoredPosition;
-            heldContainer.anchoredPosition = game.handPos / fitScale + heldOffset;
+            heldContainer.anchoredPosition = game.handPos / EffectiveScale + heldOffset;
             var targetPosition = heldContainer.anchoredPosition;
             heldContainer.anchoredPosition = previousPosition;
             MoveContainer(heldVisual, targetPosition);
@@ -435,6 +443,25 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         liquidTransferAudio.UpdateFill(
             currentContainerInflowAmounts,
             currentContainerLiquidAmounts);
+    }
+
+    private float EffectiveScale => fitScale * zoomFactor;
+
+    private void UpdateZoom()
+    {
+        var scroll = Input.mouseScrollDelta.y;
+        if (Mathf.Approximately(scroll, 0f)
+            || Input.GetMouseButton(0)
+            || Input.GetMouseButton(1))
+        {
+            return;
+        }
+
+        zoomFactor = Mathf.Clamp(
+            zoomFactor * Mathf.Pow(ZoomStep, scroll),
+            MinimumZoomFactor,
+            MaximumZoomFactor);
+        screenRoot.localScale = Vector3.one * EffectiveScale;
     }
 
     internal void RestoreHand()

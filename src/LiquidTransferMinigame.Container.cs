@@ -84,7 +84,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private ContainerVisual GetContainerUnderPointer(List<RaycastResult> uiCasts)
     {
-        var pointerPosition = Minigame.game.handPos / fitScale;
+        var pointerPosition = Minigame.game.handPos / EffectiveScale;
         var priorityContainerIndex = liquidSimulation.GetContainerIndexAtPoint(pointerPosition);
         var priorityContainer = priorityContainerIndex == 0
             ? receivingContainer
@@ -204,7 +204,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         heldVisual = container;
         heldContainer = container.Transform;
-        heldOffset = container.Transform.anchoredPosition - handPosition / fitScale;
+        heldOffset = container.Transform.anchoredPosition - handPosition / EffectiveScale;
     }
 
     private void StartRotating(ContainerVisual container, Vector2 handPosition)
@@ -212,7 +212,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         activeRotationContainer = container;
         rotationController.Begin(
             container.Transform,
-            handPosition / fitScale,
+            handPosition / EffectiveScale,
             container.CenterWallPoints,
             container.LeftOpeningPoint,
             container.RightOpeningPoint,
@@ -226,7 +226,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var blockedByContainer = false;
         var blockedByFunnel = false;
         var arcDistance = rotationController.Rotate(
-            handPosition / fitScale,
+            handPosition / EffectiveScale,
             () =>
             {
                 if (!WouldOverlap(visual))
@@ -253,7 +253,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 otherMaterial,
                 visual.IsSyringe,
                 other.IsSyringe,
-                arcDistance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
+                arcDistance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
@@ -262,7 +262,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
             liquidTransferAudio.PlayFunnelImpact(
                 movingMaterial,
-                arcDistance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
+                arcDistance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
                 visual.IsSyringe);
         }
 
@@ -315,7 +315,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 otherMaterial,
                 visual.IsSyringe,
                 other.IsSyringe,
-                distance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
+                distance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
@@ -324,7 +324,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
             liquidTransferAudio.PlayFunnelImpact(
                 movingMaterial,
-                distance * fitScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
+                distance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
                 visual.IsSyringe);
         }
 

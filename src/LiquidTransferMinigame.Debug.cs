@@ -476,7 +476,7 @@ internal sealed partial class LiquidTransferMinigame
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
-        var localThickness = thickness / Mathf.Max(fitScale, 0.001f);
+        var localThickness = thickness / Mathf.Max(EffectiveScale, 0.001f);
         rect.sizeDelta = new Vector2(1f, localThickness);
         image.color = color;
         image.raycastTarget = false;

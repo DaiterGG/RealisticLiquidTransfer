@@ -14,6 +14,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
     private const float OpacityTransitionWidthSliderMaximum = 1000f;
+    private const float MinimumZoomFactor = 0.5f;
+    private const float MaximumZoomFactor = 4f;
+    private const float ZoomStep = 1.15f;
     private static readonly LiquidPreset Water =
         new LiquidPreset("water", "Water", new Color(0.20f, 0.64f, 0.95f, 0.86f));
     private static readonly LiquidPreset Oil =
@@ -153,6 +156,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Button pauseButton;
     private Button surfaceShaderButton;
     private float fitScale;
+    private float zoomFactor = 1f;
     private float amountRefreshTimer;
     private int heldContainerIndex = -1;
     private int rotatingContainerIndex = -1;
@@ -205,6 +209,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         HandleKeyboard();
+        HandleZoom();
         HandleContainerInput();
         if (!paused)
         {
@@ -340,7 +345,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateText(
             footer,
             "Help",
-            "Left-drag: move     Right-drag: tilt     R: reset     Space: pause",
+            "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause",
             15,
             new Color(0.76f, 0.84f, 0.9f),
             new Vector2(0f, 108f),
@@ -463,7 +468,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             simulationRoot,
             receiverTransform,
             sourceTransform);
-        simulationRoot.localScale = Vector3.one * fitScale;
+        zoomFactor = 1f;
+        simulationRoot.localScale = Vector3.one * EffectiveScale;
 
         var funnelWallHalfWidth = 0f;
         var funnelWallPoints = scenario.UsesFunnelWalls
@@ -823,6 +829,29 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
+    private float EffectiveScale => fitScale * zoomFactor;
+
+    private void HandleZoom()
+    {
+        var scroll = Input.mouseScrollDelta.y;
+        if (Mathf.Approximately(scroll, 0f)
+            || Input.GetMouseButton(0)
+            || Input.GetMouseButton(1)
+            || !RectTransformUtility.RectangleContainsScreenPoint(
+                contentRoot,
+                Input.mousePosition,
+                canvas.worldCamera))
+        {
+            return;
+        }
+
+        zoomFactor = Mathf.Clamp(
+            zoomFactor * Mathf.Pow(ZoomStep, scroll),
+            MinimumZoomFactor,
+            MaximumZoomFactor);
+        simulationRoot.localScale = Vector3.one * EffectiveScale;
+    }
+
     private bool WouldOverlapOtherContainer(int movingIndex)
     {
         var otherIndex = movingIndex == 0 ? 1 : 0;
@@ -865,7 +894,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             return false;
         }
 
-        point = contentPoint / Mathf.Max(fitScale, 0.01f);
+        point = contentPoint / Mathf.Max(EffectiveScale, 0.01f);
         return true;
     }
 
