@@ -309,10 +309,13 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     floor(position * 64.0),
                     float2(127.1, 311.7))) * 43758.5453);
                 float angle = atan2(position.y, position.x);
-                float edgeNoise = sin(angle * 3.0 + ringSeed * 6.28318) * 0.045
+                float shapeSeed = frac(sin(ringSeed * 73.3 + 41.0) * 24634.6345);
+                float irregularity = step(0.7, shapeSeed);
+                float edgeNoise = irregularity * (
+                    sin(angle * 3.0 + ringSeed * 6.28318) * 0.045
                     + sin(angle * 5.0 - ringSeed * 9.0) * 0.026
                     + sin(angle * 9.0 + ringSeed * 4.0) * 0.012
-                    + (grain - 0.5) * 0.025;
+                    + (grain - 0.5) * 0.025);
                 float edgeRadius = 0.86 + edgeNoise;
                 float core = 1.0 - smoothstep(
                     edgeRadius - 0.075,
