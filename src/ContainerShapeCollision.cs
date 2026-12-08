@@ -121,6 +121,38 @@ internal static class ContainerShapeCollision
         return false;
     }
 
+    internal static bool ContainerWallsIntersect(
+        Vector2[] firstCenterWall,
+        Vector2 firstPosition,
+        float firstScale,
+        float firstAngle,
+        float firstOpeningWidth,
+        Vector2[] secondCenterWall,
+        Vector2 secondPosition,
+        float secondScale,
+        float secondAngle,
+        float secondOpeningWidth)
+    {
+        var firstIsSub = IsSubContainer(
+            firstCenterWall,
+            firstPosition,
+            firstScale,
+            firstAngle,
+            firstOpeningWidth,
+            secondOpeningWidth);
+        return CenterWallsIntersect(
+            firstCenterWall,
+            firstPosition,
+            firstScale,
+            firstAngle,
+            firstIsSub,
+            secondCenterWall,
+            secondPosition,
+            secondScale,
+            secondAngle,
+            !firstIsSub);
+    }
+
     internal static bool CenterWallsAreNear(
         Vector2[] firstCenterWall,
         Vector2 firstPosition,

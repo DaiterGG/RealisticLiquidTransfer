@@ -20,6 +20,7 @@ $sourceFiles = @(
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
     'ContainerShapeCollision.cs',
+    'ContainerRotationController.cs',
     'LiquidDensityCatalog.cs',
     'ContainerBoundaryData.cs',
     'Generated\ContainerBoundaries.g.cs'

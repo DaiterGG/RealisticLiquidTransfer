@@ -8,8 +8,9 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
-    private const float PivotSwitchHysteresis = 2f;
     private const float ContainerSeparatedGap = 50f;
+    private readonly ContainerRotationController rotationController =
+        new ContainerRotationController();
     private ContainerVisual receivingContainer;
     private ContainerVisual sourceContainer;
     private RectTransform heldContainer;
@@ -17,13 +18,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private Vector2 heldOffset;
     private ContainerVisual activeRotationContainer;
     private bool rotatingWithRightMouse;
-    private float rotationAngle;
-    private Vector2 rotationStartPointer;
-    private Vector2 rotationStartCenter;
-    private Vector2 rotationPivotPosition;
-    private float rotationLastPointerAngle;
-    private int rotationVerticalSector;
-    private bool rotationTrackingStarted;
 
     private static void ApplyAreaScale(
         ContainerVisual container,
@@ -216,104 +210,34 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private void StartRotating(ContainerVisual container, Vector2 handPosition)
     {
         activeRotationContainer = container;
-        rotationAngle = container.Transform.localEulerAngles.z;
-        rotationStartPointer = handPosition / fitScale;
-        rotationStartCenter = container.Transform.anchoredPosition;
-        rotationTrackingStarted = false;
-        rotationVerticalSector = Mathf.FloorToInt(rotationAngle / 180f);
-
-        if (container.IsSyringe)
-        {
-            rotationPivotPosition = container.Transform.anchoredPosition
-                + LiquidContainerLayout.TransformOpeningPoint(
-                    container.Transform,
-                    container.Geometry.NeedlePoint);
-            var pointerVector = rotationStartPointer - rotationPivotPosition;
-            rotationLastPointerAngle = Mathf.Atan2(pointerVector.y, pointerVector.x) * Mathf.Rad2Deg;
-            rotationTrackingStarted = true;
-        }
-        else if (container.HasRotationPivot && !IsAtVerticalPosition(rotationAngle))
-        {
-            StartPivotTracking(rotationStartPointer);
-        }
+        rotationController.Begin(
+            container.Transform,
+            handPosition / fitScale,
+            container.CenterWallPoints,
+            container.LeftOpeningPoint,
+            container.RightOpeningPoint,
+            container.RotationState,
+            container.IsSyringe ? container.Geometry.NeedlePoint : (Vector2?)null);
     }
 
     private void RotateContainer(Vector2 handPosition)
     {
-        var pointer = handPosition / fitScale;
-        if (!rotationTrackingStarted)
-        {
-            var startVector = rotationStartPointer - rotationStartCenter;
-            var currentVector = pointer - rotationStartCenter;
-            var initialDirection = Vector2.SignedAngle(startVector, currentVector);
-            if (Mathf.Abs(initialDirection) < 0.1f)
-            {
-                return;
-            }
-
-            activeRotationContainer.PivotIsRight = initialDirection < 0f;
-            activeRotationContainer.HasRotationPivot = true;
-            if (IsAtVerticalPosition(rotationAngle))
-            {
-                var verticalIndex = Mathf.RoundToInt(rotationAngle / 180f);
-                rotationVerticalSector = initialDirection < 0f
-                    ? verticalIndex - 1
-                    : verticalIndex;
-            }
-
-            StartPivotTracking(rotationStartPointer);
-        }
-
-        var pointerVector = pointer - rotationPivotPosition;
-        if (pointerVector.sqrMagnitude < 0.01f)
-        {
-            return;
-        }
-
-        var pointerAngle = Mathf.Atan2(pointerVector.y, pointerVector.x) * Mathf.Rad2Deg;
-        var deltaAngle = Mathf.DeltaAngle(rotationLastPointerAngle, pointerAngle);
-        rotationLastPointerAngle = pointerAngle;
-        if (Mathf.Abs(deltaAngle) < 0.01f)
-        {
-            return;
-        }
-
         var visual = activeRotationContainer;
-        var pivotPoint = GetRotationPivotPoint(visual);
-        var maxPivotDistance = 0f;
-        foreach (var point in visual.CenterWallPoints)
-        {
-            maxPivotDistance = Mathf.Max(
-                maxPivotDistance,
-                Vector2.Distance(point, pivotPoint) * visual.Transform.localScale.x);
-        }
-
-        var arcDistance = maxPivotDistance * Mathf.Abs(deltaAngle) * Mathf.Deg2Rad;
-        var steps = Mathf.Max(
-            Mathf.CeilToInt(Mathf.Abs(deltaAngle) / 2f),
-            Mathf.CeilToInt(arcDistance / CollisionStep));
-        var angleStep = deltaAngle / Mathf.Max(1, steps);
         var blockedByContainer = false;
         var blockedByFunnel = false;
-        for (var step = 0; step < steps; step++)
-        {
-            var previousAngle = rotationAngle;
-            var candidateAngle = previousAngle + angleStep;
-            ApplyRotationPose(visual, candidateAngle);
-            if (WouldOverlap(visual))
+        var arcDistance = rotationController.Rotate(
+            handPosition / fitScale,
+            () =>
             {
+                if (!WouldOverlap(visual))
+                {
+                    return false;
+                }
+
                 blockedByContainer = WouldOverlapOtherContainer(visual);
                 blockedByFunnel = WouldOverlapFunnel(visual);
-                ApplyRotationPose(visual, previousAngle);
-                break;
-            }
-
-            rotationAngle = candidateAngle;
-            if (TrySwitchRotationPivot(visual, previousAngle, rotationAngle, pointer))
-            {
-                break;
-            }
-        }
+                return true;
+            });
 
         if (blockedByContainer)
         {
@@ -414,23 +338,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
     }
 
-    private void ApplyRotationPose(ContainerVisual visual, float angle)
-    {
-        var pivotPoint = GetRotationPivotPoint(visual);
-        visual.Transform.localRotation = Quaternion.Euler(0f, 0f, angle);
-        visual.Transform.anchoredPosition = rotationPivotPosition
-            - LiquidContainerLayout.TransformOpeningPoint(visual.Transform, pivotPoint);
-    }
-
-    private static Vector2 GetRotationPivotPoint(ContainerVisual visual)
-    {
-        return visual.IsSyringe
-            ? visual.Geometry.NeedlePoint
-            : visual.PivotIsRight
-                ? visual.RightOpeningPoint
-                : visual.LeftOpeningPoint;
-    }
-
     private bool WouldOverlap(ContainerVisual moving)
     {
         return WouldOverlapOtherContainer(moving)
@@ -442,19 +349,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
         var otherTransform = other.Transform;
-        var movingIsSub = IsSubContainer(moving, other);
-
-        return ContainerShapeCollision.CenterWallsIntersect(
+        return ContainerShapeCollision.ContainerWallsIntersect(
             moving.CenterWallPoints,
             movingTransform.anchoredPosition,
             movingTransform.localScale.x,
             movingTransform.localEulerAngles.z,
-            movingIsSub,
+            GetOpeningWidth(moving),
             other.CenterWallPoints,
             otherTransform.anchoredPosition,
             otherTransform.localScale.x,
             otherTransform.localEulerAngles.z,
-            !movingIsSub);
+            GetOpeningWidth(other));
     }
 
     private static float GetOpeningWidth(ContainerVisual container)
@@ -495,68 +400,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             !movingIsSub,
             ContainerSeparatedGap);
     }
-    private void StartPivotTracking(Vector2 pointer)
-    {
-        var visual = activeRotationContainer;
-        var pivotPoint = GetRotationPivotPoint(visual);
-        rotationPivotPosition = visual.Transform.anchoredPosition
-            + LiquidContainerLayout.TransformOpeningPoint(visual.Transform, pivotPoint);
-        var pointerVector = pointer - rotationPivotPosition;
-        rotationLastPointerAngle = Mathf.Atan2(pointerVector.y, pointerVector.x) * Mathf.Rad2Deg;
-        rotationTrackingStarted = true;
-    }
-
-    private bool TrySwitchRotationPivot(
-        ContainerVisual visual,
-        float previousAngle,
-        float currentAngle,
-        Vector2 pointer)
-    {
-        if (visual.IsSyringe)
-        {
-            return false;
-        }
-
-        var crossed = false;
-        if (currentAngle > previousAngle)
-        {
-            var boundary = (rotationVerticalSector + 1) * 180f;
-            if (currentAngle >= boundary + PivotSwitchHysteresis)
-            {
-                rotationVerticalSector++;
-                crossed = true;
-            }
-        }
-        else if (currentAngle < previousAngle)
-        {
-            var boundary = rotationVerticalSector * 180f;
-            if (currentAngle <= boundary - PivotSwitchHysteresis)
-            {
-                rotationVerticalSector--;
-                crossed = true;
-            }
-        }
-
-        if (!crossed)
-        {
-            return false;
-        }
-
-        visual.PivotIsRight = !visual.PivotIsRight;
-        var pivotPoint = visual.PivotIsRight ? visual.RightOpeningPoint : visual.LeftOpeningPoint;
-        rotationPivotPosition = visual.Transform.anchoredPosition
-            + LiquidContainerLayout.TransformOpeningPoint(visual.Transform, pivotPoint);
-        var rebasedPointer = pointer - rotationPivotPosition;
-        rotationLastPointerAngle = Mathf.Atan2(rebasedPointer.y, rebasedPointer.x) * Mathf.Rad2Deg;
-        return true;
-    }
-
-    private static bool IsAtVerticalPosition(float angle)
-    {
-        var nearestVerticalAngle = Mathf.Round(angle / 180f) * 180f;
-        return Mathf.Abs(Mathf.DeltaAngle(angle, nearestVerticalAngle)) <= PivotSwitchHysteresis;
-    }
-
     private sealed class ContainerVisual
     {
         internal ContainerVisual(
@@ -590,7 +433,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         internal Vector2[][] InteriorWallPoints { get; }
         internal bool IsSyringe { get; }
         internal SyringeGeometry Geometry { get; }
-        internal bool HasRotationPivot { get; set; }
-        internal bool PivotIsRight { get; set; }
+        internal ContainerRotationState RotationState { get; } = new ContainerRotationState();
     }
 }

@@ -44,6 +44,7 @@
     <Compile Include="src\Generated\ContainerBoundaries.g.cs" />
     <Compile Include="src\LiquidShaderAssets.cs" />
     <Compile Include="src\ContainerShapeCollision.cs" />
+    <Compile Include="src\ContainerRotationController.cs" />
     <Compile Include="src\ModSprites.cs" />
     <Compile Include="src\FunnelGeometry.cs" />
     <Compile Include="src\FunnelItem.cs" />

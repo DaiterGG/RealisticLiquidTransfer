@@ -72,6 +72,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private RectTransform contentRoot;
     private RectTransform simulationRoot;
     private RectTransform[] containerTransforms;
+    private ContainerBoundaryData[] containerBoundaries;
+    private ContainerRotationState[] containerRotationStates;
+    private readonly ContainerRotationController rotationController =
+        new ContainerRotationController();
     private LiquidSimulation liquidSimulation;
     private Text receiverAmountText;
     private Text sourceAmountText;
@@ -84,8 +88,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private int heldContainerIndex = -1;
     private int rotatingContainerIndex = -1;
     private Vector2 heldOffset;
-    private Vector2 rotationStartPointer;
-    private float rotationStartAngle;
     private Vector2 lastContentSize;
     private int selectedScenarioIndex;
     private bool paused;
@@ -340,6 +342,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceTransform);
         simulationRoot.localScale = Vector3.one * fitScale;
         containerTransforms = new[] { receiverTransform, sourceTransform };
+        containerBoundaries = new[] { receiverBoundary, sourceBoundary };
+        containerRotationStates = new[]
+        {
+            new ContainerRotationState(),
+            new ContainerRotationState()
+        };
 
         liquidSimulation = new LiquidSimulation(
             simulationRoot,
@@ -441,37 +449,39 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             if (rotatingContainerIndex >= 0)
             {
                 var container = containerTransforms[rotatingContainerIndex];
-                rotationStartPointer = pointer - container.anchoredPosition;
-                if (rotationStartPointer.sqrMagnitude < 0.01f)
-                {
-                    rotationStartPointer = Vector2.right;
-                }
-
-                rotationStartAngle = container.localEulerAngles.z;
+                var boundary = containerBoundaries[rotatingContainerIndex];
+                rotationController.Begin(
+                    container,
+                    pointer,
+                    boundary.WallCenterlinePoints,
+                    GetOpeningEdge(boundary, -1f),
+                    GetOpeningEdge(boundary, 1f),
+                    containerRotationStates[rotatingContainerIndex]);
                 container.SetAsLastSibling();
             }
         }
 
         if (heldContainerIndex >= 0 && Input.GetMouseButton(0))
         {
-            var container = containerTransforms[heldContainerIndex];
-            container.anchoredPosition = pointer + heldOffset;
+            var containerIndex = heldContainerIndex;
+            var container = containerTransforms[containerIndex];
+            ContainerMovementSystem.TryMove(
+                container,
+                pointer + heldOffset,
+                () => WouldOverlapOtherContainer(containerIndex),
+                out _,
+                out _);
             liquidSimulation.RefreshContainerGeometry(container);
         }
 
         if (rotatingContainerIndex >= 0 && Input.GetMouseButton(1))
         {
+            var containerIndex = rotatingContainerIndex;
             var container = containerTransforms[rotatingContainerIndex];
-            var pointerFromCenter = pointer - container.anchoredPosition;
-            if (pointerFromCenter.sqrMagnitude > 0.01f)
-            {
-                var angleDelta = Vector2.SignedAngle(rotationStartPointer, pointerFromCenter);
-                container.localRotation = Quaternion.Euler(
-                    0f,
-                    0f,
-                    rotationStartAngle + angleDelta);
-                liquidSimulation.RefreshContainerGeometry(container);
-            }
+            rotationController.Rotate(
+                pointer,
+                () => WouldOverlapOtherContainer(containerIndex));
+            liquidSimulation.RefreshContainerGeometry(container);
         }
 
         if (Input.GetMouseButtonUp(0))
@@ -483,6 +493,26 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             rotatingContainerIndex = -1;
         }
+    }
+
+    private bool WouldOverlapOtherContainer(int movingIndex)
+    {
+        var otherIndex = movingIndex == 0 ? 1 : 0;
+        var movingTransform = containerTransforms[movingIndex];
+        var otherTransform = containerTransforms[otherIndex];
+        var movingBoundary = containerBoundaries[movingIndex];
+        var otherBoundary = containerBoundaries[otherIndex];
+        return ContainerShapeCollision.ContainerWallsIntersect(
+            movingBoundary.WallCenterlinePoints,
+            movingTransform.anchoredPosition,
+            movingTransform.localScale.x,
+            movingTransform.localEulerAngles.z,
+            movingBoundary.OpeningWidth * Mathf.Abs(movingTransform.localScale.x),
+            otherBoundary.WallCenterlinePoints,
+            otherTransform.anchoredPosition,
+            otherTransform.localScale.x,
+            otherTransform.localEulerAngles.z,
+            otherBoundary.OpeningWidth * Mathf.Abs(otherTransform.localScale.x));
     }
 
     private int GetContainerAtPoint(Vector2 point)
