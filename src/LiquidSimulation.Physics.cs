@@ -6,6 +6,7 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidSimulation
 {
     private const int DropCollisionGroupCount = 3;
+    private const int DropCollisionInsertionSortThreshold = 16;
     private const int MinimumDropCollisionGridDimension = 3;
     private const float DropVelocityContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
@@ -217,7 +218,10 @@ internal sealed partial class LiquidSimulation
                 group,
                 first,
                 cellRadius: 2);
-            SortDropCollisionCandidates(candidateCount);
+            if (candidateCount > 1)
+            {
+                SortDropCollisionCandidates(candidateCount);
+            }
             for (var candidateIndex = 0;
                 candidateIndex < candidateCount;
                 candidateIndex++)
@@ -426,7 +430,10 @@ internal sealed partial class LiquidSimulation
                         break;
                     }
 
-                    SortDropCollisionCandidates(candidateCount);
+                    if (candidateCount > 1)
+                    {
+                        SortDropCollisionCandidates(candidateCount);
+                    }
                     var resolvedCollision = false;
                     for (var candidateIndex = 0;
                         candidateIndex < candidateCount;
@@ -580,6 +587,26 @@ internal sealed partial class LiquidSimulation
 
     private void SortDropCollisionCandidates(int candidateCount)
     {
+        if (candidateCount <= DropCollisionInsertionSortThreshold)
+        {
+            for (var index = 1; index < candidateCount; index++)
+            {
+                var candidate = dropCollisionCandidates[index];
+                var previousIndex = index - 1;
+                while (previousIndex >= 0
+                    && dropCollisionCandidates[previousIndex] > candidate)
+                {
+                    dropCollisionCandidates[previousIndex + 1] =
+                        dropCollisionCandidates[previousIndex];
+                    previousIndex--;
+                }
+
+                dropCollisionCandidates[previousIndex + 1] = candidate;
+            }
+
+            return;
+        }
+
         for (var root = candidateCount / 2 - 1; root >= 0; root--)
         {
             SiftDownDropCollisionCandidates(root, candidateCount);
