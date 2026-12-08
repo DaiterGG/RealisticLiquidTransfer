@@ -1,7 +1,7 @@
 # Liquid Simulation Optimization Trade-offs
 
 **History reviewed:** 2026-12-05 to 2026-12-09
-**Current branch state:** `master` at `b1479d7`
+**Current branch state:** `master` at `bba082b`
 
 This document summarizes the performance-related changes and experiments in the reviewed history. Deep Profile timings are useful for comparing hotspots, but are not representative of ordinary runtime performance.
 
@@ -13,11 +13,13 @@ Replaced a broad pairwise collision scan with a uniform grid. Drops are grouped 
 
 **Trade-off:** The grid and candidate collection add bookkeeping and memory, and correctness depends on finding every potentially overlapping pair. Pair corrections can move drops between cells, so the grid needs to stay current during a pass. The original implementation updated both drops' grid cells after resolving a pair; those calls were later commented out in `4dd0275` and remain disabled at the current revision. That makes the index stale after corrections and can miss later collision candidates. Liquid accounting passing does not establish collision correctness.
 
-### In-place collision candidate sorting — `b1479d7`
+### Hybrid in-place collision candidate sorting — `b1479d7`, optimized in `bba082b`
 
-Replaced both `Array.Sort` calls with an in-place heapsort over the existing `dropCollisionCandidates` array. The output remains ascending, preserving the candidate iteration order without allocating a temporary sort buffer.
+Replaced both `Array.Sort` calls with in-place sorting over the existing `dropCollisionCandidates` array: skip sorting for zero or one candidate, use insertion sort for lists of up to 16, and use heapsort for larger lists. All paths produce ascending candidate indices without allocating a temporary sort buffer.
 
-**Trade-off:** The custom O(n log n) sort adds code and CPU work. Disabling sorting was about 90 ms (7.7%) faster in one Deep Profile run, but it changed collision work: candidate-collection calls fell from 133,305 to 126,861. The collision loop advances a `previousSecond` index and filters candidates against it, so unsorted input can skip candidates. Keep the sort for correctness.
+**Measured in a five-second moving-bottle Deep Profile:** total exclusive mod self time fell from 5,826.710 ms with the all-heapsort version to 4,974.053 ms with the hybrid (**14.6% lower**). Sorting and sift-down self time fell from 752.795 ms to 110.277 ms (**85.4% lower**). All five captured frames were faster. The insertion threshold is a workload-dependent choice and should be reprofiled if candidate density changes significantly.
+
+**Trade-off:** The hybrid keeps custom sorting code and an O(n log n) fallback. A no-sort experiment appeared faster in a shorter capture but performed fewer candidate-collection calls (126,861 vs. 133,305), so it was not equivalent work. The collision loop advances a `previousSecond` index and filters candidates against it; unsorted input can skip candidates. Keep ascending order for correctness.
 
 ### Cached drop radii and grid sizing — `a254569`, `825b5ea`, `bb012a1`
 
@@ -77,9 +79,9 @@ Tried carrying drops with the container's motion by applying container velocity,
 
 ## Profiling evidence and interpretation
 
-An allocation-focused export of the original one-second moving-bottle capture attributed 11,145,856 bytes across 87,077 `System.Array.Sort` allocations inside `ResolveDropCollisions()` and 752,640 bytes across 5,880 sorts inside `ResolveDropContactVelocities()`. After replacing those calls with the in-place sort, the same workload recorded 22,674 total GC allocation bytes in 21 samples; 21,152 bytes came from the collision grid's initial `Array.Resize`. That's a 99.81% reduction in captured allocation bytes.
+An allocation-focused export of the original one-second moving-bottle capture attributed 11,145,856 bytes across 87,077 `System.Array.Sort` allocations inside `ResolveDropCollisions()` and 752,640 bytes across 5,880 sorts inside `ResolveDropContactVelocities()`. After replacing those calls, the in-place sort helpers had zero attributed GC allocations; the remaining 21,152 bytes in collision resolution came from the collision grid's initial `Array.Resize`.
 
-The no-sort run was about 90 ms faster than the in-place-sort run in one capture, but it also performed fewer collision-candidate collection calls, so it was not equivalent work. `water-bottle-full-downward-impact` passed with the in-place sort. `drop-collision-assignment-groups` failed identically with the original `Array.Sort` and the in-place sort, so that existing failure does not distinguish the implementations.
+`water-bottle-full-downward-impact` passed with the hybrid sort, as did the five-second moving-bottle accounting check and the separate one-second stationary profile. `drop-collision-assignment-groups` failed identically with the original `Array.Sort` and the in-place sort, so that existing failure does not distinguish the implementations.
 
 Wall-check timings varied substantially between moving-bottle captures: a run reported 368.689 ms before the wall-check change, a later run reported 268.350 ms after it, and another run of the changed version reported 364.578 ms. The apparent 27.2% improvement was not reproduced reliably. The combined wall-check and in-place-sort run reported 284.283 ms for that method.
 
@@ -91,7 +93,9 @@ Reports:
 - Allocation export before in-place sort: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-052448-gc-alloc-report.md`
 - In-place-sort profile and allocation export: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053533-report.md` and `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053533-gc-alloc-report.md`
 - No-sort experiment: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053726-report.md`
-- Separate stationary run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-054123-report.md` (accounting passed; 200 drops / 400 ml)
+- Five-second all-heapsort baseline: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-055230-report.md`
+- Five-second hybrid-sort profile: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-055540-report.md`
+- Separate stationary hybrid-sort run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-060028-report.md` (accounting passed; 200 drops / 400 ml)
 
 The outside-drop and square-container movement diagnostics passed. `container-pose-carries-drops` reports a 134.164 px/s velocity error; it reproduced with the original all-container checks, so it is a pre-existing failure. The idle profiling script also needed `LiquidSimulation.DensitySwaps.cs` added to its temporary Unity source list before it could compile and generate its report.
 
