@@ -10,6 +10,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
+    private const float DirtyWaterContainerMotionScale = 0.5f;
     internal const float DefaultMoldRingWidthVariation = 0f;
     private const float LumalgaeScatterRadius = 30f;
     private float lumalgaeBubbleOpacity = 0.25f;
@@ -679,7 +680,7 @@ internal sealed partial class LiquidSimulation
             if (containerMovementAssignments[i] != 0)
             {
                 flowVelocity += (frameStartPositions[i] - containerMovementStartPositions[i])
-                    / FixedStep;
+                    * (DirtyWaterContainerMotionScale / FixedStep);
             }
 
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
