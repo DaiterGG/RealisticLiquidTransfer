@@ -490,18 +490,18 @@ internal sealed partial class LiquidSimulation
     {
         higherDensityDrop = -1;
         var radius = dropRadii[drop];
-        var searchRadius = radius * 3.4f;
-        var cellRadius = Mathf.CeilToInt(searchRadius / dropCollisionGridCellSize) + 1;
-        var centerCell = GetDropCollisionGridCell(positions[drop]);
-        var centerCellX = centerCell % dropCollisionGridColumns;
-        var centerCellY = centerCell / dropCollisionGridColumns;
         var assignment = (byte)(containerIndex + 1);
         var higherDensity = dropDensity + DensitySwapComparisonTolerance;
         var maximumOffsetSquared = radius * radius * 0.85f * 0.85f;
         var above = new Vector2(0f, radius * 2f);
         var aboveLeft = new Vector2(-radius, radius * 1.7320508f);
         var aboveRight = new Vector2(radius, radius * 1.7320508f);
+        const int cellRadius = 1;
+        var centerCell = GetDropCollisionGridCell(positions[drop] + above);
+        var centerCellX = centerCell % dropCollisionGridColumns;
+        var centerCellY = centerCell / dropCollisionGridColumns;
 
+        // Every accepted offset is within one cell of the directly-above target.
         for (var cellY = Mathf.Max(0, centerCellY - cellRadius);
             cellY <= Mathf.Min(dropCollisionGridRows - 1, centerCellY + cellRadius);
             cellY++)
