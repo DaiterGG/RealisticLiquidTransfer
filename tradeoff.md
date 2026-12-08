@@ -1,7 +1,7 @@
 # Liquid Simulation Optimization Trade-offs
 
 **History reviewed:** 2026-12-05 to 2026-12-09
-**Current branch state:** `master` at `80126db`
+**Current branch state:** `master` at `b1479d7`
 
 This document summarizes the performance-related changes and experiments in the reviewed history. Deep Profile timings are useful for comparing hotspots, but are not representative of ordinary runtime performance.
 
@@ -12,6 +12,12 @@ This document summarizes the performance-related changes and experiments in the 
 Replaced a broad pairwise collision scan with a uniform grid. Drops are grouped by container membership, and each drop searches only nearby cells for candidate pairs. Exact radius and distance checks still decide whether drops overlap.
 
 **Trade-off:** The grid and candidate collection add bookkeeping and memory, and correctness depends on finding every potentially overlapping pair. Pair corrections can move drops between cells, so the grid needs to stay current during a pass. The original implementation updated both drops' grid cells after resolving a pair; those calls were later commented out in `4dd0275` and remain disabled at the current revision. That makes the index stale after corrections and can miss later collision candidates. Liquid accounting passing does not establish collision correctness.
+
+### In-place collision candidate sorting — `b1479d7`
+
+Replaced both `Array.Sort` calls with an in-place heapsort over the existing `dropCollisionCandidates` array. The output remains ascending, preserving the candidate iteration order without allocating a temporary sort buffer.
+
+**Trade-off:** The custom O(n log n) sort adds code and CPU work. Disabling sorting was about 90 ms (7.7%) faster in one Deep Profile run, but it changed collision work: candidate-collection calls fell from 133,305 to 126,861. The collision loop advances a `previousSecond` index and filters candidates against it, so unsorted input can skip candidates. Keep the sort for correctness.
 
 ### Cached drop radii and grid sizing — `a254569`, `825b5ea`, `bb012a1`
 
@@ -71,14 +77,21 @@ Tried carrying drops with the container's motion by applying container velocity,
 
 ## Profiling evidence and interpretation
 
-In a one-second moving-bottle Deep Profile (200 drops, moved 40 units over 60 updates), wall-check self time fell from 368.689 ms to 268.350 ms (**27.2% lower**); total summed mod self time fell from 1,084.099 ms to 941.353 ms (**13.2% lower**). The wall method was called 60 times, so its instrumented average fell from 6.145 ms to 4.472 ms per call. The movement/accounting diagnostic passed with all 400 ml retained.
+An allocation-focused export of the original one-second moving-bottle capture attributed 11,145,856 bytes across 87,077 `System.Array.Sort` allocations inside `ResolveDropCollisions()` and 752,640 bytes across 5,880 sorts inside `ResolveDropContactVelocities()`. After replacing those calls with the in-place sort, the same workload recorded 22,674 total GC allocation bytes in 21 samples; 21,152 bytes came from the collision grid's initial `Array.Resize`. That's a 99.81% reduction in captured allocation bytes.
+
+The no-sort run was about 90 ms faster than the in-place-sort run in one capture, but it also performed fewer collision-candidate collection calls, so it was not equivalent work. `water-bottle-full-downward-impact` passed with the in-place sort. `drop-collision-assignment-groups` failed identically with the original `Array.Sort` and the in-place sort, so that existing failure does not distinguish the implementations.
+
+Wall-check timings varied substantially between moving-bottle captures: a run reported 368.689 ms before the wall-check change, a later run reported 268.350 ms after it, and another run of the changed version reported 364.578 ms. The apparent 27.2% improvement was not reproduced reliably. The combined wall-check and in-place-sort run reported 284.283 ms for that method.
 
 These captures each contain one Unity Profiler frame aggregating all 60 simulated updates. The numbers are cumulative Deep Profile timings, not normal gameplay frame latency. Deep Profile adds substantial overhead; use it to locate hotspots, not as a gameplay timing estimate.
 
 Reports:
 - Before wall-check change: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-045417-report.md`
 - After wall-check change: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-051041-report.md`
-- Separate stationary run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-051210-report.md` (accounting passed; 200 drops / 400 ml)
+- Allocation export before in-place sort: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-052448-gc-alloc-report.md`
+- In-place-sort profile and allocation export: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053533-report.md` and `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053533-gc-alloc-report.md`
+- No-sort experiment: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-053726-report.md`
+- Separate stationary run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-054123-report.md` (accounting passed; 200 drops / 400 ml)
 
 The outside-drop and square-container movement diagnostics passed. `container-pose-carries-drops` reports a 134.164 px/s velocity error; it reproduced with the original all-container checks, so it is a pre-existing failure. The idle profiling script also needed `LiquidSimulation.DensitySwaps.cs` added to its temporary Unity source list before it could compile and generate its report.
 
