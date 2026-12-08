@@ -310,9 +310,13 @@ internal sealed partial class LiquidSimulation
                 liquidIds[type],
                 "mercury",
                 StringComparison.OrdinalIgnoreCase);
+            var isMold = string.Equals(
+                liquidIds[type],
+                "mold",
+                StringComparison.OrdinalIgnoreCase);
             palettePixels[paletteWidth + type] = new Color(
                 isMercury ? 1f : 0f,
-                0f,
+                isMold ? 1f : 0f,
                 isMercury ? 1f : 0f,
                 1f);
         }

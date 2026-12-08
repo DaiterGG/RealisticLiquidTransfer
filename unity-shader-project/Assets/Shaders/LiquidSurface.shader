@@ -274,6 +274,57 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return lerp(chrome, whiteColor, chromeHighlight);
             }
 
+            float2 hashMoldCell(float2 value)
+            {
+                float3 value3 = frac(float3(value.xyx) * float3(0.1031, 0.1030, 0.0973));
+                value3 += dot(value3, value3.yzx + 33.33);
+                return frac((value3.xx + value3.yz) * value3.zy);
+            }
+
+            float3 shadeMold(float2 uv)
+            {
+                float2 moldPosition = uv * _TankSize.xy / 58.0;
+                float2 cell = floor(moldPosition);
+                float2 localPosition = frac(moldPosition);
+                float nearestDistance = 10.0;
+                float colonyVariation = 0.0;
+
+                [unroll]
+                for (int y = -1; y <= 1; y++)
+                {
+                    [unroll]
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float2 neighbor = cell + float2(x, y);
+                        float2 random = hashMoldCell(neighbor);
+                        float2 center = float2(x, y) + 0.18 + random * 0.64;
+                        float distanceToCenter = length(localPosition - center);
+                        if (distanceToCenter < nearestDistance)
+                        {
+                            nearestDistance = distanceToCenter;
+                            colonyVariation = random.y;
+                        }
+                    }
+                }
+
+                float2 grainCell = floor(moldPosition * 9.0);
+                float grain = hashMoldCell(grainCell).x;
+                float edgeNoise = (grain - 0.5) * 0.07;
+                float colonyRadius = lerp(0.33, 0.43, colonyVariation);
+                float colonyEdge = nearestDistance - colonyRadius + edgeNoise;
+                float colony = 1.0 - smoothstep(-0.025, 0.025, colonyEdge);
+                float fuzzyHalo = smoothstep(-0.015, 0.045, colonyEdge)
+                    * (1.0 - smoothstep(0.07, 0.15, colonyEdge))
+                    * lerp(0.35, 1.0, grain);
+                float3 background = float3(0.48, 0.22, 0.07);
+                float3 colonyColor = lerp(
+                    float3(0.018, 0.15, 0.17),
+                    float3(0.045, 0.32, 0.34),
+                    saturate(colonyVariation * 0.65 + grain * 0.35));
+                float3 color = lerp(background, colonyColor, colony);
+                return lerp(color, float3(0.72, 0.68, 0.52), fuzzyHalo);
+            }
+
             float getMovementSample(float2 uv)
             {
                 float4 field = tex2D(_MainTex, uv);
@@ -485,7 +536,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.y > 0.5)
                 {
-                    result.rgb = liquidColor.rgb;
+                    result.rgb = shadeMold(uv);
                 }
                 else if (materialFlags.x > 0.5)
                 {

@@ -762,10 +762,19 @@ internal sealed partial class LiquidSimulation
                 {
                     typeIndex = liquidTypeCount++;
                     liquidIds[typeIndex] = liquid.LiquidId;
+                    var color = liquid.Color;
+                    if (string.Equals(
+                            liquid.LiquidId,
+                            "mold",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        color = new Color(0.035f, 0.28f, 0.3f, color.a);
+                    }
+
                     liquidTypeColors[typeIndex] = new Vector4(
-                        liquid.Color.r,
-                        liquid.Color.g,
-                        liquid.Color.b,
+                        color.r,
+                        color.g,
+                        color.b,
                         GetLiquidAlpha(liquid.LiquidId));
                     if (!LiquidDensityCatalog.TryGetDensity(liquid.LiquidId, out liquidTypeDensities[typeIndex]))
                     {
