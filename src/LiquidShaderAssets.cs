@@ -43,6 +43,16 @@ internal static class LiquidShaderAssets
     {
         Unload();
 
+#if LIQUID_TRANSFER_PREVIEW
+        var bundlePath = Path.Combine(Application.streamingAssetsPath, "liquidshaders.bundle");
+        if (!File.Exists(bundlePath))
+        {
+            throw new InvalidDataException(
+                $"Preview shader bundle '{bundlePath}' was not found.");
+        }
+
+        bundle = AssetBundle.LoadFromFile(bundlePath);
+#else
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(BundleResourceName))
         {
             if (stream == null)
@@ -57,11 +67,12 @@ internal static class LiquidShaderAssets
                 bundle = AssetBundle.LoadFromMemory(bytes);
             }
         }
+#endif
 
         if (!bundle)
         {
             throw new InvalidDataException(
-                $"Unity {Application.unityVersion} rejected the embedded liquid shader bundle.");
+                $"Unity {Application.unityVersion} rejected the liquid shader bundle.");
         }
 
         surfaceMaterial = bundle.LoadAsset<Material>(MaterialAssetName);

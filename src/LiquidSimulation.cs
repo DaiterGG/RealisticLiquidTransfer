@@ -1190,6 +1190,9 @@ internal sealed partial class LiquidSimulation
         UpdateSurfaceShaderMode();
     }
 
+    internal bool SurfaceShaderEnabled => surfaceShaderEnabled;
+    internal bool SurfaceShaderAvailable => useComputeRendering && LiquidShaderAssets.SurfaceMaterial;
+
     private void UpdateSurfaceShaderMode()
     {
         surfaceShaderEnabled = surfaceShaderRequested

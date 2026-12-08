@@ -82,6 +82,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text statusText;
     private Text scenarioDescriptionText;
     private Button pauseButton;
+    private Button surfaceShaderButton;
     private Button[] scenarioButtons;
     private float fitScale;
     private float amountRefreshTimer;
@@ -91,6 +92,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Vector2 lastContentSize;
     private int selectedScenarioIndex;
     private bool paused;
+    private bool surfaceShaderRequested = true;
 
     private readonly float[] liquidAmounts = new float[2];
 
@@ -107,6 +109,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private void Start()
     {
+        try
+        {
+            LiquidShaderAssets.Load();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError($"[TruePreview] Could not load liquid shader bundle: {exception}");
+        }
+
         Application.targetFrameRate = 60;
         CreateUi();
         BuildSimulation();
@@ -150,6 +161,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             Destroy(canvas.gameObject);
         }
+
+        LiquidShaderAssets.Unload();
 
         foreach (var sprite in ContainerSpriteCache.Values)
         {
@@ -280,7 +293,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         CreateButton(footer, "Reset Scenario", new Vector2(-110f, 30f), ResetSimulation);
         pauseButton = CreateButton(footer, "Pause", new Vector2(110f, 30f), TogglePause);
+        surfaceShaderButton = CreateButton(
+            footer,
+            "Shaders: ON",
+            new Vector2(340f, 30f),
+            ToggleSurfaceShaders,
+            new Vector2(210f, 42f));
         UpdateScenarioButtons();
+        UpdateSurfaceShaderButton();
     }
 
     private void BuildSimulation()
@@ -369,9 +389,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             secondOpeningLeft: GetOpeningEdge(sourceBoundary, -1f),
             secondOpeningRight: GetOpeningEdge(sourceBoundary, 1f));
         liquidSimulation.ConfigureForMinigame(false);
+        liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
         amountRefreshTimer = 0f;
         UpdateAmounts();
+        UpdateSurfaceShaderButton();
     }
 
     private RectTransform CreateContainer(
@@ -596,6 +618,36 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         UpdateAmounts();
+    }
+
+    private void ToggleSurfaceShaders()
+    {
+        if (liquidSimulation == null || !liquidSimulation.SurfaceShaderAvailable)
+        {
+            return;
+        }
+
+        surfaceShaderRequested = !liquidSimulation.SurfaceShaderEnabled;
+        liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
+        UpdateSurfaceShaderButton();
+    }
+
+    private void UpdateSurfaceShaderButton()
+    {
+        if (!surfaceShaderButton)
+        {
+            return;
+        }
+
+        var available = liquidSimulation != null && liquidSimulation.SurfaceShaderAvailable;
+        surfaceShaderButton.interactable = available;
+        var label = surfaceShaderButton.GetComponentInChildren<Text>();
+        if (label)
+        {
+            label.text = !available
+                ? "Shaders unavailable"
+                : $"Shaders: {(liquidSimulation.SurfaceShaderEnabled ? "ON" : "OFF")}";
+        }
     }
 
     private static Sprite LoadContainerSprite(string spriteName)

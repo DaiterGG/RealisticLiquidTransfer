@@ -11,6 +11,8 @@ $sourceRoot = Join-Path $repositoryRoot 'src'
 $generatedSourceDirectory = Join-Path $PSScriptRoot 'Assets\GeneratedPreviewSource'
 $containerSpriteSourceDirectory = Join-Path $repositoryRoot 'resources\sprites\containers'
 $containerSpriteDirectory = Join-Path $PSScriptRoot 'Assets\Resources\PreviewContainers'
+$shaderBundleSource = Join-Path $repositoryRoot 'resources\liquidshaders.bundle'
+$streamingAssetsDirectory = Join-Path $PSScriptRoot 'Assets\StreamingAssets'
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
@@ -21,6 +23,7 @@ $sourceFiles = @(
     'FunnelGeometry.cs',
     'ContainerShapeCollision.cs',
     'ContainerRotationController.cs',
+    'LiquidShaderAssets.cs',
     'LiquidDensityCatalog.cs',
     'ContainerBoundaryData.cs',
     'Generated\ContainerBoundaries.g.cs'
@@ -29,7 +32,8 @@ $sourceFiles = @(
 foreach ($requiredPath in @(
     (Join-Path $PSScriptRoot 'Packages\manifest.json'),
     (Join-Path $PSScriptRoot 'ProjectSettings\ProjectVersion.txt'),
-    $containerSpriteSourceDirectory
+    $containerSpriteSourceDirectory,
+    $shaderBundleSource
 )) {
     if (-not (Test-Path -LiteralPath $requiredPath)) {
         throw "Required preview project input was not found: $requiredPath"
@@ -61,6 +65,10 @@ foreach ($sourceFile in $sourceFiles) {
 New-Item -ItemType Directory -Path $containerSpriteDirectory -Force | Out-Null
 Get-ChildItem -LiteralPath $containerSpriteSourceDirectory -File -Filter '*.png' |
     Copy-Item -Destination $containerSpriteDirectory -Force
+New-Item -ItemType Directory -Path $streamingAssetsDirectory -Force | Out-Null
+Copy-Item -LiteralPath $shaderBundleSource `
+    -Destination (Join-Path $streamingAssetsDirectory 'liquidshaders.bundle') `
+    -Force
 
 if ([string]::IsNullOrWhiteSpace($UnityEditorPath)) {
     $unityEditorCandidates = @(

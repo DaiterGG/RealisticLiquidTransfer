@@ -21,9 +21,4 @@ internal static class DebugLog
     }
 }
 
-internal static class LiquidShaderAssets
-{
-    internal static Material SurfaceMaterial => null;
-    internal static ComputeShader DensityComputeShader => null;
-}
 }
