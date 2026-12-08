@@ -1,7 +1,7 @@
 # Liquid Simulation Optimization Trade-offs
 
-**History reviewed:** 2026-12-05 to 2026-12-06
-**Current branch state:** `master` at `c978093`
+**History reviewed:** 2026-12-05 to 2026-12-09
+**Current branch state:** `master` at `80126db`
 
 This document summarizes the performance-related changes and experiments in the reviewed history. Deep Profile timings are useful for comparing hotspots, but are not representative of ordinary runtime performance.
 
@@ -18,6 +18,12 @@ Replaced a broad pairwise collision scan with a uniform grid. Drops are grouped 
 Cached each drop's radius alongside its volume, routed volume changes through `SetDropVolume`, and used direct cached-radius reads in hot loops. The simulation also tracks the largest seeded drop radius to size the collision grid conservatively.
 
 **Trade-off:** This avoids repeated square-root and radius derivation work, but adds memory and a cache invariant: every volume change must update the corresponding radius. A runtime change to the base radius must refresh active cached radii. Conservative sizing from the largest seeded radius can also make grid cells larger than necessary for smaller drops.
+
+### Assigned-container wall checks — `80126db`
+
+`ConstrainDropPositionsToContainerWalls()` now limits both container-wall passes to the drop's assigned container when its membership resolves to one. Drops without a container assignment still scan every container. The wall checks remain in their existing physics-step passes; funnel and syringe constraints are unchanged.
+
+**Trade-off:** Avoids repeating polygon containment and nearest-wall segment checks against unrelated containers for assigned drops. It also means an assigned drop is no longer corrected against another container's walls; this relies on its membership/assignment identifying the container whose walls should constrain it. Unassigned or outside drops retain the all-container checks.
 
 ### Wall-crossing proximity grid — `c730df8`, refined by `a6006cf`
 
@@ -65,9 +71,16 @@ Tried carrying drops with the container's motion by applying container velocity,
 
 ## Profiling evidence and interpretation
 
-The one-second stationary 200-drop Deep Profile run passed its accounting check (200 drops / 400 ml). `ResolveDropCollisions()` was the top reported self-time hotspot at 80.533 ms (38.79% of mod self time). Deep Profile adds substantial overhead, so use this to locate hotspots, not as a gameplay timing estimate.
+In a one-second moving-bottle Deep Profile (200 drops, moved 40 units over 60 updates), wall-check self time fell from 368.689 ms to 268.350 ms (**27.2% lower**); total summed mod self time fell from 1,084.099 ms to 941.353 ms (**13.2% lower**). The wall method was called 60 times, so its instrumented average fell from 6.145 ms to 4.472 ms per call. The movement/accounting diagnostic passed with all 400 ml retained.
 
-Report: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261206-073623-report.md`
+These captures each contain one Unity Profiler frame aggregating all 60 simulated updates. The numbers are cumulative Deep Profile timings, not normal gameplay frame latency. Deep Profile adds substantial overhead; use it to locate hotspots, not as a gameplay timing estimate.
+
+Reports:
+- Before wall-check change: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-045417-report.md`
+- After wall-check change: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-051041-report.md`
+- Separate stationary run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-051210-report.md` (accounting passed; 200 drops / 400 ml)
+
+The outside-drop and square-container movement diagnostics passed. `container-pose-carries-drops` reports a 134.164 px/s velocity error; it reproduced with the original all-container checks, so it is a pre-existing failure. The idle profiling script also needed `LiquidSimulation.DensitySwaps.cs` added to its temporary Unity source list before it could compile and generate its report.
 
 ## Current follow-up risk
 
