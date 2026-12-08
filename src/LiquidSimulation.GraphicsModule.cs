@@ -10,6 +10,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
+    internal const float DefaultMoldRingWidthVariation = 0f;
     private const float LumalgaeScatterRadius = 30f;
     private float lumalgaeBubbleOpacity = 0.25f;
     private float lumalgaeShineRadius = 9f;
@@ -31,7 +32,8 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] moldPositions = new Vector2[MaximumDrops];
     private readonly float[] moldRadii = new float[MaximumDrops];
     private readonly float[] moldAlphas = new float[MaximumDrops];
-    private readonly float[] moldSeeds = new float[MaximumDrops];
+    private readonly float[] moldRingVariations = new float[MaximumDrops];
+    private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
     private float moldCircleCoverage = 0.25f;
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
@@ -206,6 +208,9 @@ internal sealed partial class LiquidSimulation
         {
             var moldMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             moldMaterial.SetFloat("_BubbleMode", 3f);
+            moldMaterial.SetFloat(
+                "_MoldRingWidthVariation",
+                moldRingWidthVariation);
             surfaceGraphic.SetMoldMaterial(moldMaterial);
         }
 
@@ -541,7 +546,7 @@ internal sealed partial class LiquidSimulation
                 HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
             moldRadii[drop] = dropRadii[drop] * sizeVariation;
             var dropId = unchecked((uint)dropIds[drop]);
-            moldSeeds[drop] = HashToUnit(dropId ^ 0x63D83595u);
+            moldRingVariations[drop] = HashToUnit(dropId ^ 0x63D83595u);
             moldAlphas[drop] = HashToUnit(dropId ^ 0xB5297A4Du)
                 < moldCircleCoverage
                 ? 1f
@@ -562,13 +567,20 @@ internal sealed partial class LiquidSimulation
                 start,
                 length,
                 screenCenter,
-                moldSeeds);
+                moldRingVariations);
         }
     }
 
-    internal void ApplyMoldCircleCoverage(float circleCoverage)
+    internal void ApplyMoldVisualSettings(
+        float ringWidthVariation,
+        float circleCoverage)
     {
+        moldRingWidthVariation = Mathf.Clamp(
+            ringWidthVariation,
+            0f,
+            3f);
         moldCircleCoverage = Mathf.Clamp01(circleCoverage);
+        surfaceGraphic?.SetMoldRingWidthVariation(moldRingWidthVariation);
     }
 
     private void UpdateComputeGraphics()
@@ -975,6 +987,15 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         moldMaterial = material;
     }
 
+    internal void SetMoldRingWidthVariation(float variation)
+    {
+        if (moldMaterial)
+        {
+            moldMaterial.SetFloat("_MoldRingWidthVariation", variation);
+            SetMaterialDirty();
+        }
+    }
+
     internal Material MoldMaterial => moldMaterial;
 
     private void ApplySurfaceTextures()
@@ -1222,7 +1243,7 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
     private Vector2[] positions;
     private float[] radii;
     private float[] alphas;
-    private float[] seeds;
+    private float[] variations;
     private Vector2 localOffset;
     private int start;
     private int count;
@@ -1240,12 +1261,12 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
         int first,
         int length,
         Vector2 offset,
-        float[] bubbleSeeds = null)
+        float[] bubbleVariations = null)
     {
         positions = bubblePositions;
         radii = bubbleRadii;
         alphas = bubbleAlphas;
-        seeds = bubbleSeeds;
+        variations = bubbleVariations;
         start = first;
         count = length;
         localOffset = offset;
@@ -1272,7 +1293,7 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
 
             var center = positions[index] - localOffset;
             var tint = new Color(
-                seeds != null ? seeds[index] : 1f,
+                variations != null ? variations[index] : 1f,
                 1f,
                 1f,
                 alpha) * color;

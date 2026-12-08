@@ -14,6 +14,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _OpacityTransitionWidth ("Opacity Transition Width", Float) = 3
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
+        _MoldRingWidthVariation ("Mold Ring Width Variation", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
         _BubbleCoverageSoftness ("Bubble Edge Softness", Float) = 0.28
@@ -100,6 +101,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
             float _BubbleMode;
+            float _MoldRingWidthVariation;
             float _BubbleOpacity;
             float _BubbleRimWidth;
             float _BubbleCoverageSoftness;
@@ -298,7 +300,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float4 shadeMoldDrop(
                 float2 uv,
                 float alpha,
-                float ringSeed)
+                float ringSeed,
+                float ringVariation)
             {
                 float2 position = uv * 2.0 - 1.0;
                 float radius = length(position);
@@ -315,25 +318,31 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     edgeRadius - 0.075,
                     edgeRadius + 0.012,
                     radius);
-                float widthSeed = frac(sin(ringSeed * 91.7 + 17.0) * 43758.5453);
-                float widthBias = exp(-3.0 * widthSeed);
-                float ringThickness = lerp(0.34, 0.84, widthBias);
-                float innerRingRadius = max(0.0, edgeRadius - ringThickness);
-                float innerWhiteRing = smoothstep(
-                    innerRingRadius - 0.025,
-                    innerRingRadius + 0.025,
-                    radius)
-                    * (1.0 - smoothstep(
-                        edgeRadius - 0.035,
-                        edgeRadius + 0.025,
-                        radius));
-                float fuzzyHalo = smoothstep(
-                    edgeRadius - 0.035,
-                    edgeRadius + 0.025,
-                    radius)
+                float ringWidth = max(
+                    0.08,
+                    0.34 + (ringSeed - 0.5) * 0.52 * clamp(ringVariation, 0.0, 3.0));
+                float spreadSeed = frac(sin(ringSeed * 91.7 + 17.0) * 43758.5453);
+                float exponentialTail = 0.0;
+                if (spreadSeed > 0.72)
+                {
+                    float tailSeed = (spreadSeed - 0.72) / 0.28;
+                    exponentialTail = -log(max(1.0 - tailSeed, 0.0001)) * 0.28;
+                }
+
+                float innerSpread = min(edgeRadius, 0.035 + exponentialTail);
+                float innerStart = edgeRadius - innerSpread;
+                float fuzzyInnerMask = smoothstep(
+                    innerStart,
+                    innerStart + 0.06,
+                    radius);
+                fuzzyInnerMask = lerp(
+                    fuzzyInnerMask,
+                    1.0,
+                    step(edgeRadius, innerSpread));
+                float fuzzyHalo = fuzzyInnerMask
                     * (1.0 - smoothstep(
                         edgeRadius + 0.06,
-                        edgeRadius + 0.34,
+                        edgeRadius + ringWidth,
                         radius))
                     * lerp(0.72, 1.0, grain);
                 float innerRim = 1.0 - smoothstep(
@@ -363,7 +372,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float3 outputColor = lerp(
                     coreColor,
                     float3(0.98, 0.98, 0.95),
-                    saturate(max(innerWhiteRing, fuzzyHalo)));
+                    saturate(fuzzyHalo));
                 return float4(outputColor, outputAlpha);
             }
 
@@ -381,7 +390,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float4 moldResult = shadeMoldDrop(
                         input.uv,
                         input.color.a,
-                        input.color.r);
+                        input.color.r,
+                        _MoldRingWidthVariation);
 
                     #ifdef UNITY_UI_CLIP_RECT
                     moldResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);

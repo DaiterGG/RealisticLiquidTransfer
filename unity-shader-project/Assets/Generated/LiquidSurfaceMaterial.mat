@@ -71,6 +71,7 @@ Material:
     - _MercuryMotionStart: 0
     - _MercuryReflection: 0
     - _MercuryWhiteLevel: 0.806284
+    - _MoldRingWidthVariation: 0
     - _OpacityTransitionWidth: 3
     - _Stencil: 0
     - _StencilComp: 8

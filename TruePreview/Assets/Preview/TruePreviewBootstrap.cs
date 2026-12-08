@@ -14,9 +14,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
     private const float OpacityTransitionWidthSliderMaximum = 1000f;
+    private const string MoldRingVariationPreference =
+        "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
+    private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
+    private const float DefaultMoldRingVariationSliderValue = 0f;
     private const float DefaultMoldCircleCoverageSliderValue = 250f;
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
@@ -157,6 +161,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text scenarioDescriptionText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
     private Text opacityTransitionWidthValueText;
+    private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
@@ -170,6 +175,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private int selectedScenarioIndex;
     private bool paused;
     private bool surfaceShaderRequested = true;
+    private float moldRingWidthVariation =
+        DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
 
     private readonly float[] liquidAmounts = new float[2];
@@ -531,7 +538,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             funnelWallHalfWidth: funnelWallHalfWidth,
             neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
         liquidSimulation.ConfigureForMinigame(false);
-        liquidSimulation.ApplyMoldCircleCoverage(moldCircleCoverage);
+        liquidSimulation.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
         amountRefreshTimer = 0f;
@@ -1048,6 +1057,32 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
+    private void OnMoldRingVariationSliderChanged(float sliderValue)
+    {
+        SetMoldRingVariationSliderValue(sliderValue, true);
+    }
+
+    private void SetMoldRingVariationSliderValue(float sliderValue, bool savePreference)
+    {
+        moldRingWidthVariation = Mathf.Clamp(
+            sliderValue / MoldSliderMaximum,
+            0f,
+            MoldRingVariationSliderMaximum / MoldSliderMaximum);
+        liquidSimulation?.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(MoldRingVariationPreference, sliderValue);
+        }
+
+        if (moldRingVariationValueText)
+        {
+            moldRingVariationValueText.text =
+                $"{sliderValue / 10f:F0}%";
+        }
+    }
+
     private void OnMoldCircleCoverageSliderChanged(float sliderValue)
     {
         SetMoldCircleCoverageSliderValue(sliderValue, true);
@@ -1056,7 +1091,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void SetMoldCircleCoverageSliderValue(float sliderValue, bool savePreference)
     {
         moldCircleCoverage = Mathf.Clamp01(sliderValue / MoldSliderMaximum);
-        liquidSimulation?.ApplyMoldCircleCoverage(moldCircleCoverage);
+        liquidSimulation?.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
         if (savePreference)
         {
             PlayerPrefs.SetFloat(MoldCircleCoveragePreference, sliderValue);
@@ -1510,12 +1547,57 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(280f, 32f),
             TextAnchor.MiddleCenter);
         CreateOpacityTransitionWidthSlider(panel);
+        CreateMoldRingVariationSlider(panel);
         CreateMoldCircleCoverageSlider(panel);
+    }
+
+    private void CreateMoldRingVariationSlider(RectTransform parent)
+    {
+        const float groupCenter = 0f;
+        CreateText(
+            parent,
+            "MoldRingVariationLabel",
+            "Mold white-ring width variation",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 75f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        moldRingVariationValueText = CreateText(
+            parent,
+            "MoldRingVariationValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 40f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            MoldRingVariationPreference,
+            DefaultMoldRingVariationSliderValue);
+        var slider = CreateSliderControl(
+            parent,
+            "MoldRingVariationSlider",
+            groupCenter,
+            MoldRingVariationSliderMaximum,
+            savedValue,
+            OnMoldRingVariationSliderChanged);
+        SetMoldRingVariationSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "MoldRingVariationRange",
+            "0% (uniform)  -  300% (extreme width variation)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 34f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
     }
 
     private void CreateMoldCircleCoverageSlider(RectTransform parent)
     {
-        const float groupCenter = -30f;
+        const float groupCenter = -155f;
         CreateText(
             parent,
             "MoldCircleCoverageLabel",
