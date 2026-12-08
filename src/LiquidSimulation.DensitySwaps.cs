@@ -18,7 +18,7 @@ internal sealed partial class LiquidSimulation
     internal const float DefaultDensitySwapSupportContactTolerance = 0f;
     internal const float MinimumDensitySwapSupportContactTolerance = 0f;
     internal const float MaximumDensitySwapSupportContactTolerance = 1000f;
-    internal const float DefaultDensitySwapActivationVelocityThreshold = 30f;
+    internal const float DefaultDensitySwapActivationVelocityThreshold = 50f;
     internal const float MinimumDensitySwapActivationVelocityThreshold = 0f;
     internal const float MaximumDensitySwapActivationVelocityThreshold = 1000f;
 
