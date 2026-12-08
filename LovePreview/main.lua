@@ -215,10 +215,12 @@ end
 
 local function tankBounds()
     local width, height = love.graphics.getDimensions()
+    local centerX = width * 0.5
+    local halfTankWidth = (width - 64) * 0.2
     return {
-        left = 32,
+        left = centerX - halfTankWidth,
         top = 84,
-        right = width - 32,
+        right = centerX + halfTankWidth,
         bottom = height - 158,
     }
 end
