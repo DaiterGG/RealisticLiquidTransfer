@@ -10,6 +10,7 @@ internal sealed partial class LiquidSimulation
 {
     private const int MaximumShaderLiquidTypes = 75;
     private const string SpecialBubbleLiquidId = "lumalgae";
+    internal const float DefaultMoldRingWidthVariation = 0.4f;
     private const float LumalgaeScatterRadius = 30f;
     private float lumalgaeBubbleOpacity = 0.25f;
     private float lumalgaeShineRadius = 9f;
@@ -31,6 +32,9 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] moldPositions = new Vector2[MaximumDrops];
     private readonly float[] moldRadii = new float[MaximumDrops];
     private readonly float[] moldAlphas = new float[MaximumDrops];
+    private readonly float[] moldRingVariations = new float[MaximumDrops];
+    private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
+    private float moldCircleCoverage = 1f;
     private LiquidSurfaceGraphic surfaceGraphic;
     private Material bubbleMaterial;
     private int bubbleUpdateFrame;
@@ -204,6 +208,9 @@ internal sealed partial class LiquidSimulation
         {
             var moldMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             moldMaterial.SetFloat("_BubbleMode", 3f);
+            moldMaterial.SetFloat(
+                "_MoldRingWidthVariation",
+                moldRingWidthVariation);
             surfaceGraphic.SetMoldMaterial(moldMaterial);
         }
 
@@ -518,31 +525,10 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        if (surfaceShaderEnabled)
-        {
-            foreach (var graphic in moldGraphics)
-            {
-                if (graphic.enabled)
-                {
-                    graphic.enabled = false;
-                }
-            }
-
-            return;
-        }
-
         var typeIndex = GetMoldTypeIndex();
         if (typeIndex < 0)
         {
             return;
-        }
-
-        foreach (var graphic in moldGraphics)
-        {
-            if (!graphic.enabled)
-            {
-                graphic.enabled = true;
-            }
         }
 
         for (var drop = 0; drop < count; drop++)
@@ -554,8 +540,17 @@ internal sealed partial class LiquidSimulation
             }
 
             moldPositions[drop] = GetDensitySwapVisualPosition(drop);
-            moldRadii[drop] = GetMoldDropRadius(drop);
-            moldAlphas[drop] = 1f;
+            var sizeVariation = Mathf.Lerp(
+                0.75f,
+                1.25f,
+                HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
+            moldRadii[drop] = dropRadii[drop] * sizeVariation;
+            var dropId = unchecked((uint)dropIds[drop]);
+            moldRingVariations[drop] = HashToUnit(dropId ^ 0x63D83595u);
+            moldAlphas[drop] = HashToUnit(dropId ^ 0xB5297A4Du)
+                < moldCircleCoverage
+                ? 1f
+                : 0f;
         }
 
         var screenCenter = new Vector2(
@@ -571,22 +566,29 @@ internal sealed partial class LiquidSimulation
                 moldAlphas,
                 start,
                 length,
-                screenCenter);
+                screenCenter,
+                moldRingVariations);
         }
+    }
+
+    internal void ApplyMoldVisualSettings(
+        float ringWidthVariation,
+        float circleCoverage)
+    {
+        moldRingWidthVariation = Mathf.Clamp01(ringWidthVariation);
+        moldCircleCoverage = Mathf.Clamp01(circleCoverage);
+        surfaceGraphic?.SetMoldRingWidthVariation(moldRingWidthVariation);
     }
 
     private void UpdateComputeGraphics()
     {
         BuildDropLiquidFractions();
-        var moldType = GetMoldTypeIndex();
         for (var i = 0; i < count; i++)
         {
             var position = densitySwapVisualPositions[i];
             var velocity = IsDensitySwapActive(i) ? Vector2.zero : velocities[i];
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
-            computeDropRadii[i] = moldType >= 0 && DropContainsLiquidType(i, moldType)
-                ? GetMoldDropRadius(i)
-                : dropRadii[i];
+            computeDropRadii[i] = dropRadii[i];
             computeDropOpacities[i] = dropColors[i].w;
         }
 
@@ -649,16 +651,6 @@ internal sealed partial class LiquidSimulation
             (densityTextureHeight + 7) / 8,
             1);
     }
-
-    private float GetMoldDropRadius(int drop)
-    {
-        var sizeVariation = Mathf.Lerp(
-            0.75f,
-            1.25f,
-            HashToUnit(unchecked((uint)dropIds[drop]) ^ 0xA511E9B3u));
-        return dropRadii[drop] * sizeVariation;
-    }
-
     private void BuildDropLiquidFractions()
     {
         var typeStride = Mathf.Max(1, liquidTypeCount);
@@ -992,6 +984,15 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         moldMaterial = material;
     }
 
+    internal void SetMoldRingWidthVariation(float variation)
+    {
+        if (moldMaterial)
+        {
+            moldMaterial.SetFloat("_MoldRingWidthVariation", variation);
+            SetMaterialDirty();
+        }
+    }
+
     internal Material MoldMaterial => moldMaterial;
 
     private void ApplySurfaceTextures()
@@ -1239,6 +1240,7 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
     private Vector2[] positions;
     private float[] radii;
     private float[] alphas;
+    private float[] variations;
     private Vector2 localOffset;
     private int start;
     private int count;
@@ -1255,11 +1257,13 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
         float[] bubbleAlphas,
         int first,
         int length,
-        Vector2 offset)
+        Vector2 offset,
+        float[] bubbleVariations = null)
     {
         positions = bubblePositions;
         radii = bubbleRadii;
         alphas = bubbleAlphas;
+        variations = bubbleVariations;
         start = first;
         count = length;
         localOffset = offset;
@@ -1286,7 +1290,7 @@ internal sealed class LiquidBubbleGraphic : MaskableGraphic
 
             var center = positions[index] - localOffset;
             var tint = new Color(
-                1f,
+                variations != null ? variations[index] : 1f,
                 1f,
                 1f,
                 alpha) * color;

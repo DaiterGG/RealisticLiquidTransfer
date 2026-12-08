@@ -14,6 +14,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
     private const float OpacityTransitionWidthSliderMaximum = 1000f;
+    private const string MoldRingVariationPreference =
+        "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
+    private const string MoldCircleCoveragePreference =
+        "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
+    private const float MoldSliderMaximum = 1000f;
+    private const float DefaultMoldRingVariationSliderValue = 400f;
+    private const float DefaultMoldCircleCoverageSliderValue = 1000f;
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
@@ -153,6 +160,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text scenarioDescriptionText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
     private Text opacityTransitionWidthValueText;
+    private Text moldRingVariationValueText;
+    private Text moldCircleCoverageValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
     private float fitScale;
@@ -165,6 +174,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private int selectedScenarioIndex;
     private bool paused;
     private bool surfaceShaderRequested = true;
+    private float moldRingWidthVariation =
+        DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
+    private float moldCircleCoverage = 1f;
 
     private readonly float[] liquidAmounts = new float[2];
 
@@ -525,6 +537,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             funnelWallHalfWidth: funnelWallHalfWidth,
             neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
         liquidSimulation.ConfigureForMinigame(false);
+        liquidSimulation.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
         amountRefreshTimer = 0f;
@@ -1041,6 +1056,52 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
+    private void OnMoldRingVariationSliderChanged(float sliderValue)
+    {
+        SetMoldRingVariationSliderValue(sliderValue, true);
+    }
+
+    private void SetMoldRingVariationSliderValue(float sliderValue, bool savePreference)
+    {
+        moldRingWidthVariation = Mathf.Clamp01(sliderValue / MoldSliderMaximum);
+        liquidSimulation?.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(MoldRingVariationPreference, sliderValue);
+        }
+
+        if (moldRingVariationValueText)
+        {
+            moldRingVariationValueText.text =
+                $"{moldRingWidthVariation * 100f:F0}%";
+        }
+    }
+
+    private void OnMoldCircleCoverageSliderChanged(float sliderValue)
+    {
+        SetMoldCircleCoverageSliderValue(sliderValue, true);
+    }
+
+    private void SetMoldCircleCoverageSliderValue(float sliderValue, bool savePreference)
+    {
+        moldCircleCoverage = Mathf.Clamp01(sliderValue / MoldSliderMaximum);
+        liquidSimulation?.ApplyMoldVisualSettings(
+            moldRingWidthVariation,
+            moldCircleCoverage);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(MoldCircleCoveragePreference, sliderValue);
+        }
+
+        if (moldCircleCoverageValueText)
+        {
+            moldCircleCoverageValueText.text =
+                $"{moldCircleCoverage * 100f:F0}%";
+        }
+    }
+
     private static float OpacityTransitionWidthFromSliderValue(float sliderValue)
     {
         var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumOpacityTransitionWidth);
@@ -1482,6 +1543,184 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(280f, 32f),
             TextAnchor.MiddleCenter);
         CreateOpacityTransitionWidthSlider(panel);
+        CreateMoldRingVariationSlider(panel);
+        CreateMoldCircleCoverageSlider(panel);
+    }
+
+    private void CreateMoldRingVariationSlider(RectTransform parent)
+    {
+        const float groupCenter = 0f;
+        CreateText(
+            parent,
+            "MoldRingVariationLabel",
+            "Mold white-ring width variation",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 75f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        moldRingVariationValueText = CreateText(
+            parent,
+            "MoldRingVariationValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 40f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            MoldRingVariationPreference,
+            DefaultMoldRingVariationSliderValue);
+        var slider = CreateSliderControl(
+            parent,
+            "MoldRingVariationSlider",
+            groupCenter,
+            MoldSliderMaximum,
+            savedValue,
+            OnMoldRingVariationSliderChanged);
+        SetMoldRingVariationSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "MoldRingVariationRange",
+            "0% (uniform)  -  100% (maximum variation)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 34f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void CreateMoldCircleCoverageSlider(RectTransform parent)
+    {
+        const float groupCenter = -155f;
+        CreateText(
+            parent,
+            "MoldCircleCoverageLabel",
+            "Drops with mold circles",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 75f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        moldCircleCoverageValueText = CreateText(
+            parent,
+            "MoldCircleCoverageValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 40f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            MoldCircleCoveragePreference,
+            DefaultMoldCircleCoverageSliderValue);
+        var slider = CreateSliderControl(
+            parent,
+            "MoldCircleCoverageSlider",
+            groupCenter,
+            MoldSliderMaximum,
+            savedValue,
+            OnMoldCircleCoverageSliderChanged);
+        SetMoldCircleCoverageSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "MoldCircleCoverageRange",
+            "0% (none)  -  100% (all mold drops)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 34f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private UnityEngine.UI.Slider CreateSliderControl(
+        RectTransform parent,
+        string objectName,
+        float centerY,
+        float maximum,
+        float initialValue,
+        UnityEngine.Events.UnityAction<float> onValueChanged)
+    {
+        var sliderObject = new GameObject(
+            objectName,
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.Slider));
+        var slider = sliderObject.GetComponent<UnityEngine.UI.Slider>();
+        var sliderRect = slider.GetComponent<RectTransform>();
+        sliderRect.SetParent(parent, false);
+        sliderRect.anchorMin = new Vector2(0.5f, 0.5f);
+        sliderRect.anchorMax = new Vector2(0.5f, 0.5f);
+        sliderRect.pivot = new Vector2(0.5f, 0.5f);
+        sliderRect.anchoredPosition = new Vector2(0f, centerY);
+        sliderRect.sizeDelta = new Vector2(240f, 20f);
+
+        var background = new GameObject(
+                "Background",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        background.transform.SetParent(sliderRect, false);
+        background.rectTransform.anchorMin = Vector2.zero;
+        background.rectTransform.anchorMax = Vector2.one;
+        background.rectTransform.offsetMin = Vector2.zero;
+        background.rectTransform.offsetMax = Vector2.zero;
+        background.color = new Color(0.16f, 0.22f, 0.27f, 1f);
+        background.raycastTarget = true;
+
+        var fillArea = CreateRect(sliderRect, "Fill Area");
+        fillArea.anchorMin = Vector2.zero;
+        fillArea.anchorMax = Vector2.one;
+        fillArea.offsetMin = new Vector2(8f, 6f);
+        fillArea.offsetMax = new Vector2(-8f, -6f);
+        var fill = new GameObject(
+                "Fill",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        fill.transform.SetParent(fillArea, false);
+        fill.rectTransform.anchorMin = Vector2.zero;
+        fill.rectTransform.anchorMax = Vector2.one;
+        fill.rectTransform.offsetMin = Vector2.zero;
+        fill.rectTransform.offsetMax = Vector2.zero;
+        fill.color = new Color(0.28f, 0.78f, 0.86f, 1f);
+        fill.raycastTarget = false;
+
+        var handleArea = CreateRect(sliderRect, "Handle Slide Area");
+        handleArea.anchorMin = Vector2.zero;
+        handleArea.anchorMax = Vector2.one;
+        handleArea.offsetMin = new Vector2(8f, 0f);
+        handleArea.offsetMax = new Vector2(-8f, 0f);
+        var handle = new GameObject(
+                "Handle",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(UnityEngine.UI.Image))
+            .GetComponent<UnityEngine.UI.Image>();
+        handle.transform.SetParent(handleArea, false);
+        handle.rectTransform.anchorMin = new Vector2(0f, 0f);
+        handle.rectTransform.anchorMax = new Vector2(0f, 1f);
+        handle.rectTransform.sizeDelta = new Vector2(14f, 0f);
+        handle.color = Color.white;
+        handle.raycastTarget = true;
+
+        slider.minValue = 0f;
+        slider.maxValue = maximum;
+        slider.direction =
+            UnityEngine.UI.Slider.Direction.LeftToRight;
+        slider.fillRect = fill.rectTransform;
+        slider.handleRect = handle.rectTransform;
+        slider.targetGraphic = handle;
+        slider.navigation = new Navigation
+        {
+            mode = Navigation.Mode.None
+        };
+        slider.value = Mathf.Clamp(initialValue, slider.minValue, slider.maxValue);
+        slider.onValueChanged.AddListener(onValueChanged);
+        return slider;
     }
 
     private UnityEngine.UI.Dropdown CreateScenarioDropdown(RectTransform parent)

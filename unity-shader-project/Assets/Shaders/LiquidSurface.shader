@@ -14,6 +14,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _OpacityTransitionWidth ("Opacity Transition Width", Float) = 3
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
+        _MoldRingWidthVariation ("Mold Ring Width Variation", Float) = 0.4
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
         _BubbleCoverageSoftness ("Bubble Edge Softness", Float) = 0.28
@@ -100,6 +101,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
             float _BubbleMode;
+            float _MoldRingWidthVariation;
             float _BubbleOpacity;
             float _BubbleRimWidth;
             float _BubbleCoverageSoftness;
@@ -295,96 +297,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return saturate(activity / 16.0);
             }
 
-            float2 hashMoldCell(float2 value)
-            {
-                float3 value3 = frac(float3(value.xyx) * float3(0.1031, 0.1030, 0.0973));
-                value3 += dot(value3, value3.yzx + 33.33);
-                return frac((value3.xx + value3.yz) * value3.zy);
-            }
-
-            void getMoldVoronoi(
+            float4 shadeMoldDrop(
                 float2 uv,
-                out float nearestDistance,
-                out float secondDistance,
-                out float cellVariation)
-            {
-                float2 position = uv * _TankSize.xy / 52.0;
-                float2 cell = floor(position);
-                float2 localPosition = frac(position);
-                nearestDistance = 10.0;
-                secondDistance = 10.0;
-                cellVariation = 0.5;
-
-                [unroll]
-                for (int y = -1; y <= 1; y++)
-                {
-                    [unroll]
-                    for (int x = -1; x <= 1; x++)
-                    {
-                        float2 neighbor = cell + float2(x, y);
-                        float2 random = hashMoldCell(neighbor);
-                        float2 center = float2(x, y) + 0.18 + random * 0.64;
-                        float distanceToCenter = length(localPosition - center);
-                        if (distanceToCenter < nearestDistance)
-                        {
-                            secondDistance = nearestDistance;
-                            nearestDistance = distanceToCenter;
-                            cellVariation = random.y;
-                        }
-                        else if (distanceToCenter < secondDistance)
-                        {
-                            secondDistance = distanceToCenter;
-                        }
-                    }
-                }
-            }
-
-            float3 shadeMoldLiquid(float2 uv, float moldWeight)
-            {
-                float nearestDistance;
-                float secondDistance;
-                float cellVariation;
-                getMoldVoronoi(
-                    uv,
-                    nearestDistance,
-                    secondDistance,
-                    cellVariation);
-
-                float2 detailCell = floor(uv * _TankSize.xy / 8.0);
-                float detailNoise = hashMoldCell(detailCell).x;
-                float voronoiBorder = 1.0 - smoothstep(
-                    0.025,
-                    0.14,
-                    secondDistance - nearestDistance);
-                float mergeAmount = saturate((moldWeight - 0.25) / 0.9);
-                float colonyRadius = lerp(0.28, 0.62, mergeAmount)
-                    * lerp(0.9, 1.1, cellVariation);
-                float edgeNoise = (detailNoise - 0.5) * 0.08
-                    + (voronoiBorder - 0.35) * 0.055
-                    + sin(uv.x * _TankSize.x * 0.21
-                        + sin(uv.y * _TankSize.y * 0.17)) * 0.025;
-                float colonyEdge = nearestDistance - colonyRadius + edgeNoise;
-                float colony = 1.0 - smoothstep(-0.025, 0.025, colonyEdge);
-                float fuzzyRim = smoothstep(-0.12, -0.02, colonyEdge)
-                    * (1.0 - smoothstep(0.025, 0.14, colonyEdge));
-                float cellRim = voronoiBorder * colony
-                    * (1.0 - smoothstep(0.22, 0.95, moldWeight));
-                float3 background = lerp(
-                    float3(0.43, 0.17, 0.035),
-                    float3(0.58, 0.27, 0.055),
-                    saturate(detailNoise * 0.7 + cellVariation * 0.3));
-                float3 colonyColor = lerp(
-                    float3(0.018, 0.14, 0.16),
-                    float3(0.045, 0.32, 0.34),
-                    saturate(cellVariation * 0.65 + detailNoise * 0.35));
-                float3 color = lerp(background, colonyColor, colony);
-                return lerp(
-                    color,
-                    float3(0.74, 0.69, 0.54),
-                    saturate(max(fuzzyRim * 0.9, cellRim * 0.52)));
-            }
-
-            float4 shadeMoldDrop(float2 uv, float alpha)
+                float alpha,
+                float ringSeed,
+                float ringVariation)
             {
                 float2 position = uv * 2.0 - 1.0;
                 float radius = length(position);
@@ -399,13 +316,16 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     edgeRadius - 0.075,
                     edgeRadius + 0.012,
                     radius);
+                float ringWidth = max(
+                    0.08,
+                    0.34 + (ringSeed - 0.5) * 0.52 * saturate(ringVariation));
                 float fuzzyHalo = smoothstep(
                     edgeRadius - 0.035,
                     edgeRadius + 0.025,
                     radius)
                     * (1.0 - smoothstep(
                         edgeRadius + 0.06,
-                        edgeRadius + 0.34,
+                        edgeRadius + ringWidth,
                         radius))
                     * lerp(0.2, 0.9, grain);
                 float innerRim = 1.0 - smoothstep(
@@ -435,7 +355,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             {
                 if (_BubbleMode > 2.5)
                 {
-                    float4 moldResult = shadeMoldDrop(input.uv, input.color.a);
+                    float4 moldResult = shadeMoldDrop(
+                        input.uv,
+                        input.color.a,
+                        input.color.r,
+                        _MoldRingWidthVariation);
 
                     #ifdef UNITY_UI_CLIP_RECT
                     moldResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
@@ -629,7 +553,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.y > 0.5)
                 {
-                    result.rgb = shadeMoldLiquid(uv, firstWeight);
+                    result.rgb = liquidColor.rgb;
                 }
                 else if (materialFlags.x > 0.5)
                 {
