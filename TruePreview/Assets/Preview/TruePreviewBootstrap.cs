@@ -10,6 +10,7 @@ namespace RealisticLiquidTransfer.TruePreview
 internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
+    private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
     private static readonly LiquidPreset Water =
         new LiquidPreset("water", "Water", new Color(0.20f, 0.64f, 0.95f, 0.86f));
     private static readonly LiquidPreset Oil =
@@ -18,9 +19,32 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidPreset("milk", "Milk", new Color(0.94f, 0.96f, 0.99f, 0.95f));
     private static readonly LiquidPreset Coffee =
         new LiquidPreset("coffee", "Coffee", new Color(0.38f, 0.18f, 0.08f, 0.92f));
+    private static readonly ContainerBoundaryData SyringeInteriorBoundary =
+        new ContainerBoundaryData(
+            true,
+            0f,
+            58.5f,
+            18f,
+            new[]
+            {
+                new Vector2(-9f, 58.5f),
+                new Vector2(9f, 58.5f),
+                new Vector2(9f, -16.5f),
+                new Vector2(-9f, -16.5f),
+                new Vector2(-9f, 58.5f)
+            });
+    private static readonly ContainerBoundaryData RecoverySquareBoundary =
+        CreateSquareBoundary(100f);
+    private static readonly ContainerBoundaryData MovementSquareBoundary =
+        CreateSquareBoundary(240f);
+    private static readonly ContainerBoundaryData OuterAssignmentBoundary =
+        CreateSquareBoundary(200f);
+    private static readonly ContainerBoundaryData InnerAssignmentBoundary =
+        CreateSquareBoundary(80f);
     private static readonly PreviewScenario[] Scenarios =
     {
         new PreviewScenario(
+            "bottle-to-jug",
             "Bottle to jug",
             "Pour water from a full jug into an empty bottle.",
             "waterbottle",
@@ -32,6 +56,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             1000f,
             Water),
         new PreviewScenario(
+            "water-and-oil",
             "Water + oil",
             "Transfer oil into a partly filled water bottle and observe density layering.",
             "waterbottle",
@@ -43,6 +68,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             750f,
             Oil),
         new PreviewScenario(
+            "can-to-canteen",
             "Can to canteen",
             "Move coffee from a canteen into a narrow soda can.",
             "sodacan",
@@ -54,6 +80,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             300f,
             Coffee),
         new PreviewScenario(
+            "barrel-pour",
             "Barrel pour",
             "Pour a large water load from a barrel into a partly filled jug.",
             "default351-2000",
@@ -63,7 +90,239 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "minibarreltop",
             5000f,
             3500f,
-            Water)
+            Water),
+        new PreviewScenario(
+            "water-bottle-single-drop",
+            "Water bottle: single drop",
+            "Start with one water drop in the bottle; drag and tilt it to test transfer and ownership.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            1f,
+            Water),
+        new PreviewScenario(
+            "water-oil-inverted-layer-swap-velocity",
+            "Water + oil: layer swap",
+            "Start with 50 ml each of water and oil in the bottle and observe layering while pouring.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            50f,
+            Water,
+            sourceSecondaryAmount: 50f,
+            sourceSecondaryLiquid: Oil),
+        new PreviewScenario(
+            "water-bottle-stationary-250-drops",
+            "Water bottle: 250 drops",
+            "Start with a full 500 ml bottle (250 simulation drops) and observe its settled state.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            500f,
+            Water),
+        new PreviewScenario(
+            "drop-collision-assignment-groups",
+            "Drop collision groups",
+            "Start with seven drops in an outer square and four in a nested square to explore assignment groups.",
+            "coffee",
+            100f,
+            7f,
+            Water,
+            "waterbottle",
+            100f,
+            4f,
+            Water,
+            placement: ScenarioPlacement.NestedContainers,
+            receiverBoundaryOverride: OuterAssignmentBoundary,
+            sourceBoundaryOverride: InnerAssignmentBoundary,
+            receiverScaleOverride: 1f,
+            sourceScaleOverride: 1f),
+        new PreviewScenario(
+            "container-pose-carries-drops",
+            "Container pose carries drops",
+            "Move and rotate a closed square holding one drop to observe liquid following its container.",
+            "default",
+            100f,
+            1f,
+            Water,
+            "default",
+            100f,
+            0f,
+            Water,
+            receiverBoundaryOverride: MovementSquareBoundary,
+            sourceBoundaryOverride: MovementSquareBoundary,
+            receiverScaleOverride: 1f,
+            sourceScaleOverride: 1f),
+        new PreviewScenario(
+            "wall-recovery-push",
+            "Wall recovery push",
+            "Start with one drop in a closed 200 px square to explore wall-contact recovery.",
+            "default",
+            100f,
+            1f,
+            Water,
+            "default",
+            100f,
+            0f,
+            Water,
+            receiverBoundaryOverride: RecoverySquareBoundary,
+            sourceBoundaryOverride: RecoverySquareBoundary,
+            receiverScaleOverride: 1f,
+            sourceScaleOverride: 1f),
+        new PreviewScenario(
+            "water-bottle-full-downward-impact",
+            "Full bottle downward impact",
+            "Drop a full bottle onto an empty bottle to explore collision handling and liquid retention.",
+            "waterbottle",
+            500f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            500f,
+            Water,
+            placement: ScenarioPlacement.SourceAboveReceiver),
+        new PreviewScenario(
+            "square-container-movement-retains-drops",
+            "Square container movement",
+            "Move a closed 480 px square holding 100 ml of water and observe drop assignment and accounting.",
+            "default",
+            100f,
+            100f,
+            Water,
+            "default",
+            100f,
+            0f,
+            Water,
+            receiverBoundaryOverride: MovementSquareBoundary,
+            sourceBoundaryOverride: MovementSquareBoundary,
+            receiverScaleOverride: 1f,
+            sourceScaleOverride: 1f),
+        new PreviewScenario(
+            "assigned-wall-side-reentry",
+            "Assigned wall-side reentry",
+            "Start with water in a bottle and move it to explore assigned drops re-entering from a wall side.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            1f,
+            Water),
+        new PreviewScenario(
+            "static-full-minibarrel-containment",
+            "Full minibarrel containment",
+            "Start with a full 5,000 ml minibarrel and observe liquid containment while it is stationary.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "minibarreltop",
+            5000f,
+            5000f,
+            Water),
+        new PreviewScenario(
+            "minibarrel-rises-under-outside-drop",
+            "Minibarrel rises under a drop",
+            "Start with one water drop and an empty minibarrel; move the barrel beneath the drop.",
+            "minibarreltop",
+            5000f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            1f,
+            Water,
+            placement: ScenarioPlacement.SourceAboveReceiver),
+        new PreviewScenario(
+            "bottle-lowered-into-minibarrel-dual-membership",
+            "Bottle lowered into minibarrel",
+            "Start with a full bottle above an empty minibarrel; lower it in to explore overlapping membership.",
+            "minibarreltop",
+            5000f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            500f,
+            Water,
+            placement: ScenarioPlacement.SourceAboveReceiver),
+        new PreviewScenario(
+            "funnel-wall-single-drop",
+            "Funnel wall: single drop",
+            "Start with one drop above the shared funnel walls; drag and tilt the bottle to guide it into the receiver.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            1f,
+            Water,
+            sourceRotationDegrees: 180f,
+            usesFunnelWalls: true),
+        new PreviewScenario(
+            "syringe-center-bottle-intake",
+            "Syringe center-bottle intake",
+            "Start with a full water bottle and an empty 100 ml syringe aligned over its center.",
+            "syringe",
+            100f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            500f,
+            Water,
+            receiverBoundaryOverride: SyringeInteriorBoundary),
+        new PreviewScenario(
+            "upright-barrel-up-bottle-source",
+            "Upright barrel up: bottle source",
+            "Start with a full upright bottle above an empty minibarrel; move the bottle down to transfer.",
+            "minibarreltop",
+            5000f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            500f,
+            Water,
+            placement: ScenarioPlacement.SourceAboveReceiver),
+        new PreviewScenario(
+            "water-bottle-self-drain",
+            "Water bottle self-drain",
+            "Start with a half-full inverted bottle above an empty receiver; observe self-draining liquid.",
+            "coffee",
+            250f,
+            0f,
+            Water,
+            "waterbottle",
+            500f,
+            250f,
+            Water,
+            sourceRotationDegrees: 180f),
+        new PreviewScenario(
+            "slow-bottle-20-percent-into-barrel-liquid",
+            "Bottle 20% into barrel liquid",
+            "Start with a full minibarrel and an empty bottle partially lowered into its liquid.",
+            "waterbottle",
+            500f,
+            0f,
+            Water,
+            "minibarreltop",
+            5000f,
+            5000f,
+            Water,
+            placement: ScenarioPlacement.ReceiverPartiallySubmerged)
     };
     private static readonly Dictionary<string, Sprite> ContainerSpriteCache =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
@@ -81,9 +340,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text sourceAmountText;
     private Text statusText;
     private Text scenarioDescriptionText;
+    private UnityEngine.UI.Dropdown scenarioDropdown;
     private Button pauseButton;
     private Button surfaceShaderButton;
-    private Button[] scenarioButtons;
     private float fitScale;
     private float amountRefreshTimer;
     private int heldContainerIndex = -1;
@@ -109,6 +368,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private void Start()
     {
+        selectedScenarioIndex = LoadSelectedScenarioIndex();
         try
         {
             LiquidShaderAssets.Load();
@@ -276,20 +536,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(0f, 108f),
             new Vector2(800f, 24f),
             TextAnchor.MiddleCenter);
-        scenarioButtons = new Button[Scenarios.Length];
-        var scenarioSpacing = 238f;
-        var firstScenarioX = -scenarioSpacing * (Scenarios.Length - 1) * 0.5f;
-        for (var i = 0; i < Scenarios.Length; i++)
-        {
-            var scenarioIndex = i;
-            scenarioButtons[i] = CreateButton(
-                footer,
-                $"{i + 1}: {Scenarios[i].Name}",
-                new Vector2(firstScenarioX + scenarioSpacing * i, 73f),
-                () => SelectScenario(scenarioIndex),
-                new Vector2(224f, 34f),
-                13);
-        }
+        scenarioDropdown = CreateScenarioDropdown(footer);
 
         CreateButton(footer, "Reset Scenario", new Vector2(-110f, 30f), ResetSimulation);
         pauseButton = CreateButton(footer, "Pause", new Vector2(110f, 30f), TogglePause);
@@ -299,7 +546,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(340f, 30f),
             ToggleSurfaceShaders,
             new Vector2(210f, 42f));
-        UpdateScenarioButtons();
         UpdateSurfaceShaderButton();
     }
 
@@ -332,8 +578,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var scenario = Scenarios[selectedScenarioIndex];
         var receiverSprite = LoadContainerSprite(scenario.ReceiverSpriteName);
         var sourceSprite = LoadContainerSprite(scenario.SourceSpriteName);
-        var receiverBoundary = GetBoundary(scenario.ReceiverSpriteName);
-        var sourceBoundary = GetBoundary(scenario.SourceSpriteName);
+        var receiverBoundary = scenario.ReceiverBoundaryOverride
+            ?? GetBoundary(scenario.ReceiverSpriteName);
+        var sourceBoundary = scenario.SourceBoundaryOverride
+            ?? GetBoundary(scenario.SourceSpriteName);
         var referenceArea = EstimateArea(GetBoundary("default").WallCenterlinePoints);
         var receiverTransform = CreateContainer(
             simulationRoot,
@@ -341,26 +589,83 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             receiverSprite,
             receiverBoundary,
             scenario.ReceiverCapacity,
-            referenceArea);
+            referenceArea,
+            scenario.ReceiverBoundaryOverride != null
+                && !scenario.ReceiverBoundaryOverride.HasOpening);
         var sourceTransform = CreateContainer(
             simulationRoot,
             "SourceContainer",
             sourceSprite,
             sourceBoundary,
             scenario.SourceCapacity,
-            referenceArea);
+            referenceArea,
+            scenario.SourceBoundaryOverride != null
+                && !scenario.SourceBoundaryOverride.HasOpening);
+        if (scenario.ReceiverScaleOverride > 0f)
+        {
+            receiverTransform.localScale = Vector3.one * scenario.ReceiverScaleOverride;
+        }
 
-        LiquidContainerLayout.PositionContainersSideBySide(
-            receiverTransform,
-            receiverBoundary.OpeningPosition,
-            sourceTransform,
-            sourceBoundary.OpeningPosition);
+        if (scenario.SourceScaleOverride > 0f)
+        {
+            sourceTransform.localScale = Vector3.one * scenario.SourceScaleOverride;
+        }
+
+        receiverTransform.localRotation = Quaternion.Euler(
+            0f,
+            0f,
+            scenario.ReceiverRotationDegrees);
+        sourceTransform.localRotation = Quaternion.Euler(
+            0f,
+            0f,
+            scenario.SourceRotationDegrees);
+        if (scenario.UsesFunnelWalls)
+        {
+            var receiverOpening = (Vector2)simulationRoot.InverseTransformPoint(
+                receiverTransform.TransformPoint(receiverBoundary.OpeningPosition));
+            var sourceOpening = (Vector2)simulationRoot.InverseTransformPoint(
+                sourceTransform.TransformPoint(sourceBoundary.OpeningPosition));
+            sourceTransform.anchoredPosition += receiverOpening
+                + Vector2.right * (LiquidSimulation.DefaultDropRadius * 2f)
+                + Vector2.up * 60f
+                - sourceOpening;
+        }
+        else if (scenario.Placement == ScenarioPlacement.SideBySide)
+        {
+            LiquidContainerLayout.PositionContainersSideBySide(
+                receiverTransform,
+                receiverBoundary.OpeningPosition,
+                sourceTransform,
+                sourceBoundary.OpeningPosition);
+        }
+        else
+        {
+            PositionScenarioContainers(
+                scenario.Placement,
+                receiverTransform,
+                receiverBoundary,
+                sourceTransform,
+                sourceBoundary);
+        }
         fitScale = LiquidContainerLayout.GetFitScale(
             contentRoot,
             simulationRoot,
             receiverTransform,
             sourceTransform);
         simulationRoot.localScale = Vector3.one * fitScale;
+
+        var funnelWallHalfWidth = 0f;
+        var funnelWallPoints = scenario.UsesFunnelWalls
+            ? CreateFunnelWalls(
+                simulationRoot,
+                receiverTransform,
+                receiverBoundary,
+                sourceTransform,
+                receiverSprite,
+                sourceSprite,
+                receiverBoundary.OpeningWidth,
+                out funnelWallHalfWidth)
+            : null;
         containerTransforms = new[] { receiverTransform, sourceTransform };
         containerBoundaries = new[] { receiverBoundary, sourceBoundary };
         containerRotationStates = new[]
@@ -377,17 +682,27 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceTransform,
             sourceBoundary.WallCenterlinePoints,
             scenario.SourceCapacity,
-            scenario.ReceiverAmount,
-            scenario.SourceAmount,
-            CreateProfile(scenario.ReceiverAmount, scenario.ReceiverLiquid),
-            CreateProfile(scenario.SourceAmount, scenario.SourceLiquid),
+            scenario.ReceiverAmount + scenario.ReceiverSecondaryAmount,
+            scenario.SourceAmount + scenario.SourceSecondaryAmount,
+            CreateProfile(
+                scenario.ReceiverAmount,
+                scenario.ReceiverLiquid,
+                scenario.ReceiverSecondaryAmount,
+                scenario.ReceiverSecondaryLiquid),
+            CreateProfile(
+                scenario.SourceAmount,
+                scenario.SourceLiquid,
+                scenario.SourceSecondaryAmount,
+                scenario.SourceSecondaryLiquid),
             LiquidSimulation.DefaultPackingTenths / 100f,
             firstOpeningWidth: receiverBoundary.OpeningWidth,
             secondOpeningWidth: sourceBoundary.OpeningWidth,
             firstOpeningLeft: GetOpeningEdge(receiverBoundary, -1f),
             firstOpeningRight: GetOpeningEdge(receiverBoundary, 1f),
             secondOpeningLeft: GetOpeningEdge(sourceBoundary, -1f),
-            secondOpeningRight: GetOpeningEdge(sourceBoundary, 1f));
+            secondOpeningRight: GetOpeningEdge(sourceBoundary, 1f),
+            funnelWallPoints: funnelWallPoints,
+            funnelWallHalfWidth: funnelWallHalfWidth);
         liquidSimulation.ConfigureForMinigame(false);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
@@ -402,7 +717,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         Sprite sprite,
         ContainerBoundaryData boundary,
         float capacity,
-        double referenceArea)
+        double referenceArea,
+        bool renderSimpleSquare = false)
     {
         var area = EstimateArea(boundary.WallCenterlinePoints);
         if (!LiquidContainerLayout.TryGetAreaScaledScale(
@@ -422,15 +738,207 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             typeof(CanvasRenderer),
             typeof(Image)).GetComponent<Image>();
         container.transform.SetParent(parent, false);
-        container.sprite = sprite;
+        container.sprite = renderSimpleSquare ? null : sprite;
         container.preserveAspect = false;
         container.raycastTarget = false;
         container.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
         container.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         container.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-        container.rectTransform.sizeDelta = sprite.rect.size;
+        if (renderSimpleSquare)
+        {
+            container.color = new Color(0f, 0f, 0f, 0f);
+            var minimumX = float.PositiveInfinity;
+            var maximumX = float.NegativeInfinity;
+            var minimumY = float.PositiveInfinity;
+            var maximumY = float.NegativeInfinity;
+            foreach (var point in boundary.WallCenterlinePoints)
+            {
+                minimumX = Mathf.Min(minimumX, point.x);
+                maximumX = Mathf.Max(maximumX, point.x);
+                minimumY = Mathf.Min(minimumY, point.y);
+                maximumY = Mathf.Max(maximumY, point.y);
+            }
+
+            container.rectTransform.sizeDelta = new Vector2(
+                maximumX - minimumX,
+                maximumY - minimumY);
+            CreateSquareFrame(container.rectTransform);
+        }
+        else
+        {
+            container.rectTransform.sizeDelta = sprite.rect.size;
+        }
+
         container.rectTransform.localScale = Vector3.one * scale;
         return container.rectTransform;
+    }
+
+    private static void CreateSquareFrame(RectTransform parent)
+    {
+        var color = new Color(0.58f, 0.82f, 0.9f, 0.95f);
+        const float thickness = 5f;
+        var top = CreatePanel(parent, "TopWall", color, false).rectTransform;
+        top.anchorMin = new Vector2(0f, 1f);
+        top.anchorMax = new Vector2(1f, 1f);
+        top.pivot = new Vector2(0.5f, 1f);
+        top.sizeDelta = new Vector2(0f, thickness);
+
+        var bottom = CreatePanel(parent, "BottomWall", color, false).rectTransform;
+        bottom.anchorMin = Vector2.zero;
+        bottom.anchorMax = new Vector2(1f, 0f);
+        bottom.pivot = new Vector2(0.5f, 0f);
+        bottom.sizeDelta = new Vector2(0f, thickness);
+
+        var left = CreatePanel(parent, "LeftWall", color, false).rectTransform;
+        left.anchorMin = Vector2.zero;
+        left.anchorMax = new Vector2(0f, 1f);
+        left.pivot = new Vector2(0f, 0.5f);
+        left.sizeDelta = new Vector2(thickness, 0f);
+
+        var right = CreatePanel(parent, "RightWall", color, false).rectTransform;
+        right.anchorMin = new Vector2(1f, 0f);
+        right.anchorMax = Vector2.one;
+        right.pivot = new Vector2(1f, 0.5f);
+        right.sizeDelta = new Vector2(thickness, 0f);
+    }
+
+    private static void PositionScenarioContainers(
+        ScenarioPlacement placement,
+        RectTransform receiver,
+        ContainerBoundaryData receiverBoundary,
+        RectTransform source,
+        ContainerBoundaryData sourceBoundary)
+    {
+        switch (placement)
+        {
+            case ScenarioPlacement.NestedContainers:
+                receiver.anchoredPosition = Vector2.zero;
+                source.anchoredPosition = Vector2.zero;
+                break;
+            case ScenarioPlacement.SourceAboveReceiver:
+                receiver.anchoredPosition = new Vector2(0f, -100f);
+                var receiverTop = GetBoundaryMaximumY(receiverBoundary)
+                    * receiver.localScale.y
+                    + receiver.anchoredPosition.y;
+                var sourceBottom = GetBoundaryMinimumY(sourceBoundary)
+                    * source.localScale.y;
+                source.anchoredPosition = new Vector2(
+                    0f,
+                    receiverTop - sourceBottom + LiquidSimulation.DefaultDropRadius * 4f);
+                break;
+            case ScenarioPlacement.ReceiverPartiallySubmerged:
+                source.anchoredPosition = Vector2.zero;
+                var sourceOpening = source.anchoredPosition.y
+                    + sourceBoundary.OpeningPosition.y * source.localScale.y;
+                var receiverMinimum = GetBoundaryMinimumY(receiverBoundary);
+                var receiverHeight = GetBoundaryMaximumY(receiverBoundary) - receiverMinimum;
+                var receiverBottom = sourceOpening - receiverHeight * receiver.localScale.y * 0.2f;
+                receiver.anchoredPosition = new Vector2(
+                    0f,
+                    receiverBottom - receiverMinimum * receiver.localScale.y);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(placement), placement, null);
+        }
+    }
+
+    private Vector2[] CreateFunnelWalls(
+        RectTransform parent,
+        RectTransform receiver,
+        ContainerBoundaryData receiverBoundary,
+        RectTransform source,
+        Sprite receiverSprite,
+        Sprite sourceSprite,
+        float receiverOpeningWidth,
+        out float wallHalfWidth)
+    {
+        var funnelSprite = LoadContainerSprite("funnel");
+        var leftSide = CreateFunnelSide(parent, "FunnelLeftSide", funnelSprite);
+        var rightSide = CreateFunnelSide(parent, "FunnelRightSide", funnelSprite);
+        var openingCenter = (Vector2)parent.InverseTransformPoint(
+            receiver.TransformPoint(receiverBoundary.OpeningPosition));
+        var targetTopWidth = Mathf.Max(
+            receiverSprite.rect.width * receiver.localScale.x,
+            sourceSprite.rect.width * source.localScale.x);
+        var outletGap = receiverOpeningWidth
+            * receiver.localScale.x
+            * FunnelGeometry.OutletGapRatio;
+        var funnelScale = FunnelGeometry.PositionSides(
+            leftSide,
+            rightSide,
+            funnelSprite.rect.size,
+            FunnelGeometry.GetOutletAlignedCenter(openingCenter),
+            targetTopWidth,
+            outletGap);
+        var wallPoints = new Vector2[FunnelGeometry.WallPointCount];
+        FunnelGeometry.WriteWallPoints(
+            parent,
+            leftSide,
+            rightSide,
+            funnelSprite.rect.size,
+            wallPoints);
+        wallHalfWidth = FunnelGeometry.WallCollisionHalfWidth * funnelScale;
+        return wallPoints;
+    }
+
+    private static RectTransform CreateFunnelSide(
+        RectTransform parent,
+        string objectName,
+        Sprite sprite)
+    {
+        var image = new GameObject(
+            objectName,
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image)).GetComponent<Image>();
+        image.transform.SetParent(parent, false);
+        image.sprite = sprite;
+        image.preserveAspect = false;
+        image.raycastTarget = false;
+        image.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        image.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        image.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        image.rectTransform.sizeDelta = sprite.rect.size;
+        return image.rectTransform;
+    }
+
+    private static float GetBoundaryMinimumY(ContainerBoundaryData boundary)
+    {
+        var minimum = float.PositiveInfinity;
+        foreach (var point in boundary.WallCenterlinePoints)
+        {
+            minimum = Mathf.Min(minimum, point.y);
+        }
+
+        return minimum;
+    }
+
+    private static float GetBoundaryMaximumY(ContainerBoundaryData boundary)
+    {
+        var maximum = float.NegativeInfinity;
+        foreach (var point in boundary.WallCenterlinePoints)
+        {
+            maximum = Mathf.Max(maximum, point.y);
+        }
+
+        return maximum;
+    }
+
+    private static ContainerBoundaryData CreateSquareBoundary(float halfSize)
+    {
+        return new ContainerBoundaryData(
+            false,
+            0f,
+            0f,
+            0f,
+            new[]
+            {
+                new Vector2(-halfSize, -halfSize),
+                new Vector2(halfSize, -halfSize),
+                new Vector2(halfSize, halfSize),
+                new Vector2(-halfSize, halfSize),
+                new Vector2(-halfSize, -halfSize)
+            });
     }
 
     private void HandleKeyboard()
@@ -578,10 +1086,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             $"SOURCE   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml";
         statusText.text =
             $"{selectedScenarioIndex + 1}/{Scenarios.Length}  {scenario.Name}  "
-            + $"{scenario.SourceLiquid.Name} -> {scenario.ReceiverLiquid.Name}  "
+            + $"{GetLiquidNames(scenario.SourceLiquid, scenario.SourceSecondaryAmount, scenario.SourceSecondaryLiquid)}"
+            + $" -> {GetLiquidNames(scenario.ReceiverLiquid, scenario.ReceiverSecondaryAmount, scenario.ReceiverSecondaryLiquid)}  "
             + $"|  {liquidSimulation.Count} liquid units";
         scenarioDescriptionText.text = scenario.Description;
-        UpdateScenarioButtons();
 
         if (paused)
         {
@@ -601,8 +1109,36 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             throw new System.ArgumentOutOfRangeException(nameof(scenarioIndex));
         }
 
+        if (selectedScenarioIndex == scenarioIndex)
+        {
+            return;
+        }
+
         selectedScenarioIndex = scenarioIndex;
+        PlayerPrefs.SetString(
+            SelectedScenarioPreference,
+            Scenarios[selectedScenarioIndex].Id);
+        PlayerPrefs.Save();
         BuildSimulation();
+    }
+
+    private static int LoadSelectedScenarioIndex()
+    {
+        var savedScenarioId = PlayerPrefs.GetString(
+            SelectedScenarioPreference,
+            Scenarios[0].Id);
+        for (var index = 0; index < Scenarios.Length; index++)
+        {
+            if (string.Equals(
+                    Scenarios[index].Id,
+                    savedScenarioId,
+                    StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return 0;
     }
 
     private void TogglePause()
@@ -750,26 +1286,37 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             + new Vector2(boundary.OpeningWidth * 0.5f * side, 0f);
     }
 
-    private static LiquidProfileEntry[] CreateProfile(float amount, LiquidPreset liquid)
+    private static LiquidProfileEntry[] CreateProfile(
+        float amount,
+        LiquidPreset liquid,
+        float secondaryAmount,
+        LiquidPreset secondaryLiquid)
     {
-        return amount > 0f
-            ? new[] { new LiquidProfileEntry(liquid.Id, amount, liquid.Color) }
-            : System.Array.Empty<LiquidProfileEntry>();
+        var profile = new List<LiquidProfileEntry>(2);
+        if (amount > 0f)
+        {
+            profile.Add(new LiquidProfileEntry(liquid.Id, amount, liquid.Color));
+        }
+
+        if (secondaryAmount > 0f)
+        {
+            profile.Add(new LiquidProfileEntry(
+                secondaryLiquid.Id,
+                secondaryAmount,
+                secondaryLiquid.Color));
+        }
+
+        return profile.ToArray();
     }
 
-    private void UpdateScenarioButtons()
+    private static string GetLiquidNames(
+        LiquidPreset primary,
+        float secondaryAmount,
+        LiquidPreset secondary)
     {
-        if (scenarioButtons == null)
-        {
-            return;
-        }
-
-        for (var i = 0; i < scenarioButtons.Length; i++)
-        {
-            scenarioButtons[i].image.color = i == selectedScenarioIndex
-                ? new Color(0.12f, 0.48f, 0.58f, 1f)
-                : new Color(0.12f, 0.34f, 0.48f, 1f);
-        }
+        return secondaryAmount > 0f
+            ? $"{primary.Name} + {secondary.Name}"
+            : primary.Name;
     }
 
     private static double EstimateArea(Vector2[] outline)
@@ -887,6 +1434,170 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return button;
     }
 
+    private UnityEngine.UI.Dropdown CreateScenarioDropdown(RectTransform parent)
+    {
+        var dropdownObject = new GameObject(
+            "ScenarioDropdown",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.Dropdown));
+        dropdownObject.SetActive(false);
+        var dropdown = dropdownObject.GetComponent<UnityEngine.UI.Dropdown>();
+        var dropdownImage = dropdownObject.GetComponent<UnityEngine.UI.Image>();
+        var dropdownRect = dropdownObject.GetComponent<RectTransform>();
+        dropdownRect.SetParent(parent, false);
+        dropdownRect.anchorMin = new Vector2(0.5f, 0.5f);
+        dropdownRect.anchorMax = new Vector2(0.5f, 0.5f);
+        dropdownRect.pivot = new Vector2(0.5f, 0.5f);
+        dropdownRect.anchoredPosition = new Vector2(0f, 73f);
+        dropdownRect.sizeDelta = new Vector2(520f, 38f);
+        dropdownImage.color = new Color(0.08f, 0.16f, 0.21f, 1f);
+
+        var caption = CreateText(
+            dropdownRect,
+            "Caption",
+            string.Empty,
+            15,
+            Color.white,
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleLeft);
+        caption.rectTransform.anchorMin = Vector2.zero;
+        caption.rectTransform.anchorMax = Vector2.one;
+        caption.rectTransform.offsetMin = new Vector2(14f, 0f);
+        caption.rectTransform.offsetMax = new Vector2(-42f, 0f);
+
+        var arrow = CreateText(
+            dropdownRect,
+            "Arrow",
+            "v",
+            16,
+            Color.white,
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleCenter);
+        arrow.rectTransform.anchorMin = new Vector2(1f, 0f);
+        arrow.rectTransform.anchorMax = new Vector2(1f, 1f);
+        arrow.rectTransform.pivot = new Vector2(1f, 0.5f);
+        arrow.rectTransform.anchoredPosition = new Vector2(-8f, 0f);
+        arrow.rectTransform.sizeDelta = new Vector2(28f, 0f);
+
+        var templateObject = new GameObject(
+            "Template",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.ScrollRect));
+        templateObject.transform.SetParent(dropdownRect, false);
+        templateObject.SetActive(false);
+        var templateRect = templateObject.GetComponent<RectTransform>();
+        templateRect.anchorMin = new Vector2(0f, 0f);
+        templateRect.anchorMax = new Vector2(1f, 0f);
+        templateRect.pivot = new Vector2(0.5f, 1f);
+        templateRect.anchoredPosition = new Vector2(0f, -2f);
+        templateRect.sizeDelta = new Vector2(0f, 300f);
+        var templateImage = templateObject.GetComponent<UnityEngine.UI.Image>();
+        templateImage.color = new Color(0.05f, 0.1f, 0.14f, 1f);
+
+        var viewportObject = new GameObject(
+            "Viewport",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.Mask));
+        viewportObject.transform.SetParent(templateRect, false);
+        var viewportRect = viewportObject.GetComponent<RectTransform>();
+        viewportRect.anchorMin = Vector2.zero;
+        viewportRect.anchorMax = Vector2.one;
+        viewportRect.offsetMin = Vector2.zero;
+        viewportRect.offsetMax = Vector2.zero;
+        viewportObject.GetComponent<UnityEngine.UI.Image>().color = Color.white;
+        viewportObject.GetComponent<UnityEngine.UI.Mask>().showMaskGraphic = false;
+
+        var contentObject = new GameObject(
+            "Content",
+            typeof(RectTransform),
+            typeof(UnityEngine.UI.VerticalLayoutGroup),
+            typeof(UnityEngine.UI.ContentSizeFitter));
+        contentObject.transform.SetParent(viewportRect, false);
+        var contentRect = contentObject.GetComponent<RectTransform>();
+        contentRect.anchorMin = new Vector2(0f, 1f);
+        contentRect.anchorMax = new Vector2(1f, 1f);
+        contentRect.pivot = new Vector2(0.5f, 1f);
+        contentRect.anchoredPosition = Vector2.zero;
+        contentRect.sizeDelta = Vector2.zero;
+        var layout = contentObject.GetComponent<UnityEngine.UI.VerticalLayoutGroup>();
+        layout.childControlWidth = true;
+        layout.childControlHeight = false;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = false;
+        var fitter = contentObject.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+        fitter.horizontalFit = UnityEngine.UI.ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
+
+        var itemObject = new GameObject(
+            "Item",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.Toggle),
+            typeof(UnityEngine.UI.LayoutElement));
+        itemObject.transform.SetParent(contentRect, false);
+        var itemRect = itemObject.GetComponent<RectTransform>();
+        itemRect.sizeDelta = new Vector2(0f, 34f);
+        itemObject.GetComponent<UnityEngine.UI.LayoutElement>().preferredHeight = 34f;
+        var itemImage = itemObject.GetComponent<UnityEngine.UI.Image>();
+        itemImage.color = new Color(0.08f, 0.16f, 0.21f, 1f);
+        var toggle = itemObject.GetComponent<UnityEngine.UI.Toggle>();
+        toggle.targetGraphic = itemImage;
+        var checkmark = CreatePanel(
+            itemRect,
+            "Checkmark",
+            new Color(0.28f, 0.78f, 0.86f, 1f),
+            false);
+        checkmark.rectTransform.anchorMin = new Vector2(0f, 0.5f);
+        checkmark.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+        checkmark.rectTransform.pivot = new Vector2(0f, 0.5f);
+        checkmark.rectTransform.anchoredPosition = new Vector2(9f, 0f);
+        checkmark.rectTransform.sizeDelta = new Vector2(10f, 10f);
+        toggle.graphic = checkmark;
+        var itemText = CreateText(
+            itemRect,
+            "Item Label",
+            string.Empty,
+            15,
+            Color.white,
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleLeft);
+        itemText.rectTransform.anchorMin = Vector2.zero;
+        itemText.rectTransform.anchorMax = Vector2.one;
+        itemText.rectTransform.offsetMin = new Vector2(28f, 0f);
+        itemText.rectTransform.offsetMax = new Vector2(-8f, 0f);
+
+        var scrollRect = templateObject.GetComponent<UnityEngine.UI.ScrollRect>();
+        scrollRect.viewport = viewportRect;
+        scrollRect.content = contentRect;
+        scrollRect.horizontal = false;
+        scrollRect.vertical = true;
+        dropdown.targetGraphic = dropdownImage;
+        dropdown.template = templateRect;
+        dropdown.captionText = caption;
+        dropdown.itemText = itemText;
+        dropdown.options.Clear();
+        foreach (var scenario in Scenarios)
+        {
+            dropdown.options.Add(new UnityEngine.UI.Dropdown.OptionData(scenario.Name));
+        }
+
+        dropdown.value = selectedScenarioIndex;
+        dropdown.onValueChanged.AddListener(SelectScenario);
+        dropdownObject.SetActive(true);
+        dropdown.RefreshShownValue();
+        return dropdown;
+    }
+
     private readonly struct LiquidPreset
     {
         internal LiquidPreset(string id, string name, Color color)
@@ -904,6 +1615,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private readonly struct PreviewScenario
     {
         internal PreviewScenario(
+            string id,
             string name,
             string description,
             string receiverSpriteName,
@@ -913,8 +1625,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             string sourceSpriteName,
             float sourceCapacity,
             float sourceAmount,
-            LiquidPreset sourceLiquid)
+            LiquidPreset sourceLiquid,
+            float sourceSecondaryAmount = 0f,
+            LiquidPreset sourceSecondaryLiquid = default(LiquidPreset),
+            float receiverSecondaryAmount = 0f,
+            LiquidPreset receiverSecondaryLiquid = default(LiquidPreset),
+            float receiverRotationDegrees = 0f,
+            float sourceRotationDegrees = 0f,
+            ScenarioPlacement placement = ScenarioPlacement.SideBySide,
+            ContainerBoundaryData receiverBoundaryOverride = null,
+            ContainerBoundaryData sourceBoundaryOverride = null,
+            float receiverScaleOverride = 0f,
+            float sourceScaleOverride = 0f,
+            bool usesFunnelWalls = false)
         {
+            Id = id;
             Name = name;
             Description = description;
             ReceiverSpriteName = receiverSpriteName;
@@ -925,8 +1650,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             SourceCapacity = sourceCapacity;
             SourceAmount = sourceAmount;
             SourceLiquid = sourceLiquid;
+            SourceSecondaryAmount = sourceSecondaryAmount;
+            SourceSecondaryLiquid = sourceSecondaryLiquid;
+            ReceiverSecondaryAmount = receiverSecondaryAmount;
+            ReceiverSecondaryLiquid = receiverSecondaryLiquid;
+            ReceiverRotationDegrees = receiverRotationDegrees;
+            SourceRotationDegrees = sourceRotationDegrees;
+            Placement = placement;
+            ReceiverBoundaryOverride = receiverBoundaryOverride;
+            SourceBoundaryOverride = sourceBoundaryOverride;
+            ReceiverScaleOverride = receiverScaleOverride;
+            SourceScaleOverride = sourceScaleOverride;
+            UsesFunnelWalls = usesFunnelWalls;
         }
 
+        internal string Id { get; }
         internal string Name { get; }
         internal string Description { get; }
         internal string ReceiverSpriteName { get; }
@@ -937,6 +1675,26 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal float SourceCapacity { get; }
         internal float SourceAmount { get; }
         internal LiquidPreset SourceLiquid { get; }
+        internal float SourceSecondaryAmount { get; }
+        internal LiquidPreset SourceSecondaryLiquid { get; }
+        internal float ReceiverSecondaryAmount { get; }
+        internal LiquidPreset ReceiverSecondaryLiquid { get; }
+        internal float ReceiverRotationDegrees { get; }
+        internal float SourceRotationDegrees { get; }
+        internal ScenarioPlacement Placement { get; }
+        internal ContainerBoundaryData ReceiverBoundaryOverride { get; }
+        internal ContainerBoundaryData SourceBoundaryOverride { get; }
+        internal float ReceiverScaleOverride { get; }
+        internal float SourceScaleOverride { get; }
+        internal bool UsesFunnelWalls { get; }
+    }
+
+    private enum ScenarioPlacement
+    {
+        SideBySide,
+        NestedContainers,
+        SourceAboveReceiver,
+        ReceiverPartiallySubmerged
     }
 }
 }
