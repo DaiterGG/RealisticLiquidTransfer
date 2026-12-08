@@ -6,13 +6,13 @@
 #pragma kernel ResolveLiquidWeights
 #pragma kernel ClearLiquidWeightsOutput
 #pragma kernel ResolveLiquidTop
-#pragma kernel AdvectWaterCoordinates
 
 #define FIELD_SCALE 4096.0
 #define WEIGHT_SCALE 4096.0
 #define MAX_ENCODED_VELOCITY 800.0
 
 StructuredBuffer<float4> _DropData;
+StructuredBuffer<float2> _DropFlowVelocities;
 StructuredBuffer<float> _DropRadii;
 StructuredBuffer<float> _DropOpacities;
 StructuredBuffer<float> _DropLiquidFractions;
@@ -25,7 +25,6 @@ RWTexture2D<float4> _OpacityOutput;
 RWTexture2D<float4> _LiquidWeightsOutput;
 Texture2D<float4> _LiquidWeightsInput;
 RWTexture2D<float4> _LiquidTopOutput;
-Texture2D<float4> _DensityInput;
 Texture2D<float4> _WaterFlowInput;
 RWTexture2D<float4> _WaterFlowOutput;
 SamplerState sampler_WaterFlowInput;
@@ -47,6 +46,7 @@ float _YScale;
 float _DensityContribution;
 float _TailSpeedForMaximumLength;
 float _DeltaTime;
+int _WaterFlowEnabled;
 
 [numthreads(256, 1, 1)]
 void ClearAccumulation(uint3 dispatchId : SV_DispatchThreadID)
@@ -72,6 +72,7 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     float4 drop = _DropData[dropIndex];
     float2 position = drop.xy;
     float2 velocity = drop.zw;
+    float2 flowVelocity = _DropFlowVelocities[dropIndex];
     float dropRadius = _DropRadii[dropIndex];
     float supportRadius = dropRadius * 2.2;
     float inverseSupportRadiusSquared = 1.0 / (supportRadius * supportRadius);
@@ -89,7 +90,7 @@ void RasterizeDrops(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadI
     int2 lastPixel = min(
         int2(_TextureWidth - 1, _TextureHeight - 1),
         (int2)ceil(center + radii));
-    float2 velocityRatio = clamp(velocity / MAX_ENCODED_VELOCITY, -1.0, 1.0);
+    float2 velocityRatio = clamp(flowVelocity / MAX_ENCODED_VELOCITY, -1.0, 1.0);
     float2 encodedVelocity = velocityRatio * 0.5 + 0.5;
     float movement = saturate(speed / MAX_ENCODED_VELOCITY);
     int ignored;
@@ -151,12 +152,39 @@ void ResolveDensity(uint3 dispatchId : SV_DispatchThreadID)
 
     uint pixelIndex = dispatchId.y * _TextureWidth + dispatchId.x;
     int4 accumulated = _Accumulation[pixelIndex];
-    _DensityOutput[dispatchId.xy] = (float4)accumulated / FIELD_SCALE;
+    float4 density = (float4)accumulated / FIELD_SCALE;
+    _DensityOutput[dispatchId.xy] = density;
     _OpacityOutput[dispatchId.xy] = float4(
         (float)_OpacityAccumulation[pixelIndex] / FIELD_SCALE,
         0.0,
         0.0,
         0.0);
+
+    if (_WaterFlowEnabled != 0)
+    {
+        int2 pixel = int2(dispatchId.xy);
+        float2 uv = (float2(pixel) + 0.5) / float2(_TextureWidth, _TextureHeight);
+        if (density.r < 0.05)
+        {
+            _WaterFlowOutput[pixel] = 0.0;
+        }
+        else
+        {
+            float2 encodedVelocity = saturate(density.gb / max(density.r, 0.0001));
+            float2 velocity = (encodedVelocity * 2.0 - 1.0) * MAX_ENCODED_VELOCITY;
+            float2 backtraceUV = uv - velocity * _DeltaTime
+                / max(_ScreenBounds.zw, float2(0.0001, 0.0001));
+            backtraceUV = saturate(backtraceUV);
+            float4 previousCoordinates = _WaterFlowInput.SampleLevel(
+                sampler_WaterFlowInput,
+                backtraceUV,
+                0);
+            float2 materialUV = previousCoordinates.z > 0.5
+                ? previousCoordinates.xy
+                : uv;
+            _WaterFlowOutput[pixel] = float4(materialUV, 1.0, 0.0);
+        }
+    }
 }
 
 [numthreads(256, 1, 1)]
@@ -361,36 +389,4 @@ void ResolveLiquidTop(uint3 dispatchId : SV_DispatchThreadID)
         0.0,
         secondLiquid / 255.0,
         0.0);
-}
-
-[numthreads(8, 8, 1)]
-void AdvectWaterCoordinates(uint3 dispatchId : SV_DispatchThreadID)
-{
-    if (dispatchId.x >= (uint)_TextureWidth || dispatchId.y >= (uint)_TextureHeight)
-    {
-        return;
-    }
-
-    int2 pixel = int2(dispatchId.xy);
-    float2 uv = (float2(pixel) + 0.5) / float2(_TextureWidth, _TextureHeight);
-    float4 density = _DensityInput.Load(int3(pixel, 0));
-    if (density.r < 0.05)
-    {
-        _WaterFlowOutput[pixel] = 0.0;
-        return;
-    }
-
-    float2 encodedVelocity = saturate(density.gb / max(density.r, 0.0001));
-    float2 velocity = (encodedVelocity * 2.0 - 1.0) * MAX_ENCODED_VELOCITY;
-    float2 backtraceUV = uv - velocity * _DeltaTime
-        / max(_ScreenBounds.zw, float2(0.0001, 0.0001));
-    backtraceUV = saturate(backtraceUV);
-    float4 previousCoordinates = _WaterFlowInput.SampleLevel(
-        sampler_WaterFlowInput,
-        backtraceUV,
-        0);
-    float2 materialUV = previousCoordinates.z > 0.5
-        ? previousCoordinates.xy
-        : uv;
-    _WaterFlowOutput[pixel] = float4(materialUV, 1.0, 0.0);
 }

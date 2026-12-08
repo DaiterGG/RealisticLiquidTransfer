@@ -49,6 +49,7 @@ internal sealed partial class LiquidSimulation
     private Texture2D liquidPaletteTexture;
     private float[] dropLiquidFractions;
     private Vector4[] computeDropData;
+    private Vector2[] computeDropFlowVelocities;
     private float[] computeDropRadii;
     private float[] computeDropOpacities;
     private int densityTextureWidth;
@@ -66,11 +67,11 @@ internal sealed partial class LiquidSimulation
     private int resolveLiquidWeightsKernel;
     private int clearLiquidWeightsOutputKernel;
     private int resolveLiquidTopKernel;
-    private int advectWaterCoordinatesKernel;
     private ComputeBuffer densityAccumulationBuffer;
     private ComputeBuffer opacityAccumulationBuffer;
     private ComputeBuffer liquidWeightAccumulationBuffer;
     private ComputeBuffer computeDropDataBuffer;
+    private ComputeBuffer computeDropFlowVelocityBuffer;
     private ComputeBuffer computeDropRadiusBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
     private ComputeBuffer computeDropLiquidFractionsBuffer;
@@ -219,6 +220,7 @@ internal sealed partial class LiquidSimulation
                 opacityAccumulationBuffer,
                 liquidWeightAccumulationBuffer,
                 computeDropDataBuffer,
+                computeDropFlowVelocityBuffer,
                 computeDropRadiusBuffer,
                 computeDropOpacityBuffer,
                 computeDropLiquidFractionsBuffer,
@@ -455,7 +457,6 @@ internal sealed partial class LiquidSimulation
         clearLiquidWeightsOutputKernel =
             densityComputeShader.FindKernel("ClearLiquidWeightsOutput");
         resolveLiquidTopKernel = densityComputeShader.FindKernel("ResolveLiquidTop");
-        advectWaterCoordinatesKernel = densityComputeShader.FindKernel("AdvectWaterCoordinates");
         var typeBufferLength = Mathf.Max(1, liquidTypeCount);
         densityAccumulationBuffer = new ComputeBuffer(
             densityComputePixelCount,
@@ -470,6 +471,10 @@ internal sealed partial class LiquidSimulation
             sizeof(int) * 4,
             ComputeBufferType.Structured);
         computeDropDataBuffer = new ComputeBuffer(MaximumDrops, sizeof(float) * 4, ComputeBufferType.Structured);
+        computeDropFlowVelocityBuffer = new ComputeBuffer(
+            MaximumDrops,
+            sizeof(float) * 2,
+            ComputeBufferType.Structured);
         computeDropRadiusBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
         computeDropOpacityBuffer = new ComputeBuffer(MaximumDrops, sizeof(float), ComputeBufferType.Structured);
         computeDropLiquidFractionsBuffer = new ComputeBuffer(
@@ -490,6 +495,7 @@ internal sealed partial class LiquidSimulation
         }
 
         computeDropData = new Vector4[MaximumDrops];
+        computeDropFlowVelocities = new Vector2[MaximumDrops];
         computeDropRadii = new float[MaximumDrops];
         computeDropOpacities = new float[MaximumDrops];
         dropLiquidFractions = new float[MaximumDrops * typeBufferLength];
@@ -499,6 +505,10 @@ internal sealed partial class LiquidSimulation
         densityComputeShader.SetBuffer(clearAccumulationKernel, "_OpacityAccumulation", opacityAccumulationBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_OpacityAccumulation", opacityAccumulationBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropData", computeDropDataBuffer);
+        densityComputeShader.SetBuffer(
+            rasterizeDropsKernel,
+            "_DropFlowVelocities",
+            computeDropFlowVelocityBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropRadii", computeDropRadiusBuffer);
         densityComputeShader.SetBuffer(rasterizeDropsKernel, "_DropOpacities", computeDropOpacityBuffer);
         densityComputeShader.SetBuffer(resolveDensityKernel, "_Accumulation", densityAccumulationBuffer);
@@ -544,13 +554,18 @@ internal sealed partial class LiquidSimulation
             resolveLiquidTopKernel,
             "_LiquidTopOutput",
             liquidTopRenderTexture);
-        if (dirtyWaterFlowTextures[0])
-        {
-            densityComputeShader.SetTexture(
-                advectWaterCoordinatesKernel,
-                "_DensityInput",
-                densityRenderTexture);
-        }
+        densityComputeShader.SetTexture(
+            resolveDensityKernel,
+            "_WaterFlowInput",
+            dirtyWaterFlowTextures[0]
+                ? dirtyWaterFlowTextures[0]
+                : liquidTopRenderTexture);
+        densityComputeShader.SetTexture(
+            resolveDensityKernel,
+            "_WaterFlowOutput",
+            dirtyWaterFlowTextures[1]
+                ? dirtyWaterFlowTextures[1]
+                : liquidWeightsRenderTexture);
         densityComputeShader.SetInt("_AtlasColumns", liquidAtlasColumns);
         densityComputeShader.SetInt("_AtlasWidth", liquidAtlasWidth);
         densityComputeShader.SetInt("_AtlasHeight", liquidAtlasHeight);
@@ -660,7 +675,15 @@ internal sealed partial class LiquidSimulation
         {
             var position = densitySwapVisualPositions[i];
             var velocity = IsDensitySwapActive(i) ? Vector2.zero : velocities[i];
+            var flowVelocity = velocity;
+            if (containerMovementAssignments[i] != 0)
+            {
+                flowVelocity += (frameStartPositions[i] - containerMovementStartPositions[i])
+                    / FixedStep;
+            }
+
             computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
+            computeDropFlowVelocities[i] = flowVelocity;
             computeDropRadii[i] = dropRadii[i];
             computeDropOpacities[i] = dropColors[i].w;
         }
@@ -668,6 +691,7 @@ internal sealed partial class LiquidSimulation
         if (count > 0)
         {
             computeDropDataBuffer.SetData(computeDropData, 0, 0, count);
+            computeDropFlowVelocityBuffer.SetData(computeDropFlowVelocities, 0, 0, count);
             computeDropRadiusBuffer.SetData(computeDropRadii, 0, 0, count);
             computeDropOpacityBuffer.SetData(computeDropOpacities, 0, 0, count);
             computeDropLiquidFractionsBuffer.SetData(
@@ -684,34 +708,33 @@ internal sealed partial class LiquidSimulation
             densityComputeShader.Dispatch(rasterizeDropsKernel, count, 1, 1);
         }
 
+        var flowOutputIndex = -1;
+        if (dirtyWaterFlowTextures[0])
+        {
+            var inputIndex = dirtyWaterFlowTextureIndex;
+            flowOutputIndex = 1 - inputIndex;
+            densityComputeShader.SetTexture(
+                resolveDensityKernel,
+                "_WaterFlowInput",
+                dirtyWaterFlowTextures[inputIndex]);
+            densityComputeShader.SetTexture(
+                resolveDensityKernel,
+                "_WaterFlowOutput",
+                dirtyWaterFlowTextures[flowOutputIndex]);
+            densityComputeShader.SetFloat(
+                "_DeltaTime",
+                FixedStep);
+        }
+        densityComputeShader.SetInt("_WaterFlowEnabled", flowOutputIndex < 0 ? 0 : 1);
         densityComputeShader.Dispatch(
             resolveDensityKernel,
             (densityTextureWidth + 7) / 8,
             (densityTextureHeight + 7) / 8,
             1);
-
-        if (dirtyWaterFlowTextures[0])
+        if (flowOutputIndex >= 0)
         {
-            var inputIndex = dirtyWaterFlowTextureIndex;
-            var outputIndex = 1 - inputIndex;
-            densityComputeShader.SetTexture(
-                advectWaterCoordinatesKernel,
-                "_WaterFlowInput",
-                dirtyWaterFlowTextures[inputIndex]);
-            densityComputeShader.SetTexture(
-                advectWaterCoordinatesKernel,
-                "_WaterFlowOutput",
-                dirtyWaterFlowTextures[outputIndex]);
-            densityComputeShader.SetFloat(
-                "_DeltaTime",
-                Mathf.Min(Time.unscaledDeltaTime, 0.1f));
-            densityComputeShader.Dispatch(
-                advectWaterCoordinatesKernel,
-                (densityTextureWidth + 7) / 8,
-                (densityTextureHeight + 7) / 8,
-                1);
-            dirtyWaterFlowTextureIndex = outputIndex;
-            surfaceGraphic.SetWaterFlowTexture(dirtyWaterFlowTextures[outputIndex]);
+            dirtyWaterFlowTextureIndex = flowOutputIndex;
+            surfaceGraphic.SetWaterFlowTexture(dirtyWaterFlowTextures[flowOutputIndex]);
         }
 
         densityComputeShader.Dispatch(
@@ -1014,6 +1037,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     private ComputeBuffer opacityAccumulationBuffer;
     private ComputeBuffer liquidWeightAccumulationBuffer;
     private ComputeBuffer computeDropDataBuffer;
+    private ComputeBuffer computeDropFlowVelocityBuffer;
     private ComputeBuffer computeDropRadiusBuffer;
     private ComputeBuffer computeDropOpacityBuffer;
     private ComputeBuffer computeDropLiquidFractionsBuffer;
@@ -1152,6 +1176,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         ComputeBuffer opacityAccumulation,
         ComputeBuffer liquidWeightAccumulation,
         ComputeBuffer dropData,
+        ComputeBuffer dropFlowVelocities,
         ComputeBuffer dropRadii,
         ComputeBuffer dropOpacities,
         ComputeBuffer dropLiquidFractions,
@@ -1161,6 +1186,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         opacityAccumulationBuffer = opacityAccumulation;
         liquidWeightAccumulationBuffer = liquidWeightAccumulation;
         computeDropDataBuffer = dropData;
+        computeDropFlowVelocityBuffer = dropFlowVelocities;
         computeDropRadiusBuffer = dropRadii;
         computeDropOpacityBuffer = dropOpacities;
         computeDropLiquidFractionsBuffer = dropLiquidFractions;
@@ -1222,6 +1248,8 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         liquidWeightAccumulationBuffer = null;
         computeDropDataBuffer?.Release();
         computeDropDataBuffer = null;
+        computeDropFlowVelocityBuffer?.Release();
+        computeDropFlowVelocityBuffer = null;
         computeDropRadiusBuffer?.Release();
         computeDropRadiusBuffer = null;
         computeDropOpacityBuffer?.Release();
