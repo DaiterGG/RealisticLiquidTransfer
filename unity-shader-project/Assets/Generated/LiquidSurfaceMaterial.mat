@@ -70,7 +70,6 @@ Material:
     - _MercuryCycleCount: 2
     - _MercuryCycleShape: 0.732331
     - _MercuryCycleStrength: 0.240838
-    - _MercuryEdgeReflection: 1
     - _MercuryMotionRange: 0.7
     - _MercuryMotionStart: 0
     - _MercuryReflection: 0

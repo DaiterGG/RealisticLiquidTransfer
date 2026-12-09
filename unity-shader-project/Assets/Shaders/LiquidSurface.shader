@@ -33,7 +33,6 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _MercuryMotionStart ("Mercury Motion Start", Float) = 0
         _MercuryMotionRange ("Mercury Motion Range", Float) = 0.7
         _MercuryReflection ("Mercury Reflection", Float) = 0
-        _MercuryEdgeReflection ("Mercury Edge Reflection", Float) = 1
         _MercuryBlackLevel ("Mercury Black Level", Float) = 1.324608
         _MercuryWhiteLevel ("Mercury White Level", Float) = 0.806284
         _MercuryCycleCount ("Mercury Cycle Count", Float) = 2
@@ -124,7 +123,6 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _MercuryMotionStart;
             float _MercuryMotionRange;
             float _MercuryReflection;
-            float _MercuryEdgeReflection;
             float _MercuryBlackLevel;
             float _MercuryWhiteLevel;
             float _MercuryCycleCount;
@@ -397,11 +395,10 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return particle * step(0.72, seed);
             }
 
-            float3 shadeMercury(float3 normal, float movement, float edge)
+            float3 shadeMercury(float3 normal, float movement)
             {
                 float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
                 float reflection = pow(max(dot(normal, lightDirection), 0.0), 14.0);
-                float fresnel = pow(1.0 - saturate(normal.z), 3.0);
                 float cyclePhase = frac(movement * _MercuryCycleCount);
                 float rawCycleBrightness = 0.5 + 0.5 * cos(cyclePhase * 6.2831853);
                 float shapedCycleBrightness = pow(
@@ -414,11 +411,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float3 blackColor = float3(0.0, 0.0, 0.0) * _MercuryBlackLevel;
                 float3 whiteColor = float3(1.0, 1.0, 1.0) * _MercuryWhiteLevel;
                 float3 chrome = lerp(blackColor, whiteColor, cycleBrightness);
-                float edgeReflection = max(fresnel, saturate(edge * 0.68));
-                float chromeHighlight = (
-                    max(reflection, fresnel * 0.45) * _MercuryReflection
-                    + edgeReflection * _MercuryEdgeReflection)
-                    * cycleBrightness;
+                float chromeHighlight = reflection * _MercuryReflection * cycleBrightness;
                 return lerp(chrome, whiteColor, chromeHighlight);
             }
 
@@ -721,27 +714,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
-                    result.rgb = shadeMercury(normal, movement, edge);
-                    float mercuryRim = 1.0
-                        - smoothstep(0.0, 12.0, insideDistance);
-                    float contourAngle = atan2(normalXY.y, normalXY.x);
-                    float stripePhase = frac(
-                        contourAngle * (8.0 / 6.2831853) + _Time.y * 0.08);
-                    float stripeDistance = min(stripePhase, 1.0 - stripePhase);
-                    float stripeWidth = max(fwidth(stripePhase) * 1.5, 0.012);
-                    float stripeMask = 1.0 - smoothstep(
-                        stripeWidth,
-                        stripeWidth + 0.035,
-                        stripeDistance);
-                    float3 reflectiveSegment = lerp(
-                        float3(0.82, 0.84, 0.88),
-                        float3(0.025, 0.03, 0.04),
-                        stripeMask);
-                    float rimStrength = mercuryRim * 0.42;
+                    result.rgb = shadeMercury(normal, movement);
                     result.rgb = lerp(
-                        result.rgb * lerp(0.18, 1.0, 1.0 - mercuryRim),
-                        reflectiveSegment,
-                        rimStrength);
+                        result.rgb * 0.62,
+                        result.rgb,
+                        1.0 - edge * 0.35);
                 }
                 else
                 {
