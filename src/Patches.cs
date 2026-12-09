@@ -24,6 +24,7 @@ internal static class StartLiquidTransferPatch
         };
 
     [HarmonyPrefix]
+    [HarmonyPriority(Priority.Last)]
     private static bool Prefix(WaterContainerItem wat1, WaterContainerItem wat2)
     {
         if (!MinigameBase.main)
