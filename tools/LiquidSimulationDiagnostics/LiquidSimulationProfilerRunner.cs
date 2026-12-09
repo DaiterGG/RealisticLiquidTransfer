@@ -222,9 +222,7 @@ namespace RealisticLiquidTransfer
                         + $"{durationSeconds:F1} simulated seconds ({updateCount} updates); "
                         + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
                         + $"accounted for (receiver={receiverAmount:F3}ml, "
-                        + $"bottle={bottleAmount:F3}ml); "
-                        + $"{simulation.WallSegmentIntersectionCheckCount:N0} outer-wall "
-                        + $"segment distance checks.");
+                        + $"bottle={bottleAmount:F3}ml).");
                     Debug.Log(
                         $"PASS: profiled a slow leftward 200-drop bottle drag over "
                         + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
@@ -243,9 +241,7 @@ namespace RealisticLiquidTransfer
                         diagnosticLogPath,
                         $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
                         + $"in the stationary bottle for {durationSeconds:F1} simulated "
-                        + $"seconds ({updateCount} updates); "
-                        + $"{simulation.WallSegmentIntersectionCheckCount:N0} outer-wall "
-                        + $"segment distance checks.");
+                        + $"seconds ({updateCount} updates).");
                     Debug.Log(
                         $"PASS: profiled an idle 200-drop bottle run for "
                         + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
