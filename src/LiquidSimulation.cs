@@ -802,7 +802,15 @@ internal sealed partial class LiquidSimulation
                     typeIndex = liquidTypeCount++;
                     liquidIds[typeIndex] = liquid.LiquidId;
                     var color = liquid.Color;
+                    // Preserve silver when rendering falls back to individual drops.
                     if (string.Equals(
+                            liquid.LiquidId,
+                            "mercury",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        color = new Color(0.72f, 0.75f, 0.80f, color.a);
+                    }
+                    else if (string.Equals(
                             liquid.LiquidId,
                             "mold",
                             StringComparison.OrdinalIgnoreCase))

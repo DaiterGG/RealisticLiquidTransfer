@@ -420,7 +420,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     + edgeReflection * _MercuryEdgeReflection)
                     * cycleBrightness;
                 float3 reflectedChrome = lerp(chrome, whiteColor, chromeHighlight);
-                return max(reflectedChrome, float3(0.28, 0.3, 0.34));
+                return max(reflectedChrome, float3(0.55, 0.58, 0.62));
             }
 
             float getMovementSample(float2 uv)
