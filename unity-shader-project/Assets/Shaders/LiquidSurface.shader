@@ -705,22 +705,10 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                             sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
                         float diffuse = 0.48 + 0.52
                             * saturate(dot(waveNormal, lightDirection));
-                        float waveSpecular = pow(
-                            saturate(dot(waveNormal, lightDirection)),
-                            36.0);
-                        float ridges = pow(
-                            saturate(1.0 - abs(waveHeight)),
-                            5.0);
                         float baseBrightness = saturate(0.62 + diffuse * 0.42);
-                        float waveHighlight = saturate(
-                            ridges * 0.3 + waveSpecular * 0.72);
-                        float waveBrightness = lerp(
-                            baseBrightness,
-                            1.0,
-                            waveHighlight);
                         result.rgb *= lerp(
                             1.0,
-                            waveBrightness,
+                            baseBrightness,
                             saturate(_SludgeWaveOpacity));
                         float particles = getDirtyWaterParticleMask(
                             materialUV,
