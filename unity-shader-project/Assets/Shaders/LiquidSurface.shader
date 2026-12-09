@@ -420,7 +420,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     + edgeReflection * _MercuryEdgeReflection)
                     * cycleBrightness;
                 float3 reflectedChrome = lerp(chrome, whiteColor, chromeHighlight);
-                return max(reflectedChrome, float3(0.55, 0.58, 0.62));
+                return max(reflectedChrome, float3(0.28, 0.3, 0.34));
             }
 
             float getMovementSample(float2 uv)
@@ -722,7 +722,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
-                    result.rgb = max(liquidColor.rgb, float3(0.72, 0.75, 0.80));
+                    result.rgb = shadeMercury(normal, movement, edge);
                     float mercuryRim = 1.0
                         - smoothstep(0.0, 12.0, insideDistance);
                     float contourAngle = atan2(normalXY.y, normalXY.x);
