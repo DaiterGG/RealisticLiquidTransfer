@@ -676,21 +676,29 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float mercuryRim = 1.0
                         - smoothstep(0.0, 12.0, insideDistance);
                     float contourAngle = atan2(normalXY.y, normalXY.x);
-                    float stripePhase = frac(
-                        contourAngle * (8.0 / 6.2831853) + _Time.y * 0.08);
-                    float stripeDistance = min(stripePhase, 1.0 - stripePhase);
-                    float stripeWidth = max(fwidth(stripePhase) * 1.5, 0.012);
-                    float stripeMask = 1.0 - smoothstep(
-                        stripeWidth,
-                        stripeWidth + 0.035,
-                        stripeDistance);
+                    float segmentCoordinate = contourAngle
+                        * (7.0 / 6.2831853) + _Time.y * 0.035;
+                    float segmentPhase = frac(segmentCoordinate);
+                    float seamDistance = min(segmentPhase, 1.0 - segmentPhase);
+                    float seamWidth = max(fwidth(segmentCoordinate) * 0.75, 0.006);
+                    float seamMask = 1.0 - smoothstep(
+                        seamWidth,
+                        seamWidth + 0.018,
+                        seamDistance);
+                    float glint = pow(
+                        saturate(sin(segmentPhase * 3.14159265)),
+                        2.0);
+                    float3 silverSegment = lerp(
+                        float3(0.46, 0.5, 0.56),
+                        float3(0.9, 0.93, 0.98),
+                        glint * 0.7);
                     float3 reflectiveSegment = lerp(
-                        float3(0.82, 0.84, 0.88),
-                        float3(0.025, 0.03, 0.04),
-                        stripeMask);
-                    float rimStrength = mercuryRim * 0.42;
+                        silverSegment,
+                        float3(0.015, 0.02, 0.03),
+                        seamMask * 0.9);
+                    float rimStrength = mercuryRim * 0.65;
                     result.rgb = lerp(
-                        result.rgb * lerp(0.18, 1.0, 1.0 - mercuryRim),
+                        result.rgb * lerp(0.38, 1.0, 1.0 - mercuryRim),
                         reflectiveSegment,
                         rimStrength);
                 }
