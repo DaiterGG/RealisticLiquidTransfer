@@ -8,6 +8,7 @@ internal sealed partial class LiquidSimulation
     private const int DropCollisionGroupCount = 3;
     private const int DropCollisionInsertionSortThreshold = 16;
     private const int MinimumDropCollisionGridDimension = 3;
+    private const int WallConstraintSubcellsPerAxis = 3;
     private const float DropVelocityContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
@@ -29,6 +30,9 @@ internal sealed partial class LiquidSimulation
     private bool[] wallProximityCellFlags = Array.Empty<bool>();
     private int[] wallProximityCellIndices = Array.Empty<int>();
     private int wallProximityCellCount;
+    private bool[] wallConstraintCellFlags = Array.Empty<bool>();
+    private int[] wallConstraintCellIndices = Array.Empty<int>();
+    private int wallConstraintCellCount;
     private float dropCollisionGridCellSize;
     private float dropCollisionGridOriginX;
     private float dropCollisionGridOriginY;
@@ -39,8 +43,14 @@ internal sealed partial class LiquidSimulation
     private float wallProximityGridOriginY;
     private int wallProximityGridColumns;
     private int wallProximityGridRows;
+    private float wallConstraintGridCellSize;
+    private float wallConstraintGridOriginX;
+    private float wallConstraintGridOriginY;
+    private int wallConstraintGridColumns;
+    private int wallConstraintGridRows;
     private bool dropCollisionGridBuilt;
     private bool wallProximityGridCacheValid;
+    private bool wallConstraintGridCacheValid;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
 
@@ -788,7 +798,7 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void BuildWallProximityGridIfNeeded()
+    private bool BuildWallProximityGridIfNeeded()
     {
         var rebuild = !wallProximityGridCacheValid
             || wallProximityGridCellSize != dropCollisionGridCellSize
@@ -807,7 +817,7 @@ internal sealed partial class LiquidSimulation
 
         if (!rebuild)
         {
-            return;
+            return false;
         }
 
         var cellCount = dropCollisionGridColumns * dropCollisionGridRows;
@@ -825,6 +835,16 @@ internal sealed partial class LiquidSimulation
             for (var point = 0; point + 1 < wall.Length; point++)
             {
                 AddWallSegmentToProximityGrid(wall[point], wall[point + 1]);
+            }
+
+            foreach (var interiorWall in containers[containerIndex].TransformedInteriorWalls)
+            {
+                for (var point = 0; point < interiorWall.Length; point++)
+                {
+                    AddWallSegmentToProximityGrid(
+                        interiorWall[point],
+                        interiorWall[(point + 1) % interiorWall.Length]);
+                }
             }
         }
 
@@ -844,6 +864,83 @@ internal sealed partial class LiquidSimulation
         wallProximityGridColumns = dropCollisionGridColumns;
         wallProximityGridRows = dropCollisionGridRows;
         wallProximityGridCacheValid = true;
+        return true;
+    }
+
+    private void BuildWallConstraintGridIfNeeded()
+    {
+        var wallGridRebuilt = BuildWallProximityGridIfNeeded();
+        var cellSize = dropCollisionGridCellSize * WallConstraintSubcellsPerAxis;
+        var columns = (dropCollisionGridColumns + WallConstraintSubcellsPerAxis - 1)
+            / WallConstraintSubcellsPerAxis;
+        var rows = (dropCollisionGridRows + WallConstraintSubcellsPerAxis - 1)
+            / WallConstraintSubcellsPerAxis;
+        var rebuild = wallGridRebuilt
+            || !wallConstraintGridCacheValid
+            || wallConstraintGridCellSize != cellSize
+            || wallConstraintGridOriginX != dropCollisionGridOriginX
+            || wallConstraintGridOriginY != dropCollisionGridOriginY
+            || wallConstraintGridColumns != columns
+            || wallConstraintGridRows != rows;
+        if (!rebuild)
+        {
+            return;
+        }
+
+        var cellCount = columns * rows;
+        if (wallConstraintCellFlags.Length < cellCount)
+        {
+            Array.Resize(ref wallConstraintCellFlags, cellCount);
+            Array.Resize(ref wallConstraintCellIndices, cellCount);
+        }
+
+        Array.Clear(wallConstraintCellFlags, 0, cellCount);
+        wallConstraintCellCount = 0;
+        for (var proximityIndex = 0;
+            proximityIndex < wallProximityCellCount;
+            proximityIndex++)
+        {
+            var fineCell = wallProximityCellIndices[proximityIndex];
+            var fineX = fineCell % dropCollisionGridColumns;
+            var fineY = fineCell / dropCollisionGridColumns;
+            var minimumFineX = Mathf.Max(0, fineX - 1);
+            var maximumFineX = Mathf.Min(dropCollisionGridColumns - 1, fineX + 1);
+            var minimumFineY = Mathf.Max(0, fineY - 1);
+            var maximumFineY = Mathf.Min(dropCollisionGridRows - 1, fineY + 1);
+            for (var candidateFineY = minimumFineY;
+                candidateFineY <= maximumFineY;
+                candidateFineY++)
+            {
+                for (var candidateFineX = minimumFineX;
+                    candidateFineX <= maximumFineX;
+                    candidateFineX++)
+                {
+                    AddWallConstraintCell(
+                        candidateFineX / WallConstraintSubcellsPerAxis,
+                        candidateFineY / WallConstraintSubcellsPerAxis,
+                        columns);
+                }
+            }
+        }
+
+        wallConstraintGridCellSize = cellSize;
+        wallConstraintGridOriginX = dropCollisionGridOriginX;
+        wallConstraintGridOriginY = dropCollisionGridOriginY;
+        wallConstraintGridColumns = columns;
+        wallConstraintGridRows = rows;
+        wallConstraintGridCacheValid = true;
+    }
+
+    private void AddWallConstraintCell(int cellX, int cellY, int columns)
+    {
+        var cell = cellY * columns + cellX;
+        if (wallConstraintCellFlags[cell])
+        {
+            return;
+        }
+
+        wallConstraintCellFlags[cell] = true;
+        wallConstraintCellIndices[wallConstraintCellCount++] = cell;
     }
 
     private void AddWallSegmentToProximityGrid(Vector2 start, Vector2 end)
@@ -1379,140 +1476,183 @@ internal sealed partial class LiquidSimulation
 
     private void ConstrainDropPositionsToContainerWalls()
     {
-        var subContainerIndex = GetSubContainerIndex();
-        for (var drop = 0; drop < count; drop++)
+        if (count == 0)
         {
-            var radius = dropRadii[drop];
-            var memberships = containerMemberships[drop];
-            var assignment = GetContainerAssignment(memberships);
-            var firstContainerIndex = assignment > 0 ? assignment - 1 : 0;
-            var containerEndIndex = assignment > 0 ? assignment : containers.Length;
-            for (var containerIndex = firstContainerIndex;
-                containerIndex < containerEndIndex;
-                containerIndex++)
+            return;
+        }
+
+        BuildDropCollisionGrid();
+        BuildWallConstraintGridIfNeeded();
+        var subContainerIndex = GetSubContainerIndex();
+        for (var candidateCellIndex = 0;
+            candidateCellIndex < wallConstraintCellCount;
+            candidateCellIndex++)
+        {
+            var candidateCell = wallConstraintCellIndices[candidateCellIndex];
+            var coarseX = candidateCell % wallConstraintGridColumns;
+            var coarseY = candidateCell / wallConstraintGridColumns;
+            var firstFineX = coarseX * WallConstraintSubcellsPerAxis;
+            var firstFineY = coarseY * WallConstraintSubcellsPerAxis;
+            for (var subY = 0; subY < WallConstraintSubcellsPerAxis; subY++)
             {
-                var container = containers[containerIndex];
-                if ((memberships & (1 << containerIndex)) == 0
-                    && !container.Contains(positions[drop]))
+                var fineY = firstFineY + subY;
+                if (fineY >= dropCollisionGridRows)
                 {
-                    continue;
+                    break;
                 }
 
-                ConstrainDropAgainstInteriorWalls(
-                    drop,
-                    containerIndex,
-                    assignment > 0 ? assignment : containerIndex + 1,
-                    subContainerIndex,
-                    radius);
-            }
-
-            for (var containerIndex = firstContainerIndex;
-                containerIndex < containerEndIndex;
-                containerIndex++)
-            {
-                var container = containers[containerIndex];
-                var position = positions[drop];
-                var hasMembership = (memberships & (1 << containerIndex)) != 0;
-                var isInside = container.Contains(position);
-                if (hasMembership != isInside)
+                for (var subX = 0; subX < WallConstraintSubcellsPerAxis; subX++)
                 {
-                    continue;
-                }
-
-                var wall = container.TransformedCenterWall;
-                var wallSegmentCount = wall.Length - 1;
-                if (wallSegmentCount <= 0)
-                {
-                    continue;
-                }
-
-                var wallCacheIndex = drop * 2 + containerIndex;
-                var startSegment = wallSegmentStartIndices[wallCacheIndex];
-                if ((uint)startSegment >= (uint)wallSegmentCount)
-                {
-                    startSegment = 0;
-                }
-
-                var nearestDistanceSquared = float.PositiveInfinity;
-                var nearestPoint = Vector2.zero;
-                var nearestSegment = Vector2.zero;
-                var foundIntersection = false;
-                var radiusSquared = radius * radius;
-                for (var offset = 0; offset < wallSegmentCount; offset++)
-                {
-                    var point = startSegment + offset;
-                    if (point >= wallSegmentCount)
-                    {
-                        point -= wallSegmentCount;
-                    }
-
-                    var followingIntersection = foundIntersection;
-                    var start = wall[point];
-                    var segment = wall[point + 1] - start;
-                    var lengthSquared = segment.sqrMagnitude;
-                    var distanceSquared = float.PositiveInfinity;
-                    if (lengthSquared > Mathf.Epsilon)
-                    {
-                        var amount = Mathf.Clamp01(
-                            Vector2.Dot(position - start, segment) / lengthSquared);
-                        var candidate = start + segment * amount;
-                        distanceSquared = (position - candidate).sqrMagnitude;
-                        if (distanceSquared < nearestDistanceSquared)
-                        {
-                            nearestDistanceSquared = distanceSquared;
-                            nearestPoint = candidate;
-                            nearestSegment = segment;
-                        }
-                    }
-
-                    if (followingIntersection)
+                    var fineX = firstFineX + subX;
+                    if (fineX >= dropCollisionGridColumns)
                     {
                         break;
                     }
 
-                    if (!foundIntersection && distanceSquared < radiusSquared)
+                    var fineCell = fineY * dropCollisionGridColumns + fineX;
+                    for (var drop = dropCollisionGridHeads[fineCell] - 1;
+                        drop >= 0;
+                        drop = dropCollisionGridNext[drop])
                     {
-                        foundIntersection = true;
-                        wallSegmentStartIndices[wallCacheIndex] =
-                            point > 0 ? point - 1 : wallSegmentCount - 1;
+                        ConstrainDropToContainerWalls(drop, subContainerIndex);
+                    }
+                }
+            }
+        }
+    }
+
+    private void ConstrainDropToContainerWalls(int drop, int subContainerIndex)
+    {
+        var radius = dropRadii[drop];
+        var memberships = containerMemberships[drop];
+        var assignment = GetContainerAssignment(memberships);
+        var firstContainerIndex = assignment > 0 ? assignment - 1 : 0;
+        var containerEndIndex = assignment > 0 ? assignment : containers.Length;
+        for (var containerIndex = firstContainerIndex;
+            containerIndex < containerEndIndex;
+            containerIndex++)
+        {
+            var container = containers[containerIndex];
+            if ((memberships & (1 << containerIndex)) == 0
+                && !container.Contains(positions[drop]))
+            {
+                continue;
+            }
+
+            ConstrainDropAgainstInteriorWalls(
+                drop,
+                containerIndex,
+                assignment > 0 ? assignment : containerIndex + 1,
+                subContainerIndex,
+                radius);
+        }
+
+        for (var containerIndex = firstContainerIndex;
+            containerIndex < containerEndIndex;
+            containerIndex++)
+        {
+            var container = containers[containerIndex];
+            var position = positions[drop];
+            var hasMembership = (memberships & (1 << containerIndex)) != 0;
+            var isInside = container.Contains(position);
+            if (hasMembership != isInside)
+            {
+                continue;
+            }
+
+            var wall = container.TransformedCenterWall;
+            var wallSegmentCount = wall.Length - 1;
+            if (wallSegmentCount <= 0)
+            {
+                continue;
+            }
+
+            var wallCacheIndex = drop * 2 + containerIndex;
+            var startSegment = wallSegmentStartIndices[wallCacheIndex];
+            if ((uint)startSegment >= (uint)wallSegmentCount)
+            {
+                startSegment = 0;
+            }
+
+            var nearestDistanceSquared = float.PositiveInfinity;
+            var nearestPoint = Vector2.zero;
+            var nearestSegment = Vector2.zero;
+            var foundIntersection = false;
+            var radiusSquared = radius * radius;
+            for (var offset = 0; offset < wallSegmentCount; offset++)
+            {
+                var point = startSegment + offset;
+                if (point >= wallSegmentCount)
+                {
+                    point -= wallSegmentCount;
+                }
+
+                var followingIntersection = foundIntersection;
+                var start = wall[point];
+                var segment = wall[point + 1] - start;
+                var lengthSquared = segment.sqrMagnitude;
+                var distanceSquared = float.PositiveInfinity;
+                if (lengthSquared > Mathf.Epsilon)
+                {
+                    var amount = Mathf.Clamp01(
+                        Vector2.Dot(position - start, segment) / lengthSquared);
+                    var candidate = start + segment * amount;
+                    distanceSquared = (position - candidate).sqrMagnitude;
+                    if (distanceSquared < nearestDistanceSquared)
+                    {
+                        nearestDistanceSquared = distanceSquared;
+                        nearestPoint = candidate;
+                        nearestSegment = segment;
                     }
                 }
 
-                if (nearestDistanceSquared >= radiusSquared)
+                if (followingIntersection)
                 {
-                    continue;
+                    break;
                 }
 
-                if (container.HasOpening
-                    && ((nearestPoint - container.OpeningStart).sqrMagnitude <= radius * radius
-                        || (nearestPoint - container.OpeningEnd).sqrMagnitude <= radius * radius))
+                if (!foundIntersection && distanceSquared < radiusSquared)
                 {
-                    continue;
+                    foundIntersection = true;
+                    wallSegmentStartIndices[wallCacheIndex] =
+                        point > 0 ? point - 1 : wallSegmentCount - 1;
                 }
+            }
 
-                var normal = new Vector2(-nearestSegment.y, nearestSegment.x).normalized;
-                if (!container.Contains(nearestPoint + normal * 0.1f))
-                {
-                    normal = -normal;
-                }
-                if (!isInside)
-                {
-                    normal = -normal;
-                }
+            if (nearestDistanceSquared >= radiusSquared)
+            {
+                continue;
+            }
 
-                var correctedPosition = nearestPoint + normal * (radius + wallContactOffset);
-                if (isInside && !container.Contains(correctedPosition))
-                {
-                    continue;
-                }
+            if (container.HasOpening
+                && ((nearestPoint - container.OpeningStart).sqrMagnitude <= radius * radius
+                    || (nearestPoint - container.OpeningEnd).sqrMagnitude <= radius * radius))
+            {
+                continue;
+            }
 
-                positions[drop] = correctedPosition;
-                var velocityIntoWall = Vector2.Dot(velocities[drop], normal);
-                if (velocityIntoWall < 0f)
-                {
-                    velocities[drop] -= normal * velocityIntoWall;
-                    velocities[drop] *= 0.995f;
-                }
+            var normal = new Vector2(-nearestSegment.y, nearestSegment.x).normalized;
+            if (!container.Contains(nearestPoint + normal * 0.1f))
+            {
+                normal = -normal;
+            }
+            if (!isInside)
+            {
+                normal = -normal;
+            }
+
+            var correctedPosition = nearestPoint + normal * (radius + wallContactOffset);
+            if (isInside && !container.Contains(correctedPosition))
+            {
+                continue;
+            }
+
+            positions[drop] = correctedPosition;
+            var velocityIntoWall = Vector2.Dot(velocities[drop], normal);
+            if (velocityIntoWall < 0f)
+            {
+                velocities[drop] -= normal * velocityIntoWall;
+                velocities[drop] *= 0.995f;
             }
         }
     }
