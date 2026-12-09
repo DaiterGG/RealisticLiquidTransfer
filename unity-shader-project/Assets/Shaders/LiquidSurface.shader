@@ -334,11 +334,12 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return particle * step(0.72, seed);
             }
 
-            float3 shadeMercury(float3 normal, float movement, float edge)
+            float3 shadeMercury(float3 normal, float movement, float insideDistance)
             {
                 float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
                 float reflection = pow(max(dot(normal, lightDirection), 0.0), 14.0);
                 float fresnel = pow(1.0 - saturate(normal.z), 3.0);
+                float edge = 1.0 - smoothstep(0.0, 2.0, insideDistance);
                 float cyclePhase = frac(movement * _MercuryCycleCount);
                 float rawCycleBrightness = 0.5 + 0.5 * cos(cyclePhase * 6.2831853);
                 float shapedCycleBrightness = pow(
@@ -358,13 +359,14 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     * cycleBrightness;
                 float3 reflectedChrome = lerp(chrome, whiteColor, chromeHighlight);
                 float rimPattern = 0.5 + 0.5 * cos(
-                    (1.0 - edge) * 6.2831853
+                    insideDistance * 1.04719755
                     + cyclePhase * 6.2831853);
                 float3 rimReflection = lerp(
                     blackColor,
                     whiteColor,
                     smoothstep(0.38, 0.62, rimPattern));
-                float rimStrength = saturate(max(fresnel, edge * 0.9))
+                float rimStrength = saturate(
+                    max(fresnel, 1.0 - smoothstep(0.0, 6.0, insideDistance)))
                     * saturate(_MercuryEdgeReflection);
                 return lerp(reflectedChrome, rimReflection, rimStrength);
             }
@@ -682,7 +684,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
-                    result.rgb = shadeMercury(normal, movement, edge);
+                    result.rgb = shadeMercury(normal, movement, insideDistance);
                 }
                 else
                 {
