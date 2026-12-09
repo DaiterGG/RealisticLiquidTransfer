@@ -678,15 +678,18 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float contourAngle = atan2(normalXY.y, normalXY.x);
                     float segmentReflection = cos(
                         contourAngle * 8.0 + _Time.y * 0.65);
+                    float segmentSoftness = max(
+                        fwidth(segmentReflection) * 2.0,
+                        0.25);
                     float segmentMask = smoothstep(
-                        -0.08,
-                        0.08,
+                        -segmentSoftness,
+                        segmentSoftness,
                         segmentReflection);
                     float3 reflectiveSegment = lerp(
-                        float3(0.008, 0.01, 0.016),
-                        float3(0.96, 0.98, 1.0),
+                        float3(0.035, 0.04, 0.05),
+                        float3(0.78, 0.8, 0.84),
                         segmentMask);
-                    float rimStrength = mercuryRim * 0.9;
+                    float rimStrength = mercuryRim * 0.55;
                     result.rgb = lerp(
                         result.rgb * lerp(0.18, 1.0, 1.0 - mercuryRim),
                         reflectiveSegment,
