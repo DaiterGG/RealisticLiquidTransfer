@@ -473,21 +473,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             {
                 if (_BubbleMode > 2.5)
                 {
-                    float4 moldResult = shadeMoldDrop(
-                        input.uv,
-                        input.color.a,
-                        input.color.r,
-                        _MoldRingWidthVariation);
-
-                    #ifdef UNITY_UI_CLIP_RECT
-                    moldResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
-                    #endif
-
-                    #ifdef UNITY_UI_ALPHACLIP
-                    clip(moldResult.a - 0.001);
-                    #endif
-
-                    return moldResult;
+                    return float4(0.0, 0.0, 0.0, 0.0);
                 }
 
                 if (_BubbleMode > 1.5)
