@@ -356,7 +356,17 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     max(reflection, fresnel * 0.45) * _MercuryReflection
                     + edgeReflection * _MercuryEdgeReflection)
                     * cycleBrightness;
-                return lerp(chrome, whiteColor, chromeHighlight);
+                float3 reflectedChrome = lerp(chrome, whiteColor, chromeHighlight);
+                float rimPattern = 0.5 + 0.5 * cos(
+                    (1.0 - edge) * 6.2831853
+                    + cyclePhase * 6.2831853);
+                float3 rimReflection = lerp(
+                    blackColor,
+                    whiteColor,
+                    smoothstep(0.38, 0.62, rimPattern));
+                float rimStrength = saturate(max(fresnel, edge * 0.9))
+                    * saturate(_MercuryEdgeReflection);
+                return lerp(reflectedChrome, rimReflection, rimStrength);
             }
 
             float getMovementSample(float2 uv)
