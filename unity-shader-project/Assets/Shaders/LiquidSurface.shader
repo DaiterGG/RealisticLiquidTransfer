@@ -104,6 +104,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _LiquidCount;
             float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
+            float _PreviewRemoveLiquidBorders;
             float _BubbleMode;
             float _SludgeParticleSize;
             float _SludgeParticleOpacity;
@@ -527,6 +528,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
             fixed4 frag(v2f input) : SV_Target
             {
+                float showLiquidContour = 1.0 - saturate(_PreviewRemoveLiquidBorders);
+
                 if (_BubbleMode > 2.5)
                 {
                     return float4(0.0, 0.0, 0.0, 0.0);
@@ -592,7 +595,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                             _BubbleRimInner,
                             saturate(_BubbleRimWidth / 5.0)),
                         _BubbleRimEdge - 0.001);
-                    float rim = smoothstep(rimStart, _BubbleRimEdge, radiusSquared);
+                    float rim = smoothstep(rimStart, _BubbleRimEdge, radiusSquared)
+                        * showLiquidContour;
                     float3 shadedColor = input.color.rgb
                         * diffuse
                         * lerp(1.0, 1.0 - _BubbleRimDarkening, rim);
@@ -689,7 +693,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     0.0005);
                 float insideDistance = max((density - 0.5) / densityDerivative, 0.0);
                 float2 edgeNormal = -normalize(gradient + float2(0.000001, 0.000001));
-                float domeSlope = saturate(1.0 - insideDistance / 14.0);
+                float domeSlope = saturate(1.0 - insideDistance / 14.0)
+                    * showLiquidContour;
                 float2 normalXY = edgeNormal * domeSlope;
                 float3 normal = normalize(float3(
                     normalXY,
@@ -701,7 +706,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         min(_MercuryMotionStart + _MercuryMotionRange, 1.0),
                         rawMovement)
                     : 0.0;
-                float edge = 1.0 - smoothstep(0.0, 2.0, insideDistance);
+                float edge = (1.0 - smoothstep(0.0, 2.0, insideDistance))
+                    * showLiquidContour;
                 float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
                 float specular = pow(
                     saturate(dot(normal, lightDirection)),
