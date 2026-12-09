@@ -242,14 +242,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             neverMixLiquidsWithSameDensity: true),
         new PreviewScenario(
             "bottles-chemfluid-mix-and-mercury-funnel",
-            "Bottles: Chemfluid mix + Mercury",
+            "Jar + bottle: Chemfluid mix + Mercury",
             "Pour 1,000 ml (200 ml each of Lumalgae, Chemfluid, Mold, Soap, and Water) "
                 + "through a funnel into a 1,000 ml bottle containing 300 ml Mercury.",
             "waterbottle",
             1000f,
             300f,
             Mercury,
-            "waterbottle",
+            "emptyjar",
             1000f,
             200f,
             Lumalgae,
@@ -634,8 +634,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 receiverTransform.TransformPoint(receiverBoundary.OpeningPosition));
             var sourceOpening = (Vector2)simulationRoot.InverseTransformPoint(
                 sourceTransform.TransformPoint(sourceBoundary.OpeningPosition));
+            var containerSeparation = (
+                receiverSprite.rect.width * receiverTransform.localScale.x
+                + sourceSprite.rect.width * sourceTransform.localScale.x) * 0.5f
+                + LiquidSimulation.DefaultDropRadius * 4f;
             sourceTransform.anchoredPosition += receiverOpening
-                + Vector2.right * (LiquidSimulation.DefaultDropRadius * 2f)
+                + Vector2.right * containerSeparation
                 + Vector2.up * 60f
                 - sourceOpening;
         }
