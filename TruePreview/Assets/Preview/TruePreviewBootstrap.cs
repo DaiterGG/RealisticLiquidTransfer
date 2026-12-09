@@ -106,8 +106,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly Dictionary<string, LiquidPreset> GameRegistryLiquidsById =
         CreateGameRegistryLiquidLookup();
     private static readonly LiquidPreset Water = GetGameRegistryLiquid("water", "Water");
-    private static readonly LiquidPreset Chemfluid =
-        new LiquidPreset("chemfluid", "Chemfluid", new Color32(126, 188, 204, 255));
+    private static readonly LiquidPreset Biochem =
+        GetGameRegistryLiquid("biochem", "Biochem");
     private static readonly LiquidPreset Oil = GetGameRegistryLiquid("oil", "Oil");
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
@@ -139,9 +139,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidLayer(143f, Oil),
         new LiquidLayer(142f, DirtyWater)
     };
-    private static readonly LiquidLayer[] ChemfluidBottleContents =
+    private static readonly LiquidLayer[] BiochemBottleContents =
     {
-        new LiquidLayer(200f, Chemfluid),
+        new LiquidLayer(200f, Biochem),
         new LiquidLayer(200f, Mold),
         new LiquidLayer(200f, Soap)
     };
@@ -241,9 +241,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceAdditionalLiquids: SevenLiquidJarContents,
             neverMixLiquidsWithSameDensity: true),
         new PreviewScenario(
-            "bottles-chemfluid-mix-and-mercury-funnel",
-            "Jar + bottle: Chemfluid mix + Mercury",
-            "Pour 1,000 ml (200 ml each of Lumalgae, Chemfluid, Mold, Soap, and Water) "
+            "jar-biochem-mix-and-mercury-funnel",
+            "Jar + bottle: Biochem mix + Mercury",
+            "Pour 1,000 ml (200 ml each of Lumalgae, Biochem, Mold, Soap, and Water) "
                 + "through a funnel into a 1,000 ml bottle containing 300 ml Mercury.",
             "waterbottle",
             1000f,
@@ -255,7 +255,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Lumalgae,
             sourceSecondaryAmount: 200f,
             sourceSecondaryLiquid: Water,
-            sourceAdditionalLiquids: ChemfluidBottleContents,
+            sourceAdditionalLiquids: BiochemBottleContents,
             usesFunnelWalls: true,
             neverMixLiquidsWithSameDensity: true),
     };
