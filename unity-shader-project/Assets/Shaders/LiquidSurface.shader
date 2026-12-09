@@ -277,6 +277,33 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return broadWave * 0.58 + crossingWave * 0.28 + fineWave * 0.14;
             }
 
+            float hashDirtyWaterCell(float2 cell)
+            {
+                return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+            }
+
+            float getDirtyWaterParticleMask(float2 uv)
+            {
+                float2 position = (uv - 0.5) * _TankSize.xy;
+                float2 grid = position * 0.14;
+                float2 cell = floor(grid);
+                float2 local = frac(grid) - 0.5;
+                float seed = hashDirtyWaterCell(cell);
+                float2 offset = float2(
+                    hashDirtyWaterCell(cell + 17.0),
+                    hashDirtyWaterCell(cell + 43.0)) - 0.5;
+                float radius = lerp(0.12, 0.32, hashDirtyWaterCell(cell + 71.0));
+                float aspect = lerp(0.65, 1.35, hashDirtyWaterCell(cell + 97.0));
+                float2 particleOffset = (local - offset * 0.5)
+                    * float2(aspect, 1.0 / aspect);
+                float distanceToParticle = length(particleOffset);
+                float particle = 1.0 - smoothstep(
+                    radius * 0.55,
+                    radius,
+                    distanceToParticle);
+                return particle * step(0.72, seed);
+            }
+
             float3 shadeMercury(float3 normal, float movement, float edge)
             {
                 float3 lightDirection = normalize(float3(-0.45, 0.65, 0.8));
@@ -644,6 +671,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         ridges * 0.3 + waveSpecular * 0.72);
                     result.rgb = liquidColor.rgb
                         * lerp(baseBrightness, 1.0, waveHighlight);
+                    float particles = getDirtyWaterParticleMask(materialUV);
+                    result.rgb *= lerp(1.0, 0.58, particles);
                 }
                 else
                 {
