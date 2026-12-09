@@ -288,6 +288,25 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
             }
 
+            float2 getLiquidSurfaceCoordinates(float2 uv, float liquidIndex)
+            {
+                float seed = liquidIndex + 1.0;
+                float angle = hashDirtyWaterCell(float2(seed, 17.0))
+                    * 6.2831853;
+                float sine = sin(angle);
+                float cosine = cos(angle);
+                float2 position = (uv - 0.5) * _TankSize.xy;
+                position = float2(
+                    cosine * position.x - sine * position.y,
+                    sine * position.x + cosine * position.y);
+                position += (float2(
+                    hashDirtyWaterCell(float2(seed, 43.0)),
+                    hashDirtyWaterCell(float2(seed, 71.0))) - 0.5)
+                    * _TankSize.xy;
+                return position / max(_TankSize.xy, float2(0.0001, 0.0001))
+                    + 0.5;
+            }
+
             float getDirtyWaterParticleMask(float2 uv, float particleSize)
             {
                 float2 position = (uv - 0.5) * _TankSize.xy;
@@ -676,6 +695,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         float2 materialUV = flowCoordinates.z > 0.5
                             ? flowCoordinates.xy
                             : uv;
+                        materialUV = getLiquidSurfaceCoordinates(
+                            materialUV,
+                            firstLiquid);
                         float waveHeight = getDirtyWaterWaveHeight(materialUV);
                         float2 waveSlope = float2(ddx(waveHeight), ddy(waveHeight));
                         float3 waveNormal = normalize(float3(
