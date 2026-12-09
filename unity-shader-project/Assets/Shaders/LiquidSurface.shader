@@ -356,17 +356,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     max(reflection, fresnel * 0.45) * _MercuryReflection
                     + edgeReflection * _MercuryEdgeReflection)
                     * cycleBrightness;
-                float3 reflectedChrome = lerp(chrome, whiteColor, chromeHighlight);
-                float rimPattern = 0.5 + 0.5 * cos(
-                    (1.0 - edge) * 6.2831853
-                    + cyclePhase * 6.2831853);
-                float3 rimReflection = lerp(
-                    blackColor,
-                    whiteColor,
-                    smoothstep(0.38, 0.62, rimPattern));
-                float rimStrength = saturate(max(fresnel, edge * 0.9))
-                    * saturate(_MercuryEdgeReflection);
-                return lerp(reflectedChrome, rimReflection, rimStrength);
+                return lerp(chrome, whiteColor, chromeHighlight);
             }
 
             float getMovementSample(float2 uv)
@@ -682,9 +672,25 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
+                    result.rgb = shadeMercury(normal, movement, edge);
                     float mercuryRim = 1.0
                         - smoothstep(0.0, 12.0, insideDistance);
-                    result.rgb = shadeMercury(normal, movement, mercuryRim);
+                    float contourAngle = atan2(normalXY.y, normalXY.x);
+                    float segmentReflection = cos(
+                        contourAngle * 8.0 + _Time.y * 0.65);
+                    float segmentMask = smoothstep(
+                        -0.08,
+                        0.08,
+                        segmentReflection);
+                    float3 reflectiveSegment = lerp(
+                        float3(0.008, 0.01, 0.016),
+                        float3(0.96, 0.98, 1.0),
+                        segmentMask);
+                    float rimStrength = mercuryRim * 0.9;
+                    result.rgb = lerp(
+                        result.rgb * lerp(0.18, 1.0, 1.0 - mercuryRim),
+                        reflectiveSegment,
+                        rimStrength);
                 }
                 else
                 {
