@@ -375,7 +375,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void Start()
     {
         selectedScenarioIndex = LoadSelectedScenarioIndex();
-        Shader.SetGlobalFloat("_PreviewRemoveLiquidBorders", 1f);
         try
         {
             LiquidShaderAssets.Load();

@@ -92,31 +92,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         controlsText.text += " | Scroll: zoom";
 
-        var firstDisplayCapacity = GetContainerDisplayCapacity(
-            receivingGameContainer,
-            firstOriginalContainerSpriteName,
-            firstOriginalContainerCapacity,
-            firstOriginalContainerAmount);
-        var secondDisplayCapacity = GetContainerDisplayCapacity(
-            sourceGameContainer,
-            secondOriginalContainerSpriteName,
-            secondOriginalContainerCapacity,
-            secondOriginalContainerAmount);
         receivingContainer = CreateContainer(
             screenRoot,
             "ReceivingContainer",
-            ModSprites.GetContainer(
-                firstOriginalContainerSpriteName,
-                firstDisplayCapacity),
+            ModSprites.GetContainer(firstOriginalContainerSpriteName, firstOriginalContainerCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(firstOriginalContainerSpriteName));
         sourceContainer = CreateContainer(
             screenRoot,
             "SourceContainer",
-            ModSprites.GetContainer(
-                secondOriginalContainerSpriteName,
-                secondDisplayCapacity),
+            ModSprites.GetContainer(secondOriginalContainerSpriteName, secondOriginalContainerCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
@@ -125,7 +111,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 receivingContainer,
-                firstDisplayCapacity,
+                firstOriginalContainerCapacity,
                 referenceArea,
                 firstOriginalContainerSpriteName);
         }
@@ -134,7 +120,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 sourceContainer,
-                secondDisplayCapacity,
+                secondOriginalContainerCapacity,
                 referenceArea,
                 secondOriginalContainerSpriteName);
         }

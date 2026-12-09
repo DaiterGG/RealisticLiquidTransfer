@@ -46,7 +46,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         this.receivingGameContainer = receivingGameContainer;
         this.sourceGameContainer = sourceGameContainer;
         this.hasFunnel = hasFunnel;
-        referenceCapacity = ReferenceCapacity;
         receivingDrainPlan = CreateDrainPlan(receivingGameContainer);
         sourceDrainPlan = CreateDrainPlan(sourceGameContainer);
         this.firstOriginalContainerSpriteName = firstOriginalContainerSpriteName;
@@ -108,7 +107,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         receivingGameContainer = container;
         sourceGameContainer = null;
-        referenceCapacity = ReferenceCapacity;
         receivingDrainPlan = CreateDrainPlan(container);
         sourceDrainPlan = CreateDrainPlan(null);
         firstOriginalContainerSpriteName = originalContainerSpriteName;
