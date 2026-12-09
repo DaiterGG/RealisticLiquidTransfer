@@ -106,6 +106,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly Dictionary<string, LiquidPreset> GameRegistryLiquidsById =
         CreateGameRegistryLiquidLookup();
     private static readonly LiquidPreset Water = GetGameRegistryLiquid("water", "Water");
+    private static readonly LiquidPreset Chemfluid =
+        new LiquidPreset("chemfluid", "Chemfluid", new Color32(126, 188, 204, 255));
     private static readonly LiquidPreset Oil = GetGameRegistryLiquid("oil", "Oil");
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
@@ -118,6 +120,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly LiquidPreset Mercury =
         GetGameRegistryLiquid("mercury", "Mercury");
     private static readonly LiquidPreset Mold = GetGameRegistryLiquid("mold", "Mold");
+    private static readonly LiquidPreset Soap = GetGameRegistryLiquid("soap", "Soap");
     private static readonly LiquidPreset DirtyWater =
         GetGameRegistryLiquid("dirtywater", "Dirty water");
     private static readonly LiquidLayer[] SevenLiquidBarrelContents =
@@ -135,6 +138,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidLayer(143f, Mold),
         new LiquidLayer(143f, Oil),
         new LiquidLayer(142f, DirtyWater)
+    };
+    private static readonly LiquidLayer[] ChemfluidBottleContents =
+    {
+        new LiquidLayer(200f, Chemfluid),
+        new LiquidLayer(200f, Mold),
+        new LiquidLayer(200f, Soap)
     };
     private static readonly PreviewScenario[] FeaturedScenarios =
     {
@@ -230,6 +239,24 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceSecondaryAmount: 143f,
             sourceSecondaryLiquid: Water,
             sourceAdditionalLiquids: SevenLiquidJarContents,
+            neverMixLiquidsWithSameDensity: true),
+        new PreviewScenario(
+            "bottles-chemfluid-mix-and-mercury-funnel",
+            "Bottles: Chemfluid mix + Mercury",
+            "Pour 1,000 ml (200 ml each of Lumalgae, Chemfluid, Mold, Soap, and Water) "
+                + "through a funnel into a 1,000 ml bottle containing 300 ml Mercury.",
+            "waterbottle",
+            1000f,
+            300f,
+            Mercury,
+            "waterbottle",
+            1000f,
+            200f,
+            Lumalgae,
+            sourceSecondaryAmount: 200f,
+            sourceSecondaryLiquid: Water,
+            sourceAdditionalLiquids: ChemfluidBottleContents,
+            usesFunnelWalls: true,
             neverMixLiquidsWithSameDensity: true),
     };
     private static readonly PreviewScenario[] Scenarios = BuildScenarios();
