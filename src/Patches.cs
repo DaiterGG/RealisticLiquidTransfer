@@ -25,8 +25,13 @@ internal static class StartLiquidTransferPatch
 
     [HarmonyPrefix]
     [HarmonyPriority(Priority.Last)]
-    private static bool Prefix(WaterContainerItem wat1, WaterContainerItem wat2)
+    private static bool Prefix(WaterContainerItem wat1, WaterContainerItem wat2, bool __runOriginal)
     {
+        if (!__runOriginal)
+        {
+            return false;
+        }
+
         if (!MinigameBase.main)
         {
             Plugin.LogError("Cannot open liquid-transfer minigame because MinigameBase is unavailable.");
