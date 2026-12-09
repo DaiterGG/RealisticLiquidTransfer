@@ -45,8 +45,8 @@ internal sealed partial class LiquidSimulation
     private RenderTexture opacityRenderTexture;
     private RenderTexture liquidTopRenderTexture;
     private RenderTexture liquidWeightsRenderTexture;
-    private readonly RenderTexture[] dirtyWaterFlowTextures = new RenderTexture[2];
-    private int dirtyWaterFlowTextureIndex;
+    private readonly RenderTexture[] surfaceFlowCoordinateTextures = new RenderTexture[2];
+    private int surfaceFlowCoordinateTextureIndex;
     private Texture2D liquidPaletteTexture;
     private float[] dropLiquidFractions;
     private Vector4[] computeDropData;
@@ -140,25 +140,25 @@ internal sealed partial class LiquidSimulation
                 liquidTopRenderTexture.filterMode = FilterMode.Point;
             }
 
-            if (useComputeRendering && HasDirtyWaterLiquid())
+            if (useComputeRendering && HasNonMercuryLiquid())
             {
-                dirtyWaterFlowTextures[0] = CreateFieldRenderTexture(
+                surfaceFlowCoordinateTextures[0] = CreateFieldRenderTexture(
                     densityTextureWidth,
                     densityTextureHeight,
                     RenderTextureFormat.ARGBHalf,
-                    "DirtyWaterFlowCoordinates0");
-                dirtyWaterFlowTextures[1] = CreateFieldRenderTexture(
+                    "LiquidFlowCoordinates0");
+                surfaceFlowCoordinateTextures[1] = CreateFieldRenderTexture(
                     densityTextureWidth,
                     densityTextureHeight,
                     RenderTextureFormat.ARGBHalf,
-                    "DirtyWaterFlowCoordinates1");
-                useComputeRendering = dirtyWaterFlowTextures[0]
-                    && dirtyWaterFlowTextures[1];
+                    "LiquidFlowCoordinates1");
+                useComputeRendering = surfaceFlowCoordinateTextures[0]
+                    && surfaceFlowCoordinateTextures[1];
                 if (useComputeRendering)
                 {
-                    ClearDirtyWaterFlowTexture(dirtyWaterFlowTextures[0]);
-                    ClearDirtyWaterFlowTexture(dirtyWaterFlowTextures[1]);
-                    dirtyWaterFlowTextureIndex = 0;
+                    ClearSurfaceFlowTexture(surfaceFlowCoordinateTextures[0]);
+                    ClearSurfaceFlowTexture(surfaceFlowCoordinateTextures[1]);
+                    surfaceFlowCoordinateTextureIndex = 0;
                 }
             }
 
@@ -173,8 +173,8 @@ internal sealed partial class LiquidSimulation
                 DestroyFieldRenderTexture(ref opacityRenderTexture);
                 DestroyFieldRenderTexture(ref liquidWeightsRenderTexture);
                 DestroyFieldRenderTexture(ref liquidTopRenderTexture);
-                DestroyFieldRenderTexture(ref dirtyWaterFlowTextures[0]);
-                DestroyFieldRenderTexture(ref dirtyWaterFlowTextures[1]);
+                DestroyFieldRenderTexture(ref surfaceFlowCoordinateTextures[0]);
+                DestroyFieldRenderTexture(ref surfaceFlowCoordinateTextures[1]);
             }
         }
 
@@ -233,11 +233,11 @@ internal sealed partial class LiquidSimulation
             bubbleMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
             bubbleMaterial.SetFloat("_BubbleMode", 2f);
             surfaceGraphic.SetBubbleMaterial(bubbleMaterial);
-            if (dirtyWaterFlowTextures[0])
+            if (surfaceFlowCoordinateTextures[0])
             {
                 surfaceGraphic.SetWaterFlowTextures(
-                    dirtyWaterFlowTextures[0],
-                    dirtyWaterFlowTextures[1]);
+                    surfaceFlowCoordinateTextures[0],
+                    surfaceFlowCoordinateTextures[1]);
             }
         }
 
@@ -375,7 +375,7 @@ internal sealed partial class LiquidSimulation
         texture = null;
     }
 
-    private static void ClearDirtyWaterFlowTexture(RenderTexture texture)
+    private static void ClearSurfaceFlowTexture(RenderTexture texture)
     {
         var previous = RenderTexture.active;
         RenderTexture.active = texture;
@@ -383,14 +383,14 @@ internal sealed partial class LiquidSimulation
         RenderTexture.active = previous;
     }
 
-    private bool HasDirtyWaterLiquid()
+    private bool HasNonMercuryLiquid()
     {
         for (var type = 0; type < liquidTypeCount; type++)
         {
-            if (string.Equals(
-                liquidIds[type],
-                "dirtywater",
-                StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(
+                    liquidIds[type],
+                    "mercury",
+                    StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -418,15 +418,11 @@ internal sealed partial class LiquidSimulation
                 liquidIds[type],
                 "mold",
                 StringComparison.OrdinalIgnoreCase);
-            var isDirtyWater = string.Equals(
-                liquidIds[type],
-                "dirtywater",
-                StringComparison.OrdinalIgnoreCase);
             palettePixels[paletteWidth + type] = new Color(
                 isMercury ? 1f : 0f,
                 isMold ? 1f : 0f,
                 isMercury ? 1f : 0f,
-                isDirtyWater ? 1f : 0f);
+                isMercury ? 0f : 1f);
         }
 
         liquidPaletteTexture = new Texture2D(
@@ -558,14 +554,14 @@ internal sealed partial class LiquidSimulation
         densityComputeShader.SetTexture(
             resolveDensityKernel,
             "_WaterFlowInput",
-            dirtyWaterFlowTextures[0]
-                ? dirtyWaterFlowTextures[0]
+            surfaceFlowCoordinateTextures[0]
+                ? surfaceFlowCoordinateTextures[0]
                 : liquidTopRenderTexture);
         densityComputeShader.SetTexture(
             resolveDensityKernel,
             "_WaterFlowOutput",
-            dirtyWaterFlowTextures[1]
-                ? dirtyWaterFlowTextures[1]
+            surfaceFlowCoordinateTextures[1]
+                ? surfaceFlowCoordinateTextures[1]
                 : liquidWeightsRenderTexture);
         densityComputeShader.SetInt("_AtlasColumns", liquidAtlasColumns);
         densityComputeShader.SetInt("_AtlasWidth", liquidAtlasWidth);
@@ -710,18 +706,18 @@ internal sealed partial class LiquidSimulation
         }
 
         var flowOutputIndex = -1;
-        if (dirtyWaterFlowTextures[0])
+        if (surfaceFlowCoordinateTextures[0])
         {
-            var inputIndex = dirtyWaterFlowTextureIndex;
+            var inputIndex = surfaceFlowCoordinateTextureIndex;
             flowOutputIndex = 1 - inputIndex;
             densityComputeShader.SetTexture(
                 resolveDensityKernel,
                 "_WaterFlowInput",
-                dirtyWaterFlowTextures[inputIndex]);
+                surfaceFlowCoordinateTextures[inputIndex]);
             densityComputeShader.SetTexture(
                 resolveDensityKernel,
                 "_WaterFlowOutput",
-                dirtyWaterFlowTextures[flowOutputIndex]);
+                surfaceFlowCoordinateTextures[flowOutputIndex]);
             densityComputeShader.SetFloat(
                 "_DeltaTime",
                 FixedStep);
@@ -734,8 +730,8 @@ internal sealed partial class LiquidSimulation
             1);
         if (flowOutputIndex >= 0)
         {
-            dirtyWaterFlowTextureIndex = flowOutputIndex;
-            surfaceGraphic.SetWaterFlowTexture(dirtyWaterFlowTextures[flowOutputIndex]);
+            surfaceFlowCoordinateTextureIndex = flowOutputIndex;
+            surfaceGraphic.SetWaterFlowTexture(surfaceFlowCoordinateTextures[flowOutputIndex]);
         }
 
         densityComputeShader.Dispatch(
@@ -1158,6 +1154,10 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         surfaceMaterial.SetFloat(
             "_OpacityTransitionWidth",
             LiquidSimulation.OpacityTransitionWidth);
+        SetLiquidSurfaceEffectSettings(
+            LiquidSimulation.SludgeParticleSize,
+            LiquidSimulation.SludgeParticleOpacity,
+            LiquidSimulation.SludgeWaveOpacity);
         SetMaterialDirty();
     }
 
@@ -1169,6 +1169,22 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         }
 
         surfaceMaterial.SetFloat("_OpacityTransitionWidth", width);
+        SetMaterialDirty();
+    }
+
+    internal void SetLiquidSurfaceEffectSettings(
+        float particleSize,
+        float particleOpacity,
+        float waveOpacity)
+    {
+        if (!surfaceMaterial)
+        {
+            return;
+        }
+
+        surfaceMaterial.SetFloat("_SludgeParticleSize", particleSize);
+        surfaceMaterial.SetFloat("_SludgeParticleOpacity", particleOpacity);
+        surfaceMaterial.SetFloat("_SludgeWaveOpacity", waveOpacity);
         SetMaterialDirty();
     }
 

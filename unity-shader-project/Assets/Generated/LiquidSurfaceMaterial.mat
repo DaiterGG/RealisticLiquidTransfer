@@ -77,6 +77,9 @@ Material:
     - _MercuryWhiteLevel: 0.806284
     - _MoldRingWidthVariation: 0
     - _OpacityTransitionWidth: 3
+    - _SludgeParticleOpacity: 1
+    - _SludgeParticleSize: 1
+    - _SludgeWaveOpacity: 1
     - _Stencil: 0
     - _StencilComp: 8
     - _StencilOp: 0

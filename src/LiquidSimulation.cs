@@ -40,6 +40,11 @@ internal sealed partial class LiquidSimulation
     internal const float DefaultOpacityTransitionWidth = 3f;
     internal const float MinimumOpacityTransitionWidth = 0.001f;
     internal const float MaximumOpacityTransitionWidth = 1000f;
+    internal const float DefaultSludgeParticleSize = 1f;
+    internal const float MinimumSludgeParticleSize = 0.05f;
+    internal const float MaximumSludgeParticleSize = 20f;
+    internal const float DefaultSludgeParticleOpacity = 1f;
+    internal const float DefaultSludgeWaveOpacity = 1f;
     private const float TailSpeedForMaximumLength = 600f;
     private const float MaximumEncodedVelocity = 800f;
     private readonly bool neverMixLiquidsWithSameDensity;
@@ -112,8 +117,14 @@ internal sealed partial class LiquidSimulation
     // Largest seeded drop radius (not diameter), computed from both containers' capacities.
     private float biggestDropSize;
     private static float opacityTransitionWidth = DefaultOpacityTransitionWidth;
+    private static float sludgeParticleSize = DefaultSludgeParticleSize;
+    private static float sludgeParticleOpacity = DefaultSludgeParticleOpacity;
+    private static float sludgeWaveOpacity = DefaultSludgeWaveOpacity;
     internal float BiggestDropSize => biggestDropSize;
     internal static float OpacityTransitionWidth => opacityTransitionWidth;
+    internal static float SludgeParticleSize => sludgeParticleSize;
+    internal static float SludgeParticleOpacity => sludgeParticleOpacity;
+    internal static float SludgeWaveOpacity => sludgeWaveOpacity;
 
     internal static void SetOpacityTransitionWidth(float width)
     {
@@ -127,6 +138,31 @@ internal sealed partial class LiquidSimulation
     {
         SetOpacityTransitionWidth(width);
         surfaceGraphic?.SetOpacityTransitionWidth(OpacityTransitionWidth);
+    }
+
+    internal static void SetLiquidSurfaceEffectSettings(
+        float particleSize,
+        float particleOpacity,
+        float waveOpacity)
+    {
+        sludgeParticleSize = Mathf.Clamp(
+            particleSize,
+            MinimumSludgeParticleSize,
+            MaximumSludgeParticleSize);
+        sludgeParticleOpacity = Mathf.Clamp01(particleOpacity);
+        sludgeWaveOpacity = Mathf.Clamp01(waveOpacity);
+    }
+
+    internal void ApplyLiquidSurfaceEffectSettings(
+        float particleSize,
+        float particleOpacity,
+        float waveOpacity)
+    {
+        SetLiquidSurfaceEffectSettings(particleSize, particleOpacity, waveOpacity);
+        surfaceGraphic?.SetLiquidSurfaceEffectSettings(
+            SludgeParticleSize,
+            SludgeParticleOpacity,
+            SludgeWaveOpacity);
     }
 
     private float initialPacking = DefaultPackingTenths / 100f;

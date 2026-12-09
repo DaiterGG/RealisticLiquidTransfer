@@ -18,10 +18,18 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
+    private const string SludgeParticleSizePreference =
+        "RealisticLiquidTransfer.TruePreview.SludgeParticleSizeSlider";
+    private const string SludgeParticleOpacityPreference =
+        "RealisticLiquidTransfer.TruePreview.SludgeParticleOpacitySlider";
+    private const string SludgeWaveOpacityPreference =
+        "RealisticLiquidTransfer.TruePreview.SludgeWaveOpacitySlider";
     private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
+    private const float SludgeSliderMaximum = 1000f;
     private const float DefaultMoldRingVariationSliderValue = 0f;
     private const float DefaultMoldCircleCoverageSliderValue = 250f;
+    private const float DefaultSludgeOpacitySliderValue = 1000f;
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
@@ -163,6 +171,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text opacityTransitionWidthValueText;
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
+    private Text sludgeParticleSizeValueText;
+    private Text sludgeParticleOpacityValueText;
+    private Text sludgeWaveOpacityValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
     private float fitScale;
@@ -178,6 +189,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
+    private float sludgeParticleSize = LiquidSimulation.DefaultSludgeParticleSize;
+    private float sludgeParticleOpacity = LiquidSimulation.DefaultSludgeParticleOpacity;
+    private float sludgeWaveOpacity = LiquidSimulation.DefaultSludgeWaveOpacity;
 
     private readonly float[] liquidAmounts = new float[2];
 
@@ -541,6 +555,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         liquidSimulation.ApplyMoldVisualSettings(
             moldRingWidthVariation,
             moldCircleCoverage);
+        liquidSimulation.ApplyLiquidSurfaceEffectSettings(
+            sludgeParticleSize,
+            sludgeParticleOpacity,
+            sludgeWaveOpacity);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
         lastContentSize = contentRoot.rect.size;
         amountRefreshTimer = 0f;
@@ -1106,6 +1124,84 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
+    private void OnSludgeParticleSizeSliderChanged(float sliderValue)
+    {
+        SetSludgeParticleSizeSliderValue(sliderValue, true);
+    }
+
+    private void SetSludgeParticleSizeSliderValue(float sliderValue, bool savePreference)
+    {
+        sludgeParticleSize = SludgeParticleSizeFromSliderValue(sliderValue);
+        ApplyLiquidSurfaceEffectSettings();
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(SludgeParticleSizePreference, sliderValue);
+        }
+
+        if (sludgeParticleSizeValueText)
+        {
+            sludgeParticleSizeValueText.text = $"{sludgeParticleSize:G3}x";
+        }
+    }
+
+    private void OnSludgeParticleOpacitySliderChanged(float sliderValue)
+    {
+        SetSludgeParticleOpacitySliderValue(sliderValue, true);
+    }
+
+    private void SetSludgeParticleOpacitySliderValue(float sliderValue, bool savePreference)
+    {
+        sludgeParticleOpacity = Mathf.Clamp01(sliderValue / SludgeSliderMaximum);
+        ApplyLiquidSurfaceEffectSettings();
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(SludgeParticleOpacityPreference, sliderValue);
+        }
+
+        if (sludgeParticleOpacityValueText)
+        {
+            sludgeParticleOpacityValueText.text = $"{sludgeParticleOpacity:P0}";
+        }
+    }
+
+    private void OnSludgeWaveOpacitySliderChanged(float sliderValue)
+    {
+        SetSludgeWaveOpacitySliderValue(sliderValue, true);
+    }
+
+    private void SetSludgeWaveOpacitySliderValue(float sliderValue, bool savePreference)
+    {
+        sludgeWaveOpacity = Mathf.Clamp01(sliderValue / SludgeSliderMaximum);
+        ApplyLiquidSurfaceEffectSettings();
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(SludgeWaveOpacityPreference, sliderValue);
+        }
+
+        if (sludgeWaveOpacityValueText)
+        {
+            sludgeWaveOpacityValueText.text = $"{sludgeWaveOpacity:P0}";
+        }
+    }
+
+    private void ApplyLiquidSurfaceEffectSettings()
+    {
+        if (liquidSimulation != null)
+        {
+            liquidSimulation.ApplyLiquidSurfaceEffectSettings(
+                sludgeParticleSize,
+                sludgeParticleOpacity,
+                sludgeWaveOpacity);
+        }
+        else
+        {
+            LiquidSimulation.SetLiquidSurfaceEffectSettings(
+                sludgeParticleSize,
+                sludgeParticleOpacity,
+                sludgeWaveOpacity);
+        }
+    }
+
     private static float OpacityTransitionWidthFromSliderValue(float sliderValue)
     {
         var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumOpacityTransitionWidth);
@@ -1115,6 +1211,30 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return Mathf.Pow(
             10f,
             Mathf.Lerp(minimumExponent, maximumExponent, normalizedValue));
+    }
+
+    private static float SludgeParticleSizeFromSliderValue(float sliderValue)
+    {
+        var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumSludgeParticleSize);
+        var maximumExponent = Mathf.Log10(LiquidSimulation.MaximumSludgeParticleSize);
+        var normalizedValue = Mathf.Clamp01(sliderValue / SludgeSliderMaximum);
+        return Mathf.Pow(
+            10f,
+            Mathf.Lerp(minimumExponent, maximumExponent, normalizedValue));
+    }
+
+    private static float SludgeParticleSizeToSliderValue(float particleSize)
+    {
+        var minimumExponent = Mathf.Log10(LiquidSimulation.MinimumSludgeParticleSize);
+        var maximumExponent = Mathf.Log10(LiquidSimulation.MaximumSludgeParticleSize);
+        var normalizedValue = (
+            Mathf.Log10(Mathf.Clamp(
+                particleSize,
+                LiquidSimulation.MinimumSludgeParticleSize,
+                LiquidSimulation.MaximumSludgeParticleSize))
+            - minimumExponent)
+            / (maximumExponent - minimumExponent);
+        return normalizedValue * SludgeSliderMaximum;
     }
 
     private static float OpacityTransitionWidthToSliderValue(float width)
@@ -1410,13 +1530,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private void CreateOpacityTransitionWidthSlider(RectTransform parent)
     {
+        const float groupCenter = 225f;
         CreateText(
             parent,
             "OpacityTransitionWidthLabel",
             "Opacity transition width",
             15,
             new Color(0.76f, 0.84f, 0.9f),
-            new Vector2(0f, 205f),
+            new Vector2(0f, groupCenter + 28f),
             new Vector2(280f, 24f),
             TextAnchor.MiddleCenter);
         opacityTransitionWidthValueText = CreateText(
@@ -1425,7 +1546,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             string.Empty,
             20,
             new Color(0.5f, 0.87f, 1f),
-            new Vector2(0f, 170f),
+            new Vector2(0f, groupCenter + 3f),
             new Vector2(160f, 30f),
             TextAnchor.MiddleCenter);
 
@@ -1439,7 +1560,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         sliderRect.anchorMin = new Vector2(0.5f, 0.5f);
         sliderRect.anchorMax = new Vector2(0.5f, 0.5f);
         sliderRect.pivot = new Vector2(0.5f, 0.5f);
-        sliderRect.anchoredPosition = new Vector2(0f, 130f);
+        sliderRect.anchoredPosition = new Vector2(0f, groupCenter - 20f);
         sliderRect.sizeDelta = new Vector2(240f, 20f);
 
         var background = new GameObject(
@@ -1519,7 +1640,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "0.001 (sharp)  -  1000 (broad)",
             12,
             new Color(0.63f, 0.76f, 0.84f),
-            new Vector2(0f, 98f),
+            new Vector2(0f, groupCenter - 42f),
             new Vector2(280f, 22f),
             TextAnchor.MiddleCenter);
     }
@@ -1530,8 +1651,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         panel.anchorMin = new Vector2(1f, 0f);
         panel.anchorMax = Vector2.one;
         panel.pivot = new Vector2(1f, 0.5f);
-        panel.offsetMin = new Vector2(-320f, 126f);
-        panel.offsetMax = new Vector2(0f, -138f);
+        panel.offsetMin = new Vector2(-320f, 8f);
+        panel.offsetMax = new Vector2(0f, -8f);
         CreatePanel(
             panel,
             "SliderControlsBackground",
@@ -1543,24 +1664,27 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "SLIDER CONTROLS",
             19,
             Color.white,
-            new Vector2(0f, 260f),
+            new Vector2(0f, 318f),
             new Vector2(280f, 32f),
             TextAnchor.MiddleCenter);
         CreateOpacityTransitionWidthSlider(panel);
         CreateMoldRingVariationSlider(panel);
         CreateMoldCircleCoverageSlider(panel);
+        CreateSludgeParticleSizeSlider(panel);
+        CreateSludgeParticleOpacitySlider(panel);
+        CreateSludgeWaveOpacitySlider(panel);
     }
 
     private void CreateMoldRingVariationSlider(RectTransform parent)
     {
-        const float groupCenter = 0f;
+        const float groupCenter = 135f;
         CreateText(
             parent,
             "MoldRingVariationLabel",
             "Mold white-ring width variation",
             15,
             new Color(0.76f, 0.84f, 0.9f),
-            new Vector2(0f, groupCenter + 75f),
+            new Vector2(0f, groupCenter + 28f),
             new Vector2(280f, 24f),
             TextAnchor.MiddleCenter);
         moldRingVariationValueText = CreateText(
@@ -1569,7 +1693,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             string.Empty,
             20,
             new Color(0.5f, 0.87f, 1f),
-            new Vector2(0f, groupCenter + 40f),
+            new Vector2(0f, groupCenter + 3f),
             new Vector2(160f, 30f),
             TextAnchor.MiddleCenter);
 
@@ -1579,7 +1703,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var slider = CreateSliderControl(
             parent,
             "MoldRingVariationSlider",
-            groupCenter,
+            groupCenter - 20f,
             MoldRingVariationSliderMaximum,
             savedValue,
             OnMoldRingVariationSliderChanged);
@@ -1590,21 +1714,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "0% (uniform)  -  300% (extreme width variation)",
             12,
             new Color(0.63f, 0.76f, 0.84f),
-            new Vector2(0f, groupCenter - 34f),
+            new Vector2(0f, groupCenter - 42f),
             new Vector2(280f, 22f),
             TextAnchor.MiddleCenter);
     }
 
     private void CreateMoldCircleCoverageSlider(RectTransform parent)
     {
-        const float groupCenter = -155f;
+        const float groupCenter = 45f;
         CreateText(
             parent,
             "MoldCircleCoverageLabel",
             "Drops with mold circles",
             15,
             new Color(0.76f, 0.84f, 0.9f),
-            new Vector2(0f, groupCenter + 75f),
+            new Vector2(0f, groupCenter + 28f),
             new Vector2(280f, 24f),
             TextAnchor.MiddleCenter);
         moldCircleCoverageValueText = CreateText(
@@ -1613,7 +1737,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             string.Empty,
             20,
             new Color(0.5f, 0.87f, 1f),
-            new Vector2(0f, groupCenter + 40f),
+            new Vector2(0f, groupCenter + 3f),
             new Vector2(160f, 30f),
             TextAnchor.MiddleCenter);
 
@@ -1623,7 +1747,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var slider = CreateSliderControl(
             parent,
             "MoldCircleCoverageSlider",
-            groupCenter,
+            groupCenter - 20f,
             MoldSliderMaximum,
             savedValue,
             OnMoldCircleCoverageSliderChanged);
@@ -1634,7 +1758,137 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "0% (none)  -  100% (all mold drops)",
             12,
             new Color(0.63f, 0.76f, 0.84f),
-            new Vector2(0f, groupCenter - 34f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void CreateSludgeParticleSizeSlider(RectTransform parent)
+    {
+        const float groupCenter = -45f;
+        CreateText(
+            parent,
+            "SludgeParticleSizeLabel",
+            "Sludge particle size",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        sludgeParticleSizeValueText = CreateText(
+            parent,
+            "SludgeParticleSizeValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+        var savedValue = PlayerPrefs.GetFloat(
+            SludgeParticleSizePreference,
+            SludgeParticleSizeToSliderValue(
+                LiquidSimulation.DefaultSludgeParticleSize));
+        var slider = CreateSliderControl(
+            parent,
+            "SludgeParticleSizeSlider",
+            groupCenter - 20f,
+            SludgeSliderMaximum,
+            savedValue,
+            OnSludgeParticleSizeSliderChanged);
+        SetSludgeParticleSizeSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "SludgeParticleSizeRange",
+            "0.05x (tiny)  -  20x (huge)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void CreateSludgeParticleOpacitySlider(RectTransform parent)
+    {
+        const float groupCenter = -135f;
+        CreateText(
+            parent,
+            "SludgeParticleOpacityLabel",
+            "Sludge particle opacity",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        sludgeParticleOpacityValueText = CreateText(
+            parent,
+            "SludgeParticleOpacityValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+        var savedValue = PlayerPrefs.GetFloat(
+            SludgeParticleOpacityPreference,
+            DefaultSludgeOpacitySliderValue);
+        var slider = CreateSliderControl(
+            parent,
+            "SludgeParticleOpacitySlider",
+            groupCenter - 20f,
+            SludgeSliderMaximum,
+            savedValue,
+            OnSludgeParticleOpacitySliderChanged);
+        SetSludgeParticleOpacitySliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "SludgeParticleOpacityRange",
+            "0% (transparent)  -  100% (opaque)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void CreateSludgeWaveOpacitySlider(RectTransform parent)
+    {
+        const float groupCenter = -225f;
+        CreateText(
+            parent,
+            "SludgeWaveOpacityLabel",
+            "Sludge wave opacity",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        sludgeWaveOpacityValueText = CreateText(
+            parent,
+            "SludgeWaveOpacityValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+        var savedValue = PlayerPrefs.GetFloat(
+            SludgeWaveOpacityPreference,
+            DefaultSludgeOpacitySliderValue);
+        var slider = CreateSliderControl(
+            parent,
+            "SludgeWaveOpacitySlider",
+            groupCenter - 20f,
+            SludgeSliderMaximum,
+            savedValue,
+            OnSludgeWaveOpacitySliderChanged);
+        SetSludgeWaveOpacitySliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "SludgeWaveOpacityRange",
+            "0% (transparent)  -  100% (opaque)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
             new Vector2(280f, 22f),
             TextAnchor.MiddleCenter);
     }

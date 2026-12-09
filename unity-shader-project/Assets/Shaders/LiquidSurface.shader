@@ -8,6 +8,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _LiquidWeights ("Liquid Weights", 2D) = "black" {}
         _LiquidPalette ("Liquid Palette", 2D) = "white" {}
         _WaterFlowField ("Water Flow Coordinates", 2D) = "black" {}
+        _SludgeParticleSize ("Sludge Particle Size", Float) = 1
+        _SludgeParticleOpacity ("Sludge Particle Opacity", Float) = 1
+        _SludgeWaveOpacity ("Sludge Wave Opacity", Float) = 1
         _TankSize ("Tank Size", Vector) = (1, 1, 0, 0)
         _FieldTexelSize ("Field Texel Size", Vector) = (0.01, 0.01, 0, 0)
         _AtlasGrid ("Atlas Grid", Vector) = (1, 1, 0, 0)
@@ -103,6 +106,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
             float _BubbleMode;
+            float _SludgeParticleSize;
+            float _SludgeParticleOpacity;
+            float _SludgeWaveOpacity;
             float _MoldRingWidthVariation;
             float _BubbleOpacity;
             float _BubbleRimWidth;
@@ -282,10 +288,10 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
             }
 
-            float getDirtyWaterParticleMask(float2 uv)
+            float getDirtyWaterParticleMask(float2 uv, float particleSize)
             {
                 float2 position = (uv - 0.5) * _TankSize.xy;
-                float2 grid = position * 0.14;
+                float2 grid = position * (0.14 / max(particleSize, 0.05));
                 float2 cell = floor(grid);
                 float2 local = frac(grid) - 0.5;
                 float seed = hashDirtyWaterCell(cell);
@@ -639,54 +645,71 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     liquidColor.rgb,
                     input.color.a * liquidColor.a * step(0.5, density));
 
-                if (materialFlags.y > 0.5)
-                {
-                    result.rgb = liquidColor.rgb;
-                }
-                else if (materialFlags.x > 0.5)
+                if (materialFlags.x > 0.5)
                 {
                     result.rgb = shadeMercury(normal, movement, edge);
                 }
-                else if (materialFlags.w > 0.5)
-                {
-                    float4 flowCoordinates = tex2D(_WaterFlowField, uv);
-                    float2 materialUV = flowCoordinates.z > 0.5
-                        ? flowCoordinates.xy
-                        : uv;
-                    float waveHeight = getDirtyWaterWaveHeight(materialUV);
-                    float2 waveSlope = float2(ddx(waveHeight), ddy(waveHeight));
-                    float3 waveNormal = normalize(float3(
-                        normalXY - waveSlope * 34.0,
-                        sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
-                    float diffuse = 0.48 + 0.52
-                        * saturate(dot(waveNormal, lightDirection));
-                    float waveSpecular = pow(
-                        saturate(dot(waveNormal, lightDirection)),
-                        36.0);
-                    float ridges = pow(
-                        saturate(1.0 - abs(waveHeight)),
-                        5.0);
-                    float baseBrightness = saturate(0.62 + diffuse * 0.42);
-                    float waveHighlight = saturate(
-                        ridges * 0.3 + waveSpecular * 0.72);
-                    result.rgb = liquidColor.rgb
-                        * lerp(baseBrightness, 1.0, waveHighlight);
-                    float particles = getDirtyWaterParticleMask(materialUV);
-                    result.rgb *= lerp(1.0, 0.58, particles);
-                }
                 else
                 {
-                    float diffuse = 0.58 + 0.42
-                        * saturate(dot(normal, lightDirection));
-                    result.rgb = result.rgb * diffuse + specular * 0.28;
-                    result.rgb = lerp(
-                        result.rgb * 0.62,
-                        result.rgb,
-                        1.0 - edge * 0.35);
-                    result.rgb = lerp(
-                        result.rgb,
-                        result.rgb * float3(0.62, 0.78, 0.96),
-                        trailingEdge * 0.35);
+                    if (materialFlags.y > 0.5)
+                    {
+                        result.rgb = liquidColor.rgb;
+                    }
+                    else
+                    {
+                        float diffuse = 0.58 + 0.42
+                            * saturate(dot(normal, lightDirection));
+                        result.rgb = result.rgb * diffuse + specular * 0.28;
+                        result.rgb = lerp(
+                            result.rgb * 0.62,
+                            result.rgb,
+                            1.0 - edge * 0.35);
+                        result.rgb = lerp(
+                            result.rgb,
+                            result.rgb * float3(0.62, 0.78, 0.96),
+                            trailingEdge * 0.35);
+                    }
+
+                    if (materialFlags.w > 0.5)
+                    {
+                        float4 flowCoordinates = tex2D(_WaterFlowField, uv);
+                        float2 materialUV = flowCoordinates.z > 0.5
+                            ? flowCoordinates.xy
+                            : uv;
+                        float waveHeight = getDirtyWaterWaveHeight(materialUV);
+                        float2 waveSlope = float2(ddx(waveHeight), ddy(waveHeight));
+                        float3 waveNormal = normalize(float3(
+                            normalXY - waveSlope * 34.0,
+                            sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
+                        float diffuse = 0.48 + 0.52
+                            * saturate(dot(waveNormal, lightDirection));
+                        float waveSpecular = pow(
+                            saturate(dot(waveNormal, lightDirection)),
+                            36.0);
+                        float ridges = pow(
+                            saturate(1.0 - abs(waveHeight)),
+                            5.0);
+                        float baseBrightness = saturate(0.62 + diffuse * 0.42);
+                        float waveHighlight = saturate(
+                            ridges * 0.3 + waveSpecular * 0.72);
+                        float waveBrightness = lerp(
+                            baseBrightness,
+                            1.0,
+                            waveHighlight);
+                        result.rgb *= lerp(
+                            1.0,
+                            waveBrightness,
+                            saturate(_SludgeWaveOpacity));
+                        float particles = getDirtyWaterParticleMask(
+                            materialUV,
+                            _SludgeParticleSize);
+                        float particleOpacity = particles
+                            * saturate(_SludgeParticleOpacity);
+                        result.rgb = lerp(
+                            result.rgb,
+                            liquidColor.rgb * 0.58,
+                            particleOpacity);
+                    }
                 }
 
                 #ifdef UNITY_UI_CLIP_RECT
