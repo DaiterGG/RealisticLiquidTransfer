@@ -1,7 +1,7 @@
 # Liquid Simulation Optimization Trade-offs
 
 **History reviewed:** 2026-12-05 to 2026-12-09
-**Current branch state:** `master` at `bba082b`
+**Source state summarized:** through `566d43b` (before this documentation update)
 
 This document summarizes the performance-related changes and experiments in the reviewed history. Deep Profile timings are useful for comparing hotspots, but are not representative of ordinary runtime performance.
 
@@ -27,6 +27,22 @@ Cached each drop's radius alongside its volume, routed volume changes through `S
 
 **Trade-off:** This avoids repeated square-root and radius derivation work, but adds memory and a cache invariant: every volume change must update the corresponding radius. A runtime change to the base radius must refresh active cached radii. Conservative sizing from the largest seeded radius can also make grid cells larger than necessary for smaller drops.
 
+### Cached drop density and inverse density — `c7edfb7`, `faf9fd5`
+
+Lazily cache each drop's density and inverse density together. Content changes invalidate both values; collision mass calculations read the cached inverse directly.
+
+**Measured in one-second Deep Profiles:** `GetDropDensity()` self time fell from about 104 ms to 26 ms in matched idle captures. The inverse-density change showed a smaller method-level reduction, while total-frame timings varied.
+
+**Trade-off:** The cache adds per-drop storage and depends on every liquid-content mutation invalidating both values. It should not be invalidated for position-only changes.
+
+### Narrowed density-swap neighbor search — `f6228c5`, `2c7a39f`
+
+Apply spatial/AABB rejection before polygon containment, then search a 3x3 collision-grid neighborhood around the directly-above target instead of a window as large as 7x7. The existing three-position distance checks still decide whether a candidate can swap.
+
+**Measured in a one-second moving-bottle Deep Profile:** `TryFindHigherDensityDrop()` self time fell from 129.9 ms to 41.7 ms for 2,880 calls. The `water-oil-inverted-layer-swap-velocity` diagnostic passed with the same selected drops and swap speed.
+
+**Trade-off:** The bounded search is deliberately approximate: it can miss valid higher-density drops outside the 3x3 neighborhood. The swap diagnostic verifies its tested scenario, not all possible arrangements.
+
 ### Assigned-container wall checks — `80126db`
 
 `ConstrainDropPositionsToContainerWalls()` now limits both container-wall passes to the drop's assigned container when its membership resolves to one. Drops without a container assignment still scan every container. The wall checks remain in their existing physics-step passes; funnel and syringe constraints are unchanged.
@@ -38,6 +54,14 @@ Cached each drop's radius alongside its volume, routed volume changes through `S
 Added a wall-to-grid lookup so wall-crossing resolution visits drops in cells near container and funnel walls rather than scanning every drop. The wall grid reuses collision-grid dimensions and is cached until the grid changes or a container moves. The follow-up removed extra proximity padding.
 
 **Trade-off:** This reduces unnecessary wall checks but adds cache invalidation and spatial-index complexity. Removing padding reduces candidate work, but makes boundary coverage more dependent on the segment-to-cell traversal being correct. The full-scan implementation was retained as a fallback when the collision grid is unavailable.
+
+### Cached wall-scan start and coarse wall candidates — `3c6bb52`, `c1f21dd`
+
+The center-wall constraint scan stores a start segment per drop and container. On the next pass it starts at the segment immediately before the previous hit, wraps around the wall if needed, and stops after the first segment within the drop radius plus one following segment. If no segment intersects, it scans the full outline. A separate coarse candidate grid groups 3x3 collision-grid cells, shares their origin, and marks coarse cells touched by wall-proximity cells and a one-fine-cell halo. Only drops in those coarse cells enter the container-wall constraint handler. The grid rebuilds when its dimensions change or a container moves.
+
+**Trade-off:** The coarse grid reduces work for drops far from the walls, but checks all drops in a marked coarse cell and rebuilds the drop grid for each wall-constraint pass. The cached segment start is intentionally local rather than globally nearest: a closer non-neighboring wall can be missed near folds or narrow sections. The no-hit path still scans every segment.
+
+**Measured in one-second moving-bottle Deep Profiles:** The wall-constraint subtree's inclusive time fell from 879.6 ms before the coarse filter to 634.5 ms after it in one capture. Single-frame Deep Profile results varied, so this is indicative rather than a stable runtime benchmark.
 
 ### Legacy-style position recovery — `e5ce954`
 
@@ -77,6 +101,12 @@ Tried carrying drops with the container's motion by applying container velocity,
 
 **Trade-off:** Carrying drops can look more physically responsive to container motion, but may inject unintended momentum. The experiment is not retained.
 
+### Per-cell wall-segment cache — `56e8fe2`, reverted by `566d43b`
+
+An experiment cached segment lists in the fine wall grid and checked all unique segments in neighboring cells, removing the cached-start/first-hit scan.
+
+**Measured while active:** the profile diagnostic counted 8,130 outer-wall segment-distance checks in the one-second moving-bottle scenario. The wall-constraint subtree ranged from 134.0 ms to 179.5 ms across two captures, versus 634.5 ms in the pre-experiment capture. This work was reverted; the current code uses the cached-start scan described above.
+
 ## Profiling evidence and interpretation
 
 An allocation-focused export of the original one-second moving-bottle capture attributed 11,145,856 bytes across 87,077 `System.Array.Sort` allocations inside `ResolveDropCollisions()` and 752,640 bytes across 5,880 sorts inside `ResolveDropContactVelocities()`. After replacing those calls, the in-place sort helpers had zero attributed GC allocations; the remaining 21,152 bytes in collision resolution came from the collision grid's initial `Array.Resize`.
@@ -96,6 +126,9 @@ Reports:
 - Five-second all-heapsort baseline: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-055230-report.md`
 - Five-second hybrid-sort profile: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-055540-report.md`
 - Separate stationary hybrid-sort run: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-060028-report.md` (accounting passed; 200 drops / 400 ml)
+- Coarse wall-grid profile: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-090246-report.md`
+- Per-cell wall-segment experiment profiles: `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-093810-report.md` and `obj\liquid-simulation-profiling\water-bottle-200-drops-drag-left-20261209-095443-report.md` (experiment later reverted)
+- One-second idle profile with per-cell wall-segment experiment: `obj\liquid-simulation-profiling\water-bottle-200-drops-idle-20261209-094703-report.md` (accounting passed; experiment later reverted)
 
 The outside-drop and square-container movement diagnostics passed. `container-pose-carries-drops` reports a 134.164 px/s velocity error; it reproduced with the original all-container checks, so it is a pre-existing failure. The idle profiling script also needed `LiquidSimulation.DensitySwaps.cs` added to its temporary Unity source list before it could compile and generate its report.
 
