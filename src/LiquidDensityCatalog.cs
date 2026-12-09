@@ -261,3 +261,45 @@ internal static class LiquidOpacityCatalog
         return alphas;
     }
 }
+
+internal static class LiquidSurfaceEffectCatalog
+{
+    private static readonly Dictionary<
+        string,
+        (float ParticleOpacity, float WaveOpacity)> OpacitiesByLiquidId =
+            new Dictionary<string, (float ParticleOpacity, float WaveOpacity)>(
+                StringComparer.Ordinal)
+            {
+                ["biochem"] = (0f, 0.5f),
+                ["soup"] = (1f, 0.5f),
+                ["oliveoil"] = (0f, 0.5f),
+                ["icecream"] = (0f, 0.5f),
+                ["mold"] = (1f, 0.5f),
+                ["reliefcream"] = (0f, 0.5f),
+                ["woundglue"] = (0f, 0.5f),
+                ["lumalgae"] = (0f, 1f),
+                ["sap"] = (0f, 1f),
+                ["dirtywater"] = (0f, 0.5f),
+                ["soap"] = (0f, 0.5f)
+            };
+
+    internal static bool TryGetOpacities(
+        string liquidId,
+        out float particleOpacity,
+        out float waveOpacity)
+    {
+        particleOpacity = 0f;
+        waveOpacity = 0f;
+        if (string.IsNullOrWhiteSpace(liquidId)
+            || !OpacitiesByLiquidId.TryGetValue(
+                LiquidDensityCatalog.NormalizeIdentifier(liquidId),
+                out var opacities))
+        {
+            return false;
+        }
+
+        particleOpacity = opacities.ParticleOpacity;
+        waveOpacity = opacities.WaveOpacity;
+        return true;
+    }
+}

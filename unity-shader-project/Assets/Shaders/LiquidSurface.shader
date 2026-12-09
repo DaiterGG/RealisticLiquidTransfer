@@ -230,8 +230,8 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float firstWeight,
                 float secondWeight)
             {
-                float4 firstPalette = getLiquidPalette(firstLiquid, 0.25);
-                float4 secondPalette = getLiquidPalette(secondLiquid, 0.25);
+                float4 firstPalette = getLiquidPalette(firstLiquid, 0.16666667);
+                float4 secondPalette = getLiquidPalette(secondLiquid, 0.16666667);
                 float combinedOpacity = saturate(
                     tex2D(_OpacityField, uv).r
                     / max(tex2D(_MainTex, uv).r, 0.0001));
@@ -256,7 +256,12 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
             float4 getLiquidMaterialFlags(float liquidIndex)
             {
-                return getLiquidPalette(liquidIndex, 0.75);
+                return getLiquidPalette(liquidIndex, 0.5);
+            }
+
+            float4 getLiquidSurfaceEffects(float liquidIndex)
+            {
+                return getLiquidPalette(liquidIndex, 0.83333333);
             }
 
             float getDirtyWaterWaveHeight(float2 uv)
@@ -620,6 +625,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     firstWeight,
                     secondWeight);
                 float4 materialFlags = getLiquidMaterialFlags(firstLiquid);
+                float4 surfaceEffects = getLiquidSurfaceEffects(firstLiquid);
 
                 float leftDensity = getDensity(uv - float2(_FieldTexelSize.x, 0.0));
                 float rightDensity = getDensity(uv + float2(_FieldTexelSize.x, 0.0));
@@ -705,15 +711,28 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                             sqrt(max(1.0 - dot(normalXY, normalXY), 0.0))));
                         float diffuse = 0.48 + 0.52
                             * saturate(dot(waveNormal, lightDirection));
+                        float waveSpecular = pow(
+                            saturate(dot(waveNormal, lightDirection)),
+                            36.0);
+                        float ridges = pow(
+                            saturate(1.0 - abs(waveHeight)),
+                            5.0);
                         float baseBrightness = saturate(0.62 + diffuse * 0.42);
+                        float waveHighlight = saturate(
+                            ridges * 0.3 + waveSpecular * 0.72);
+                        float waveBrightness = lerp(
+                            baseBrightness,
+                            1.0,
+                            waveHighlight);
                         result.rgb *= lerp(
                             1.0,
-                            baseBrightness,
-                            saturate(_SludgeWaveOpacity));
+                            waveBrightness,
+                            saturate(surfaceEffects.y * _SludgeWaveOpacity));
                         float particles = getDirtyWaterParticleMask(
                             materialUV,
                             _SludgeParticleSize);
                         float particleOpacity = particles
+                            * surfaceEffects.x
                             * saturate(_SludgeParticleOpacity);
                         result.rgb = lerp(
                             result.rgb,

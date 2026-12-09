@@ -140,7 +140,7 @@ internal sealed partial class LiquidSimulation
                 liquidTopRenderTexture.filterMode = FilterMode.Point;
             }
 
-            if (useComputeRendering && HasNonMercuryLiquid())
+            if (useComputeRendering && HasConfiguredLiquidSurfaceEffects())
             {
                 surfaceFlowCoordinateTextures[0] = CreateFieldRenderTexture(
                     densityTextureWidth,
@@ -383,14 +383,14 @@ internal sealed partial class LiquidSimulation
         RenderTexture.active = previous;
     }
 
-    private bool HasNonMercuryLiquid()
+    private bool HasConfiguredLiquidSurfaceEffects()
     {
         for (var type = 0; type < liquidTypeCount; type++)
         {
-            if (!string.Equals(
+            if (LiquidSurfaceEffectCatalog.TryGetOpacities(
                     liquidIds[type],
-                    "mercury",
-                    StringComparison.OrdinalIgnoreCase))
+                    out _,
+                    out _))
             {
                 return true;
             }
@@ -402,7 +402,7 @@ internal sealed partial class LiquidSimulation
     private void CreateLiquidPaletteTexture()
     {
         var paletteWidth = Mathf.Max(1, liquidTypeCount);
-        var palettePixels = new Color[paletteWidth * 2];
+        var palettePixels = new Color[paletteWidth * 3];
         for (var type = 0; type < liquidTypeCount; type++)
         {
             palettePixels[type] = new Color(
@@ -410,6 +410,10 @@ internal sealed partial class LiquidSimulation
                 liquidTypeColors[type].y,
                 liquidTypeColors[type].z,
                 liquidTypeColors[type].w);
+            var hasSurfaceEffects = LiquidSurfaceEffectCatalog.TryGetOpacities(
+                liquidIds[type],
+                out var particleOpacity,
+                out var waveOpacity);
             var isMercury = string.Equals(
                 liquidIds[type],
                 "mercury",
@@ -422,12 +426,17 @@ internal sealed partial class LiquidSimulation
                 isMercury ? 1f : 0f,
                 isMold ? 1f : 0f,
                 isMercury ? 1f : 0f,
-                isMercury ? 0f : 1f);
+                hasSurfaceEffects ? 1f : 0f);
+            palettePixels[paletteWidth * 2 + type] = new Color(
+                particleOpacity,
+                waveOpacity,
+                0f,
+                0f);
         }
 
         liquidPaletteTexture = new Texture2D(
             paletteWidth,
-            2,
+            3,
             TextureFormat.RGBA32,
             false,
             true)
