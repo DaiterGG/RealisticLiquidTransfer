@@ -9,6 +9,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
+    private const float MinimumDisplayContainerCapacity = 100f;
+    private const float MaximumDisplayContainerCapacity = 1000f;
+    private const float DisplayContainerCapacityPadding = 100f;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
@@ -19,6 +22,19 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private ContainerVisual activeRotationContainer;
     private bool rotatingWithRightMouse;
 
+    private static float GetDisplayContainerCapacity(float liquidAmount)
+    {
+        if (float.IsNaN(liquidAmount))
+        {
+            return MinimumDisplayContainerCapacity;
+        }
+
+        return Mathf.Clamp(
+            liquidAmount + DisplayContainerCapacityPadding,
+            MinimumDisplayContainerCapacity,
+            MaximumDisplayContainerCapacity);
+    }
+
     private static void ApplyAreaScale(
         ContainerVisual container,
         float targetCapacity,
@@ -28,12 +44,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var spriteArea = EstimateCenterWallArea(container.CenterWallPoints);
         if (!LiquidContainerLayout.TryGetAreaScaledScale(
                 targetCapacity,
-                referenceCapacity,
+                ReferenceCapacity,
                 referenceArea,
                 spriteArea,
                 out var scale))
         {
-            if (targetCapacity <= 0f || referenceCapacity <= 0f || referenceArea <= 0d || spriteArea <= 0d)
+            if (targetCapacity <= 0f || ReferenceCapacity <= 0f || referenceArea <= 0d || spriteArea <= 0d)
             {
                 Plugin.LogWarning(
                     $"Could not area-scale container '{originalSpriteName}': capacity={targetCapacity:F2}, "
