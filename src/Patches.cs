@@ -250,6 +250,12 @@ internal static class DrainReleasePrompt
 {
     internal const string LocaleKey = "realliquidtransfer.drainrelease";
     internal const string Text = "Release to drain";
+    internal const string SimplifiedChineseText = "松开以倒出液体";
+
+    internal static string LocalizedText =>
+        string.Equals(Locale.currentLangName, "zh-CN", StringComparison.OrdinalIgnoreCase)
+            ? SimplifiedChineseText
+            : Text;
 }
 
 [HarmonyPatch(typeof(PlayerCamera), "HandleWhileDragging")]
@@ -559,11 +565,12 @@ internal static class LiquidTransferSettingsPatch
 internal static class LiquidTransferSettingsLocalizationPatch
 {
     [HarmonyPostfix]
-    private static void Postfix(ref string __result)
+    private static void Postfix(string str, ref string __result)
     {
-        if (string.Equals(__result, DrainReleasePrompt.LocaleKey, StringComparison.Ordinal))
+        if (string.Equals(str, "drainliquid", StringComparison.Ordinal)
+            || string.Equals(str, DrainReleasePrompt.LocaleKey, StringComparison.Ordinal))
         {
-            __result = DrainReleasePrompt.Text;
+            __result = DrainReleasePrompt.LocalizedText;
         }
         else if (string.Equals(__result, "gameset" + NoLiquidLossSetting.Name, StringComparison.Ordinal))
         {
