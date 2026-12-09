@@ -639,15 +639,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float ridges = pow(
                         saturate(1.0 - abs(waveHeight)),
                         5.0);
-                    float3 warmHighlight = lerp(
-                        float3(0.62, 0.38, 0.12),
-                        float3(1.0, 0.82, 0.48),
-                        waveSpecular);
-                    result.rgb = liquidColor.rgb * (0.62 + diffuse * 0.42);
-                    result.rgb = lerp(
-                        result.rgb,
-                        warmHighlight,
-                        saturate(ridges * 0.3 + waveSpecular * 0.72));
+                    float baseBrightness = saturate(0.62 + diffuse * 0.42);
+                    float waveHighlight = saturate(
+                        ridges * 0.3 + waveSpecular * 0.72);
+                    result.rgb = liquidColor.rgb
+                        * lerp(baseBrightness, 1.0, waveHighlight);
                 }
                 else
                 {
