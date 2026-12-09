@@ -11,6 +11,7 @@ internal sealed partial class LiquidSimulation
     private const float DropVelocityContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
+    private readonly int[] wallSegmentStartIndices = new int[MaximumDrops * 2];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
     private readonly Vector2[] containerMovementStartPositions = new Vector2[MaximumDrops];
     private readonly byte[] containerMovementAssignments = new byte[MaximumDrops];
@@ -1419,34 +1420,65 @@ internal sealed partial class LiquidSimulation
                 }
 
                 var wall = container.TransformedCenterWall;
+                var wallSegmentCount = wall.Length - 1;
+                if (wallSegmentCount <= 0)
+                {
+                    continue;
+                }
+
+                var wallCacheIndex = drop * 2 + containerIndex;
+                var startSegment = wallSegmentStartIndices[wallCacheIndex];
+                if ((uint)startSegment >= (uint)wallSegmentCount)
+                {
+                    startSegment = 0;
+                }
+
                 var nearestDistanceSquared = float.PositiveInfinity;
                 var nearestPoint = Vector2.zero;
                 var nearestSegment = Vector2.zero;
-                for (var point = 0; point + 1 < wall.Length; point++)
+                var foundIntersection = false;
+                var radiusSquared = radius * radius;
+                for (var offset = 0; offset < wallSegmentCount; offset++)
                 {
+                    var point = startSegment + offset;
+                    if (point >= wallSegmentCount)
+                    {
+                        point -= wallSegmentCount;
+                    }
+
+                    var followingIntersection = foundIntersection;
                     var start = wall[point];
                     var segment = wall[point + 1] - start;
                     var lengthSquared = segment.sqrMagnitude;
-                    if (lengthSquared <= Mathf.Epsilon)
+                    var distanceSquared = float.PositiveInfinity;
+                    if (lengthSquared > Mathf.Epsilon)
                     {
-                        continue;
+                        var amount = Mathf.Clamp01(
+                            Vector2.Dot(position - start, segment) / lengthSquared);
+                        var candidate = start + segment * amount;
+                        distanceSquared = (position - candidate).sqrMagnitude;
+                        if (distanceSquared < nearestDistanceSquared)
+                        {
+                            nearestDistanceSquared = distanceSquared;
+                            nearestPoint = candidate;
+                            nearestSegment = segment;
+                        }
                     }
 
-                    var amount = Mathf.Clamp01(
-                        Vector2.Dot(position - start, segment) / lengthSquared);
-                    var candidate = start + segment * amount;
-                    var distanceSquared = (position - candidate).sqrMagnitude;
-                    if (distanceSquared >= nearestDistanceSquared)
+                    if (followingIntersection)
                     {
-                        continue;
+                        break;
                     }
 
-                    nearestDistanceSquared = distanceSquared;
-                    nearestPoint = candidate;
-                    nearestSegment = segment;
+                    if (!foundIntersection && distanceSquared < radiusSquared)
+                    {
+                        foundIntersection = true;
+                        wallSegmentStartIndices[wallCacheIndex] =
+                            point > 0 ? point - 1 : wallSegmentCount - 1;
+                    }
                 }
 
-                if (nearestDistanceSquared >= radius * radius)
+                if (nearestDistanceSquared >= radiusSquared)
                 {
                     continue;
                 }
@@ -1483,6 +1515,13 @@ internal sealed partial class LiquidSimulation
                 }
             }
         }
+    }
+
+    private void ResetWallSegmentStartIndices(int drop)
+    {
+        var firstIndex = drop * 2;
+        wallSegmentStartIndices[firstIndex] = 0;
+        wallSegmentStartIndices[firstIndex + 1] = 0;
     }
 
     private void ConstrainDropAgainstInteriorWalls(
@@ -1906,6 +1945,12 @@ internal sealed partial class LiquidSimulation
                 previousPositions[drop] = previousPositions[count];
                 velocities[drop] = velocities[count];
                 dropIds[drop] = dropIds[count];
+                var destinationWallCacheIndex = drop * 2;
+                var sourceWallCacheIndex = count * 2;
+                wallSegmentStartIndices[destinationWallCacheIndex] =
+                    wallSegmentStartIndices[sourceWallCacheIndex];
+                wallSegmentStartIndices[destinationWallCacheIndex + 1] =
+                    wallSegmentStartIndices[sourceWallCacheIndex + 1];
                 SetDropVolume(drop, dropVolumes[count]);
                 containerMemberships[drop] = containerMemberships[count];
                 dropColors[drop] = dropColors[count];
@@ -1921,6 +1966,7 @@ internal sealed partial class LiquidSimulation
                 dropDensityCacheValid[count] = false;
             }
 
+            ResetWallSegmentStartIndices(count);
             removedAny = true;
         }
 

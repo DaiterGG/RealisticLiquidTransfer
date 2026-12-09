@@ -1390,6 +1390,7 @@ internal sealed partial class LiquidSimulation
             velocities[transferredDrop] = outsideVelocity;
             dropIds[transferredDrop] = nextDropId++;
             ResetDensitySwapState(transferredDrop);
+            ResetWallSegmentStartIndices(transferredDrop);
             SetDropVolume(transferredDrop, transferVolume);
             UpdateDropContainerMembership(transferredDrop);
             dropUnitHeads[transferredDrop] = movedHead;
@@ -1404,6 +1405,11 @@ internal sealed partial class LiquidSimulation
             velocities[closestDrop] = outsideVelocity;
             UpdateDropContainerMembership(closestDrop);
             dropColors[closestDrop] = GetDropColor(closestDrop);
+        }
+
+        if (!isPartialTransfer)
+        {
+            ResetWallSegmentStartIndices(closestDrop);
         }
 
         var accountedDropIndex = isPartialTransfer ? count - 1 : closestDrop;
@@ -1706,6 +1712,7 @@ internal sealed partial class LiquidSimulation
         previousPositions[count] = position;
         velocities[count] = velocity;
         dropIds[count] = nextDropId++;
+        ResetWallSegmentStartIndices(count);
         dropDensityCacheValid[count] = false;
         ResetDensitySwapState(count);
         SetDropVolume(count, volume);
