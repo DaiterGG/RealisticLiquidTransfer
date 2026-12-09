@@ -8,7 +8,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _LiquidWeights ("Liquid Weights", 2D) = "black" {}
         _LiquidPalette ("Liquid Palette", 2D) = "white" {}
         _WaterFlowField ("Water Flow Coordinates", 2D) = "black" {}
-        _SludgeParticleSize ("Sludge Particle Size", Float) = 1
+        _SludgeParticleSize ("Sludge Particle Size", Float) = 0.1
         _SludgeParticleOpacity ("Sludge Particle Opacity", Float) = 1
         _SludgeWaveOpacity ("Sludge Wave Opacity", Float) = 1
         _TankSize ("Tank Size", Vector) = (1, 1, 0, 0)

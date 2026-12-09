@@ -40,7 +40,7 @@ internal sealed partial class LiquidSimulation
     internal const float DefaultOpacityTransitionWidth = 3f;
     internal const float MinimumOpacityTransitionWidth = 0.001f;
     internal const float MaximumOpacityTransitionWidth = 1000f;
-    internal const float DefaultSludgeParticleSize = 1f;
+    internal const float DefaultSludgeParticleSize = 0.1f;
     internal const float MinimumSludgeParticleSize = 0.05f;
     internal const float MaximumSludgeParticleSize = 20f;
     internal const float DefaultSludgeParticleOpacity = 1f;
