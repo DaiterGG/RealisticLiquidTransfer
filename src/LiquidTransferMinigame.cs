@@ -106,12 +106,20 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
+        var firstDisplayCapacity = GetContainerDisplayCapacity(
+            receivingGameContainer,
+            firstOriginalContainerCapacity,
+            firstOriginalContainerAmount);
+        var secondDisplayCapacity = GetContainerDisplayCapacity(
+            sourceGameContainer,
+            secondOriginalContainerCapacity,
+            secondOriginalContainerAmount);
         var referenceArea = EstimateSpriteArea(ModSprites.GetContainer(ReferenceSpriteName));
         if (!receivingContainer.IsSyringe)
         {
             ApplyAreaScale(
                 receivingContainer,
-                GetTemporaryContainerCapacity(firstOriginalContainerAmount),
+                firstDisplayCapacity,
                 referenceArea,
                 firstOriginalContainerSpriteName);
         }
@@ -120,7 +128,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 sourceContainer,
-                GetTemporaryContainerCapacity(secondOriginalContainerAmount),
+                secondDisplayCapacity,
                 referenceArea,
                 secondOriginalContainerSpriteName);
         }
@@ -187,10 +195,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             screenRoot,
             receivingContainer.Transform,
             receivingContainer.CenterWallPoints,
-            firstOriginalContainerCapacity,
+            firstDisplayCapacity,
             sourceContainer.Transform,
             sourceContainer.CenterWallPoints,
-            secondOriginalContainerCapacity,
+            secondDisplayCapacity,
             firstOriginalContainerAmount,
             secondOriginalContainerAmount,
             firstOriginalLiquidComposition,

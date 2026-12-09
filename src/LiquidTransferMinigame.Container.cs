@@ -37,6 +37,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             MaximumTemporaryContainerCapacity);
     }
 
+    private static float GetContainerDisplayCapacity(
+        WaterContainerItem gameContainer,
+        float originalCapacity,
+        float liquidVolume)
+    {
+        return gameContainer
+            && gameContainer.TryGetComponent<Item>(out var item)
+            && string.Equals(item.id, "temporarybottle", System.StringComparison.OrdinalIgnoreCase)
+                ? GetTemporaryContainerCapacity(liquidVolume)
+                : originalCapacity;
+    }
+
     private static void ApplyAreaScale(
         ContainerVisual container,
         float targetCapacity,
