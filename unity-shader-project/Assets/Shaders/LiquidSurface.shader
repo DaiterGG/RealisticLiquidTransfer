@@ -672,27 +672,9 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
-                    result.rgb = shadeMercury(normal, movement, edge);
                     float mercuryRim = 1.0
-                        - smoothstep(0.0, 9.0, insideDistance);
-                    float contourAngle = atan2(normalXY.y, normalXY.x);
-                    float reflectionBands = 0.5 + 0.5 * cos(
-                        contourAngle * 8.0 + _Time.y * 1.4);
-                    float reflectionBand = smoothstep(
-                        0.35,
-                        0.65,
-                        reflectionBands);
-                    float3 reflectiveRim = lerp(
-                        float3(0.008, 0.01, 0.016),
-                        float3(1.0, 1.0, 1.0),
-                        reflectionBand);
-                    float rimFresnel = pow(1.0 - saturate(normal.z), 3.0);
-                    float rimStrength = mercuryRim
-                        * saturate(0.7 + rimFresnel * 0.3);
-                    result.rgb = lerp(
-                        result.rgb * lerp(0.18, 1.0, 1.0 - mercuryRim),
-                        reflectiveRim,
-                        rimStrength);
+                        - smoothstep(0.0, 12.0, insideDistance);
+                    result.rgb = shadeMercury(normal, movement, mercuryRim);
                 }
                 else
                 {
