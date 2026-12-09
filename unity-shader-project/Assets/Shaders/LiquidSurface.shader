@@ -293,6 +293,69 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
             }
 
+            float getMoldValueNoise(float2 position)
+            {
+                float2 cell = floor(position);
+                float2 local = frac(position);
+                local = local * local * (3.0 - 2.0 * local);
+                float lower = lerp(
+                    hashDirtyWaterCell(cell),
+                    hashDirtyWaterCell(cell + float2(1.0, 0.0)),
+                    local.x);
+                float upper = lerp(
+                    hashDirtyWaterCell(cell + float2(0.0, 1.0)),
+                    hashDirtyWaterCell(cell + 1.0),
+                    local.x);
+                return lerp(lower, upper, local.y);
+            }
+
+            float3 shadeMoldSurface(
+                float3 baseColor,
+                float2 uv,
+                float waveHeight)
+            {
+                float2 position = (uv - 0.5) * _TankSize.xy;
+                float2 warp = float2(
+                    getMoldValueNoise(position * 0.018 + 13.7),
+                    getMoldValueNoise(position * 0.018 - 29.3)) - 0.5;
+                float2 warpedPosition = position + warp * 14.0;
+                float broadGrowth = getMoldValueNoise(warpedPosition * 0.028);
+                float mottling = getMoldValueNoise(warpedPosition * 0.095 + 7.1);
+                float fineGrain = getMoldValueNoise(warpedPosition * 0.31 - 3.8);
+                float colonies = smoothstep(
+                    0.4,
+                    0.64,
+                    broadGrowth * 0.76 + mottling * 0.24);
+                float colonyRidges = 1.0 - smoothstep(
+                    0.018,
+                    0.085,
+                    abs(mottling - 0.5));
+
+                float3 murkyBase = lerp(
+                    baseColor,
+                    float3(0.095, 0.115, 0.025),
+                    0.42);
+                float3 growthColor = lerp(
+                    float3(0.025, 0.052, 0.012),
+                    float3(0.22, 0.25, 0.045),
+                    saturate(mottling * 1.5));
+                float3 color = lerp(
+                    murkyBase,
+                    growthColor,
+                    0.2 + colonies * 0.66);
+                color = lerp(
+                    color,
+                    float3(0.16, 0.09, 0.018),
+                    colonies * colonyRidges * 0.28);
+
+                float slimeSheen = pow(
+                    saturate(waveHeight * 0.5 + 0.5),
+                    8.0) * colonies;
+                color += float3(0.075, 0.09, 0.018) * slimeSheen;
+                color *= 0.88 + fineGrain * 0.24;
+                return color;
+            }
+
             float2 getLiquidSurfaceCoordinates(float2 uv, float liquidIndex)
             {
                 float seed = liquidIndex + 1.0;
@@ -752,6 +815,13 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                             result.rgb,
                             liquidColor.rgb * 0.58,
                             particleOpacity);
+                        if (materialFlags.y > 0.5)
+                        {
+                            result.rgb = shadeMoldSurface(
+                                result.rgb,
+                                materialUV,
+                                waveHeight);
+                        }
                     }
                 }
 
