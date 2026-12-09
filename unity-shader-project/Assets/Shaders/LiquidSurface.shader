@@ -722,7 +722,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
                 if (materialFlags.x > 0.5)
                 {
-                    result.rgb = shadeMercury(normal, movement, edge);
+                    result.rgb = liquidColor.rgb;
                     float mercuryRim = 1.0
                         - smoothstep(0.0, 12.0, insideDistance);
                     float contourAngle = atan2(normalXY.y, normalXY.x);
