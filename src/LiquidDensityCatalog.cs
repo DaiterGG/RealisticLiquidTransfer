@@ -191,7 +191,7 @@ internal static class LiquidOpacityCatalog
             ("lowgradestimulant", 0.28f),
             ("applejuice", 0.30f),
             ("orangejuice", 0.88f),
-            ("lemonade", 0.36f),
+            ("lemonade", 0.80f),
             ("urine", 0.32f),
             ("icetea", 0.40f),
             ("soup", 0.92f),
