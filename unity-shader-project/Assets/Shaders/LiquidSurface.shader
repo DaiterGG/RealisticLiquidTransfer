@@ -673,6 +673,10 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 if (materialFlags.x > 0.5)
                 {
                     result.rgb = shadeMercury(normal, movement, edge);
+                    result.rgb = lerp(
+                        result.rgb * 0.62,
+                        result.rgb,
+                        1.0 - edge * 0.35);
                 }
                 else
                 {
