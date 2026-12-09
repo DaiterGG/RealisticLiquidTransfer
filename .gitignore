@@ -8,6 +8,8 @@ reference/
 *.bak
 *.user
 *.suo
+*.log
+*.bundle
 unity-shader-project/AssetBundles/
 unity-shader-project/Library/
 unity-shader-project/Logs/
