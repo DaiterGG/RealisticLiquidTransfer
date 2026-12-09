@@ -9,6 +9,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
+    private const float MinimumTemporaryContainerCapacity = 100f;
+    private const float MaximumTemporaryContainerCapacity = 1000f;
+    private const float EmptyTemporaryContainerExtraCapacity = 100f;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
@@ -18,6 +21,21 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private Vector2 heldOffset;
     private ContainerVisual activeRotationContainer;
     private bool rotatingWithRightMouse;
+
+    private static float GetTemporaryContainerCapacity(float liquidVolume)
+    {
+        if (float.IsNaN(liquidVolume)
+            || float.IsInfinity(liquidVolume)
+            || liquidVolume < 0f)
+        {
+            liquidVolume = 0f;
+        }
+
+        return Mathf.Clamp(
+            liquidVolume + EmptyTemporaryContainerExtraCapacity,
+            MinimumTemporaryContainerCapacity,
+            MaximumTemporaryContainerCapacity);
+    }
 
     private static void ApplyAreaScale(
         ContainerVisual container,

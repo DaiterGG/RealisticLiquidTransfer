@@ -111,7 +111,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 receivingContainer,
-                firstOriginalContainerCapacity,
+                GetTemporaryContainerCapacity(firstOriginalContainerAmount),
                 referenceArea,
                 firstOriginalContainerSpriteName);
         }
@@ -120,7 +120,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 sourceContainer,
-                secondOriginalContainerCapacity,
+                GetTemporaryContainerCapacity(secondOriginalContainerAmount),
                 referenceArea,
                 secondOriginalContainerSpriteName);
         }
