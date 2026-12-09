@@ -238,7 +238,7 @@ internal static class LiquidOpacityCatalog
             ("groundwater", 0.20f),
             ("lumalgae", 0.20f),
             ("redsludge", 1.00f),
-            ("oil", 1.00f),
+            ("oil", 0.80f),
             ("sap", 0.72f),
             ("dirtywater", 0.92f),
             ("fat", 0.92f),

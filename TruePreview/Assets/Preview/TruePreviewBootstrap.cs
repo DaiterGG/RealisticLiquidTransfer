@@ -33,24 +33,101 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
-    private static readonly LiquidPreset Water =
-        new LiquidPreset("water", "Water", new Color(0.20f, 0.64f, 0.95f, 0.86f));
-    private static readonly LiquidPreset Oil =
-        new LiquidPreset("oil", "Oil", new Color(0.96f, 0.72f, 0.18f, 0.9f));
-    private static readonly LiquidPreset Milk =
-        new LiquidPreset("milk", "Milk", new Color(0.94f, 0.96f, 0.99f, 0.95f));
-    private static readonly LiquidPreset Coffee =
-        new LiquidPreset("coffee", "Coffee", new Color(0.38f, 0.18f, 0.08f, 0.92f));
+    private static readonly LiquidPreset[] GameRegistryLiquids =
+    {
+        new LiquidPreset("water", "Water", new Color32(117, 209, 255, 255)),
+        new LiquidPreset("carbonatedwater", "Carbonated Water", new Color32(102, 166, 255, 255)),
+        new LiquidPreset("lrdserum", "LRD Serum", new Color32(212, 203, 135, 255)),
+        new LiquidPreset("morphine", "Morphine", new Color(0.588f, 0.482f, 0.373f)),
+        new LiquidPreset("biochem", "Biochem", new Color(0.702f, 1f, 0.145f)),
+        new LiquidPreset("opium", "Opium", new Color(1f, 0.922f, 0.318f)),
+        new LiquidPreset("painkillers", "Painkillers", new Color(1f, 1f, 1f)),
+        new LiquidPreset("heroin", "Heroin", new Color(0.92f, 0.92f, 0.92f)),
+        new LiquidPreset("naloxone", "Naloxone", new Color(0.91f, 0.847f, 0.745f)),
+        new LiquidPreset("naltrexone", "Naltrexone", new Color(1f, 1f, 1f)),
+        new LiquidPreset("ceftriaxone", "Ceftriaxone", new Color(0.275f, 0.812f, 0.188f)),
+        new LiquidPreset("fentanyl", "Fentanyl", new Color(0.341f, 0.949f, 1f)),
+        new LiquidPreset("ketchup", "Ketchup", new Color32(255, 43, 43, 255)),
+        new LiquidPreset("milk", "Milk", new Color32(255, 255, 255, 255)),
+        new LiquidPreset("chloroform", "Chloroform", new Color32(186, 209, 167, 255)),
+        new LiquidPreset("highgradestimulant", "High-grade stimulant", new Color32(255, 255, 255, 255)),
+        new LiquidPreset("midgradestimulant", "Mid-grade stimulant", new Color32(209, 209, 209, 255)),
+        new LiquidPreset("lowgradestimulant", "Low-grade stimulant", new Color32(144, 144, 144, 255)),
+        new LiquidPreset("applejuice", "Apple juice", new Color32(197, 255, 97, 255)),
+        new LiquidPreset("orangejuice", "Orange juice", new Color32(255, 137, 41, 255)),
+        new LiquidPreset("lemonade", "Lemonade", new Color32(255, 247, 97, 255)),
+        new LiquidPreset("urine", "Urine", new Color32(255, 218, 84, 255)),
+        new LiquidPreset("icetea", "Iced tea", new Color32(250, 135, 52, 255)),
+        new LiquidPreset("soup", "Soup", new Color32(125, 81, 0, 255)),
+        new LiquidPreset("chocolatemilk", "Chocolate milk", new Color32(143, 92, 55, 255)),
+        new LiquidPreset("cereal", "Cereal", new Color32(255, 219, 156, 255)),
+        new LiquidPreset("coffee", "Coffee", new Color32(80, 50, 30, 255)),
+        new LiquidPreset("energydrink", "Energy drink", new Color32(187, 0, 255, 255)),
+        new LiquidPreset("sportsdrink", "Sports drink", new Color32(10, 59, 255, 255)),
+        new LiquidPreset("oliveoil", "Olive oil", new Color32(129, 135, 7, 200)),
+        new LiquidPreset("hotsauce", "Hot sauce", new Color32(255, 0, 0, 200)),
+        new LiquidPreset("icecream", "Ice cream", new Color32(237, 255, 189, 255)),
+        new LiquidPreset("yogurt", "Yogurt", new Color32(213, 235, 240, 255)),
+        new LiquidPreset("mold", "Mold", new Color32(63, 79, 50, 255)),
+        new LiquidPreset("powderedmilk", "Powdered milk", new Color32(242, 242, 242, 255)),
+        new LiquidPreset("radwater", "Rad water", new Color32(121, 224, 221, 255)),
+        new LiquidPreset("mercury", "Mercury", new Color32(77, 77, 77, 255)),
+        new LiquidPreset("soda", "Soda", new Color32(112, 94, 73, 255)),
+        new LiquidPreset("alcohol", "Alcohol", new Color32(118, 230, 103, 255)),
+        new LiquidPreset("bleach", "Bleach", new Color32(255, 255, 255, 255)),
+        new LiquidPreset("reliefcream", "Relief cream", new Color32(189, 91, 201, 255)),
+        new LiquidPreset("localanesthetic", "Local anesthetic", new Color32(206, 186, 255, 170)),
+        new LiquidPreset("woundglue", "Wound glue", new Color32(201, 201, 201, 255)),
+        new LiquidPreset("braingrow", "Brain grow", new Color32(192, 83, 94, 255)),
+        new LiquidPreset("mindwipe", "Mindwipe", new Color32(33, 72, 94, 255)),
+        new LiquidPreset("antidepressants", "Antidepressants", new Color32(100, 161, 133, 146)),
+        new LiquidPreset("antibiotics", "Antibiotics", new Color32(158, 93, 236, 255)),
+        new LiquidPreset("antivenom", "Antivenom", new Color32(77, 255, 112, 255)),
+        new LiquidPreset("antiserum", "Antiserum", new Color32(117, 62, 93, 201)),
+        new LiquidPreset("keratinbooster", "Keratin booster", new Color32(255, 209, 84, 201)),
+        new LiquidPreset("antirad", "Anti-rad", new Color32(251, 193, 6, 255)),
+        new LiquidPreset("sleepingpills", "Sleeping pills", new Color32(140, 168, 147, 255)),
+        new LiquidPreset("procoagulant", "Procoagulant", new Color32(189, 86, 96, 255)),
+        new LiquidPreset("epinephrine", "Epinephrine", new Color32(161, 255, 233, 255)),
+        new LiquidPreset("oxyline", "Oxyline", new Color32(77, 255, 222, 255)),
+        new LiquidPreset("sodiumnitroprusside", "Sodium nitroprusside", new Color32(207, 88, 41, 255)),
+        new LiquidPreset("vasopressin", "Vasopressin", new Color32(255, 255, 255, 160)),
+        new LiquidPreset("amiodarone", "Amiodarone", new Color32(255, 220, 212, 160)),
+        new LiquidPreset("streptokinase", "Streptokinase", new Color32(66, 126, 130, 255)),
+        new LiquidPreset("saline", "Saline", new Color32(196, 196, 196, 255)),
+        new LiquidPreset("ringersolution", "Ringer's solution", new Color(0.929f, 0.929f, 0.929f)),
+        new LiquidPreset("blood", "Blood", new Color32(255, 201, 0, 255)),
+        new LiquidPreset("redblood", "Red blood", new Color32(199, 10, 10, 255)),
+        new LiquidPreset("alienblood", "Alien blood", new Color32(255, 235, 18, 255)),
+        new LiquidPreset("disinfectant", "Disinfectant", new Color32(200, 255, 255, 255)),
+        new LiquidPreset("groundwater", "Groundwater", new Color32(89, 138, 212, 255)),
+        new LiquidPreset("lumalgae", "Lumalgae", new Color32(33, 153, 0, 255)),
+        new LiquidPreset("redsludge", "Red sludge", new Color32(201, 46, 28, 255)),
+        new LiquidPreset("oil", "Oil", new Color32(71, 50, 21, 255)),
+        new LiquidPreset("sap", "Sap", new Color32(247, 189, 52, 255)),
+        new LiquidPreset("dirtywater", "Dirty water", new Color32(153, 126, 67, 255)),
+        new LiquidPreset("fat", "Fat", new Color32(209, 190, 63, 255)),
+        new LiquidPreset("soap", "Soap", new Color32(161, 255, 186, 255)),
+        new LiquidPreset("producejuice", "Produce juice", new Color32(255, 254, 181, 255)),
+        new LiquidPreset("refinedjuice", "Refined juice", new Color32(255, 225, 115, 255))
+    };
+    private static readonly Dictionary<string, LiquidPreset> GameRegistryLiquidsById =
+        CreateGameRegistryLiquidLookup();
+    private static readonly LiquidPreset Water = GetGameRegistryLiquid("water", "Water");
+    private static readonly LiquidPreset Oil = GetGameRegistryLiquid("oil", "Oil");
+    private static readonly LiquidPreset OliveOil =
+        GetGameRegistryLiquid("oliveoil", "Olive oil");
+    private static readonly LiquidPreset Milk = GetGameRegistryLiquid("milk", "Milk");
+    private static readonly LiquidPreset Coffee = GetGameRegistryLiquid("coffee", "Coffee");
     private static readonly LiquidPreset Lumalgae =
-        new LiquidPreset("lumalgae", "Lumalgae", new Color(0.28f, 0.82f, 0.3f, 0.2f));
+        GetGameRegistryLiquid("lumalgae", "Lumalgae");
     private static readonly LiquidPreset Ketchup =
-        new LiquidPreset("ketchup", "Ketchup", new Color(0.82f, 0.12f, 0.08f, 1f));
+        GetGameRegistryLiquid("ketchup", "Ketchup");
     private static readonly LiquidPreset Mercury =
-        new LiquidPreset("mercury", "Mercury", new Color(0.72f, 0.78f, 0.82f, 1f));
-    private static readonly LiquidPreset Mold =
-        new LiquidPreset("mold", "Mold", new Color(0.36f, 0.62f, 0.19f, 1f));
+        GetGameRegistryLiquid("mercury", "Mercury");
+    private static readonly LiquidPreset Mold = GetGameRegistryLiquid("mold", "Mold");
     private static readonly LiquidPreset DirtyWater =
-        new LiquidPreset("dirtywater", "Dirty water", new Color(0.43f, 0.34f, 0.18f, 0.92f));
+        GetGameRegistryLiquid("dirtywater", "Dirty water");
     private static readonly LiquidLayer[] SevenLiquidBarrelContents =
     {
         new LiquidLayer(500f, Ketchup),
@@ -67,7 +144,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new LiquidLayer(143f, Oil),
         new LiquidLayer(142f, DirtyWater)
     };
-    private static readonly PreviewScenario[] Scenarios =
+    private static readonly PreviewScenario[] FeaturedScenarios =
     {
         new PreviewScenario(
             "bottle-to-jug",
@@ -93,6 +170,18 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             2000f,
             750f,
             Oil),
+        new PreviewScenario(
+            "water-and-olive-oil",
+            "Water + olive oil",
+            "Transfer olive oil into a partly filled water bottle and observe density layering.",
+            "waterbottle",
+            500f,
+            250f,
+            Water,
+            "waterjug",
+            2000f,
+            750f,
+            OliveOil),
         new PreviewScenario(
             "can-to-canteen",
             "Can to canteen",
@@ -151,6 +240,70 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceAdditionalLiquids: SevenLiquidJarContents,
             neverMixLiquidsWithSameDensity: true),
     };
+    private static readonly PreviewScenario[] Scenarios = BuildScenarios();
+
+    private static PreviewScenario[] BuildScenarios()
+    {
+        var pairCount = (GameRegistryLiquids.Length + 1) / 2;
+        var scenarios = new List<PreviewScenario>(
+            FeaturedScenarios.Length + pairCount);
+        scenarios.AddRange(FeaturedScenarios);
+
+        for (var firstIndex = 0; firstIndex < GameRegistryLiquids.Length; firstIndex += 2)
+        {
+            var secondIndex = firstIndex + 1;
+            if (secondIndex >= GameRegistryLiquids.Length)
+            {
+                secondIndex = 0;
+            }
+
+            var firstLiquid = GameRegistryLiquids[firstIndex];
+            var secondLiquid = GameRegistryLiquids[secondIndex];
+            scenarios.Add(new PreviewScenario(
+                $"registry-pair-{firstLiquid.Id}-{secondLiquid.Id}",
+                $"{firstLiquid.Name} + {secondLiquid.Name} (jar)",
+                $"Start with 500 ml each of {firstLiquid.Name} and {secondLiquid.Name} "
+                    + "in a 1,000 ml jar, then transfer into the empty bottle.",
+                "waterbottle",
+                500f,
+                0f,
+                firstLiquid,
+                "emptyjar",
+                1000f,
+                500f,
+                firstLiquid,
+                sourceSecondaryAmount: 500f,
+                sourceSecondaryLiquid: secondLiquid,
+                neverMixLiquidsWithSameDensity: true));
+        }
+
+        return scenarios.ToArray();
+    }
+
+    private static Dictionary<string, LiquidPreset> CreateGameRegistryLiquidLookup()
+    {
+        var lookup = new Dictionary<string, LiquidPreset>(
+            GameRegistryLiquids.Length,
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var liquid in GameRegistryLiquids)
+        {
+            lookup.Add(liquid.Id, liquid);
+        }
+
+        return lookup;
+    }
+
+    private static LiquidPreset GetGameRegistryLiquid(string id, string name)
+    {
+        if (!GameRegistryLiquidsById.TryGetValue(id, out var liquid))
+        {
+            throw new InvalidOperationException(
+                $"Preview liquid '{id}' is missing from the game registry.");
+        }
+
+        return new LiquidPreset(liquid.Id, name, liquid.Color);
+    }
+
     private static readonly Dictionary<string, Sprite> ContainerSpriteCache =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
