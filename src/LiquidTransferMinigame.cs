@@ -92,28 +92,34 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         controlsText.text += " | Scroll: zoom";
 
+        var firstDisplayCapacity = GetContainerDisplayCapacity(
+            receivingGameContainer,
+            firstOriginalContainerSpriteName,
+            firstOriginalContainerCapacity,
+            firstOriginalContainerAmount);
+        var secondDisplayCapacity = GetContainerDisplayCapacity(
+            sourceGameContainer,
+            secondOriginalContainerSpriteName,
+            secondOriginalContainerCapacity,
+            secondOriginalContainerAmount);
         receivingContainer = CreateContainer(
             screenRoot,
             "ReceivingContainer",
-            ModSprites.GetContainer(firstOriginalContainerSpriteName, firstOriginalContainerCapacity),
+            ModSprites.GetContainer(
+                firstOriginalContainerSpriteName,
+                firstDisplayCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(firstOriginalContainerSpriteName));
         sourceContainer = CreateContainer(
             screenRoot,
             "SourceContainer",
-            ModSprites.GetContainer(secondOriginalContainerSpriteName, secondOriginalContainerCapacity),
+            ModSprites.GetContainer(
+                secondOriginalContainerSpriteName,
+                secondDisplayCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
-        var firstDisplayCapacity = GetContainerDisplayCapacity(
-            receivingGameContainer,
-            firstOriginalContainerCapacity,
-            firstOriginalContainerAmount);
-        var secondDisplayCapacity = GetContainerDisplayCapacity(
-            sourceGameContainer,
-            secondOriginalContainerCapacity,
-            secondOriginalContainerAmount);
         var referenceArea = EstimateSpriteArea(ModSprites.GetContainer(ReferenceSpriteName));
         if (!receivingContainer.IsSyringe)
         {
