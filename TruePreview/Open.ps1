@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$UnityEditorPath = $env:UNITY_EDITOR
+    [string]$UnityEditorPath = $env:UNITY_EDITOR,
+    [string]$PreviewScenario
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,7 +104,18 @@ if ($LASTEXITCODE -ne 0) {
     throw "Unity failed to build the standalone preview with exit code $LASTEXITCODE."
 }
 
-& $unity.Source build run $PSScriptRoot --build-path $playerPath
+$previousPreviewScenario = $env:TRUE_PREVIEW_SCENARIO
+try {
+    if (-not [string]::IsNullOrWhiteSpace($PreviewScenario)) {
+        $env:TRUE_PREVIEW_SCENARIO = $PreviewScenario
+    }
+
+    & $unity.Source build run $PSScriptRoot --build-path $playerPath
+}
+finally {
+    $env:TRUE_PREVIEW_SCENARIO = $previousPreviewScenario
+}
+
 if ($LASTEXITCODE -ne 0) {
     throw "Unity failed to launch the standalone preview with exit code $LASTEXITCODE."
 }

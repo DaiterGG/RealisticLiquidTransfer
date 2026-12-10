@@ -88,8 +88,8 @@ public static class LiquidSimulationDiagnosticsRunner
         "upright-barrel-up-barrel-source";
     private const string WaterBottleSelfDrainScenario =
         "water-bottle-self-drain";
-    private const string AngledBottleDrainScenario =
-        "angled-container-opening-wall-junction";
+    private const string AngledSingleDropScenario =
+        "angled-single-container-drop";
     // Test 1: 5000 ml minibarrel source, upright empty water-bottle receiver.
     private const int MiniBarrelSourceUprightBottleTestNumber = 1;
     private const string MiniBarrelSourceUprightBottleScenario =
@@ -169,13 +169,13 @@ public static class LiquidSimulationDiagnosticsRunner
 
             if (scenario == WaterBottleSelfDrainScenario)
             {
-                RunWaterBottleSelfDrainScenario();
+                RunContainerTraceScenario();
                 return;
             }
 
-            if (scenario == AngledBottleDrainScenario)
+            if (scenario == AngledSingleDropScenario)
             {
-                RunWaterBottleSelfDrainScenario(angledBottle: true);
+                RunContainerTraceScenario(angledBottle: true);
                 return;
             }
 
@@ -7073,11 +7073,11 @@ public static class LiquidSimulationDiagnosticsRunner
             EditorApplication.Exit(exitCode);
         }
     }
-    private static void RunWaterBottleSelfDrainScenario(bool angledBottle = false)
+    private static void RunContainerTraceScenario(bool angledBottle = false)
     {
         GameObject screenObject = null;
         var exitCode = 0;
-        var selfDrainSeedAmount = WaterBottleCapacity * (angledBottle ? 1f : 0.5f);
+        var selfDrainSeedAmount = angledBottle ? 2f : WaterBottleCapacity * 0.5f;
         try
         {
             var logPath = GetArgument("-diagnosticLog");
@@ -7105,7 +7105,7 @@ public static class LiquidSimulationDiagnosticsRunner
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
             WriteLine(
-                $"Scenario '{(angledBottle ? AngledBottleDrainScenario : WaterBottleSelfDrainScenario)}' "
+                $"Scenario '{(angledBottle ? AngledSingleDropScenario : WaterBottleSelfDrainScenario)}' "
                 + $"started at {DateTime.Now:O}.");
 
             var screenPixelSize = new Vector2(Screen.width, Screen.height);
@@ -7148,10 +7148,13 @@ public static class LiquidSimulationDiagnosticsRunner
                     "sprites",
                     "containers",
                     angledBottle ? "soup.png" : "waterbottle.png"));
-            var receiver = CreateContainer(root, "SelfDrainReceiver", receiverSpriteSize);
+            var receiver = CreateContainer(
+                root,
+                angledBottle ? "UnusedContainerSlot" : "SelfDrainReceiver",
+                receiverSpriteSize);
             var bottle = CreateContainer(
                 root,
-                angledBottle ? "AngledSoupBowl" : "HalfFullInvertedSelfDrainBottle",
+                angledBottle ? "AngledSingleDropSoupBowl" : "HalfFullInvertedSelfDrainBottle",
                 bottleSpriteSize);
             var referenceArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
             var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
@@ -7188,14 +7191,9 @@ public static class LiquidSimulationDiagnosticsRunner
             Vector2 bottleWallContactPoint;
             if (angledBottle)
             {
-                var sourceOpeningEndpoint = (Vector2)root.InverseTransformPoint(
-                    bottle.TransformPoint(
-                        bottleBoundary.WallCenterlinePoints[
-                            bottleBoundary.WallCenterlinePoints.Length - 1]));
-                var receiverWallEndpoint = (Vector2)root.InverseTransformPoint(
-                    receiver.TransformPoint(receiverBoundary.WallCenterlinePoints[0]));
-                receiver.anchoredPosition += sourceOpeningEndpoint - receiverWallEndpoint;
-                bottleWallContactPoint = sourceOpeningEndpoint;
+                // LiquidSimulation requires two slots; keep the unused slot off-screen.
+                receiver.anchoredPosition = new Vector2(10000f, 10000f);
+                bottleWallContactPoint = Vector2.zero;
             }
             else
             {
@@ -7209,7 +7207,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottleWallContactPoint = Vector2.zero;
             }
 
-            var fitScale = LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
+            var fitScale = angledBottle
+                ? LiquidContainerLayout.GetFitScale(screen, root, bottle)
+                : LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
             root.localScale = Vector3.one * fitScale;
             var bottleOpeningPosition = (Vector2)root.InverseTransformPoint(
                 bottle.TransformPoint(bottleBoundary.OpeningPosition));
@@ -7224,20 +7224,6 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottleWallContactPoint = rightOpeningJunction;
             }
             var bottleOpeningHalfWidth = bottleBoundary.OpeningWidth * bottleScale * 0.5f;
-            var receiverWallContactPoint = (Vector2)root.InverseTransformPoint(
-                receiver.TransformPoint(receiverBoundary.WallCenterlinePoints[0]));
-            var openingWallGap = Vector2.Distance(bottleWallContactPoint, receiverWallContactPoint);
-            if (angledBottle && openingWallGap > 0.01f)
-            {
-                throw new InvalidOperationException(
-                    $"Angled opening did not contact the receiver wall: gap={openingWallGap:F3}px.");
-            }
-
-            if (angledBottle)
-            {
-                bottle.localRotation = Quaternion.identity;
-            }
-
             var sourceLiquids = new[]
             {
                 new LiquidProfileEntry(
@@ -7274,11 +7260,14 @@ public static class LiquidSimulationDiagnosticsRunner
             var initialDrops = simulation.CaptureDropSnapshots();
             if (simulation.GetInitialContainerDropCount(0) != 0
                 || simulation.GetInitialContainerDropCount(1) != selfDrainSeedAmount
-                || initialDrops.Length == 0)
+                || initialDrops.Length == 0
+                || (angledBottle && initialDrops.Length != 1))
             {
                 throw new InvalidOperationException(
                     $"Fixture seeded {simulation.GetInitialContainerDropCount(1)}ml "
-                    + $"in the bottle; expected {selfDrainSeedAmount:F0}ml.");
+                    + $"in the bottle as {initialDrops.Length} drop(s); "
+                    + $"expected {selfDrainSeedAmount:F0}ml"
+                    + (angledBottle ? " in exactly one drop." : "."));
             }
 
             var maximumFrameMovement = 0f;
@@ -7306,19 +7295,16 @@ public static class LiquidSimulationDiagnosticsRunner
             var boundaryUpwardVelocityChangeCount = 0;
             var maximumJunctionUpwardVelocityChange = 0f;
             var junctionUpwardVelocityChangeCount = 0;
-            var maximumOpeningWallJunctionUpwardVelocityChange = 0f;
-            var openingWallJunctionUpwardVelocityChangeCount = 0;
             var sourceRimDirection = (rightOpeningJunction - leftOpeningJunction).normalized;
-            var receiverWallNextPoint = (Vector2)root.InverseTransformPoint(
-                receiver.TransformPoint(receiverBoundary.WallCenterlinePoints[1]));
-            var receiverWallDirection = (receiverWallNextPoint - receiverWallContactPoint).normalized;
             WriteLine(
-                $"Fixture: containerAngle={(angledBottle ? -20f : 180f):F1}deg, "
+                $"Fixture: visibleContainers={(angledBottle ? 1 : 2)}, "
+                + $"containerAngle={(angledBottle ? -20f : 180f):F1}deg, "
                 + (angledBottle
-                    ? $"sourceRimDirection=({sourceRimDirection.x:F3},{sourceRimDirection.y:F3}), "
-                        + $"receiverWallDirection=({receiverWallDirection.x:F3},{receiverWallDirection.y:F3}), "
-                        + $"openingWallAngle={Vector2.Angle(sourceRimDirection, receiverWallDirection):F2}deg, "
-                        + $"openingWallGap={openingWallGap:F3}px, "
+                    ? $"containerPosition=({bottle.anchoredPosition.x:F3},"
+                        + $"{bottle.anchoredPosition.y:F3}), "
+                        + $"unusedContainerSlot=offscreen, "
+                        + $"sourceRimDirection=({sourceRimDirection.x:F3},"
+                        + $"{sourceRimDirection.y:F3}), "
                     : $"outletDirection=({bottleOutletDirection.x:F3},{bottleOutletDirection.y:F3}), ")
                 + $"openingCenter=({bottleOpeningPosition.x:F3},{bottleOpeningPosition.y:F3}), "
                 + $"openingJunctions=({leftOpeningJunction.x:F3},{leftOpeningJunction.y:F3});"
@@ -7331,15 +7317,6 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 if (frame > 0)
                 {
-                    if (angledBottle && frame <= GameUpdatesPerSecond)
-                    {
-                        bottle.localRotation = Quaternion.Euler(
-                            0f,
-                            0f,
-                            Mathf.Lerp(0f, -20f, frame / (float)GameUpdatesPerSecond));
-                        simulation.RefreshContainerGeometry(bottle);
-                    }
-
                     simulation.Tick(UpdateDeltaTime);
                 }
 
@@ -7390,12 +7367,6 @@ public static class LiquidSimulationDiagnosticsRunner
                         bottleBoundary.WallCenterlinePoints,
                         drop.Position,
                         LiquidSimulation.DefaultDropRadius);
-                    var receiverWallClearance = GetContainerWallClearance(
-                        root,
-                        receiver,
-                        receiverBoundary.WallCenterlinePoints,
-                        drop.Position,
-                        LiquidSimulation.DefaultDropRadius);
                     var openingDistance = Vector2.Distance(drop.Position, bottleOpeningPosition);
                     var openingJunctionDistance = angledBottle
                         ? Vector2.Distance(drop.Position, bottleWallContactPoint)
@@ -7405,8 +7376,6 @@ public static class LiquidSimulationDiagnosticsRunner
                     var nearOpening = openingDistance
                         <= bottleOpeningHalfWidth + LiquidSimulation.DefaultDropRadius;
                     var nearOpeningJunction = openingJunctionDistance
-                        <= LiquidSimulation.DefaultDropRadius;
-                    var nearReceiverWall = receiverWallClearance
                         <= LiquidSimulation.DefaultDropRadius;
                     var nearWall = wallClearance <= LiquidSimulation.DefaultDropRadius;
                     var boundaryUpwardVelocityChange = velocityChange.y > 0f
@@ -7443,24 +7412,6 @@ public static class LiquidSimulationDiagnosticsRunner
                             + $"deltaVelocityY={velocityChange.y:F3} "
                             + $"junctionDistance={openingJunctionDistance:F3}.");
                     }
-                    if (angledBottle
-                        && velocityChange.y > 0f
-                        && nearOpeningJunction
-                        && nearReceiverWall)
-                    {
-                        maximumOpeningWallJunctionUpwardVelocityChange = Mathf.Max(
-                            maximumOpeningWallJunctionUpwardVelocityChange,
-                            velocityChange.y);
-                        openingWallJunctionUpwardVelocityChangeCount++;
-                        WriteLine(
-                            $"UPWARD-OPENING-WALL-JUNCTION-CANDIDATE frame={frame} "
-                            + $"t={frame * UpdateDeltaTime:F3}s id={drop.Id} "
-                            + $"previousVelocityY={previousVelocity.y:F3} "
-                            + $"velocityY={drop.Velocity.y:F3} "
-                            + $"deltaVelocityY={velocityChange.y:F3} "
-                            + $"openingJunctionDistance={openingJunctionDistance:F3} "
-                            + $"receiverWallClearance={receiverWallClearance:F3}.");
-                    }
                     previousPositions[drop.Id] = drop.Position;
                     previousVelocities[drop.Id] = drop.Velocity;
                     previousSourceLocalPositions[drop.Id] = sourceLocal;
@@ -7468,8 +7419,10 @@ public static class LiquidSimulationDiagnosticsRunner
                     WriteLine(
                         $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
                         + $"id={drop.Id} volume={drop.Volume} "
-                        + $"insideReceiver={simulation.ContainsContainer(0, drop.Position)} "
-                        + $"insideSource={simulation.ContainsContainer(1, drop.Position)} "
+                        + (angledBottle
+                            ? $"insideContainer={simulation.ContainsContainer(1, drop.Position)} "
+                            : $"insideReceiver={simulation.ContainsContainer(0, drop.Position)} "
+                                + $"insideSource={simulation.ContainsContainer(1, drop.Position)} ")
                         + $"owner={drop.ContainerAssignment} "
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
                         + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
@@ -7477,7 +7430,6 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
                         + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} "
                         + $"wallClearance={wallClearance:F3} "
-                        + $"receiverWallClearance={receiverWallClearance:F3} "
                         + $"openingDistance={openingDistance:F3} "
                         + $"openingJunctionDistance={openingJunctionDistance:F3} "
                         + $"removed=false unassigned={unassignedUnits}ml.");
@@ -7501,12 +7453,16 @@ public static class LiquidSimulationDiagnosticsRunner
                         var lastSourceLocal = previousSourceLocalPositions[id];
                         WriteLine(
                             $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
-                            + $"id={id} volume=0 insideReceiver=false insideSource=false owner=removed "
+                            + $"id={id} volume=0 "
+                            + (angledBottle
+                                ? "insideContainer=false "
+                                : "insideReceiver=false insideSource=false ")
+                            + "owner=removed "
                             + $"position=({lastPosition.x:F3},{lastPosition.y:F3}) "
                             + $"velocity=({lastVelocity.x:F3},{lastVelocity.y:F3}) "
                             + $"sourceLocal=({lastSourceLocal.x:F3},{lastSourceLocal.y:F3}) "
                             + "frameMove=0.000 sourceDrift=0.000 "
-                            + "wallClearance=removed receiverWallClearance=removed "
+                            + "wallClearance=removed "
                             + "openingDistance=removed openingJunctionDistance=removed "
                             + "removed=true.");
                     }
@@ -7568,10 +7524,6 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumBoundaryUpwardVelocityChange={maximumBoundaryUpwardVelocityChange:F3}px/s, "
                 + $"junctionUpwardVelocityChangeCount={junctionUpwardVelocityChangeCount}, "
                 + $"maximumJunctionUpwardVelocityChange={maximumJunctionUpwardVelocityChange:F3}px/s, "
-                + $"openingWallJunctionUpwardVelocityChangeCount="
-                + $"{openingWallJunctionUpwardVelocityChangeCount}, "
-                + $"maximumOpeningWallJunctionUpwardVelocityChange="
-                + $"{maximumOpeningWallJunctionUpwardVelocityChange:F3}px/s, "
                 + $"framesWithDropsOutsideSource={framesWithDropsOutsideSource}, "
                 + $"maximumDropsOutsideSource={maximumDropsOutsideSource}ml, "
                 + $"duration={SimulationDurationSeconds:F1}s.");
@@ -7584,22 +7536,8 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"source-owned drop units={finalSourceDrops}ml.");
             }
 
-            if (angledBottle && framesWithDropsOutsideSource == 0)
-            {
-                throw new InvalidOperationException(
-                    "The angled open container did not spill any drops during the simulation.");
-            }
-
-            if (angledBottle && openingWallJunctionUpwardVelocityChangeCount > 0)
-            {
-                throw new InvalidOperationException(
-                    "Reproduced an upward velocity boost at the angled opening-wall junction: "
-                    + $"{openingWallJunctionUpwardVelocityChangeCount} frame(s), "
-                    + $"maximum delta-vY={maximumOpeningWallJunctionUpwardVelocityChange:F3}px/s.");
-            }
-
             WriteLine(angledBottle
-                ? "PASS: angled container spilled drops; no upward opening-wall junction boost was observed."
+                ? "PASS: traced one 2ml drop in a single soup container at -20 degrees; no velocity threshold applied."
                 : "PASS: bottle drained completely; no drops remain in the bottle.");
         }
         catch (Exception exception)

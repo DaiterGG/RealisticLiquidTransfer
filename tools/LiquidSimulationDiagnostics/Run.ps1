@@ -18,7 +18,7 @@ param(
         'syringe-center-bottle-intake',
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
-        'angled-container-opening-wall-junction',
+        'angled-single-container-drop',
         'slow-bottle-20-percent-into-barrel-liquid')]
     [string]$Scenario,
     [Parameter(Mandatory = $true, ParameterSetName = 'All')]
@@ -51,7 +51,7 @@ $scenariosToRun = if ($All) {
         'bottle-lowered-into-minibarrel-dual-membership',
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
-        'angled-container-opening-wall-junction',
+        'angled-single-container-drop',
         'slow-bottle-20-percent-into-barrel-liquid'
     )
 }
@@ -84,6 +84,8 @@ New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
+    'LiquidSimulation.ContainerShape.cs',
+    'LiquidSimulation.Geometry.cs',
     'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',

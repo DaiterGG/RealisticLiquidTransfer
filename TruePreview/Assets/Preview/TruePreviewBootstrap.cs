@@ -10,9 +10,8 @@ namespace RealisticLiquidTransfer.TruePreview
 internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
-    private const int JunctionReplayRotationFrames = 60;
-    private const int JunctionReplayCaptureFrame = 508;
-    private const float JunctionReplayDeltaTime = 1f / 60f;
+    private const string SingleAngledDropScenarioId = "angled-single-container-drop";
+    private const string PreviousJunctionScenarioId = "angled-opening-wall-kick-repro";
     private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
@@ -163,20 +162,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             1000f,
             Water),
         new PreviewScenario(
-            "angled-opening-wall-kick-repro",
-            "Angled opening-wall kick repro",
-            "Replays the coffee/soup fixture (soup tilts in place from 0 to -20 degrees) "
-                + "and freezes at the 8.467s collision.",
+            SingleAngledDropScenarioId,
+            "Angled single-drop soup bowl",
+            "One 2ml water drop in a single soup bowl angled at -20 degrees.",
             "coffee",
             250f,
             0f,
             Coffee,
             "soup",
             500f,
-            500f,
+            2f,
             Water,
             sourceRotationDegrees: -20f,
-            placement: ScenarioPlacement.AngledOpeningWallJunction),
+            placement: ScenarioPlacement.SingleAngledContainer),
         new PreviewScenario(
             "water-and-oil",
             "Water + oil",
@@ -603,8 +601,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         simulationRoot.sizeDelta = contentRoot.rect.size;
 
         var scenario = Scenarios[selectedScenarioIndex];
-        var isJunctionReplay = scenario.Placement
-            == ScenarioPlacement.AngledOpeningWallJunction;
+        var isSingleAngledContainer = scenario.Placement
+            == ScenarioPlacement.SingleAngledContainer;
         var receiverSprite = LoadContainerSprite(scenario.ReceiverSpriteName);
         var sourceSprite = LoadContainerSprite(scenario.SourceSpriteName);
         var receiverBoundary = scenario.ReceiverBoundaryOverride
@@ -640,7 +638,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceTransform.localScale = Vector3.one * scenario.SourceScaleOverride;
         }
 
-        if (isJunctionReplay)
+        if (isSingleAngledContainer)
         {
             var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
             var sourceArea = EstimateArea(sourceBoundary.WallCenterlinePoints);
@@ -658,6 +656,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             receiverTransform.localScale =
                 Vector3.one * LiquidContainerLayout.ContainerScale;
             sourceTransform.localScale = Vector3.one * exactSourceScale;
+            // LiquidSimulation requires two slots; only the soup container is shown.
+            receiverTransform.anchoredPosition = Vector2.one * 10000f;
+            receiverTransform.GetComponent<Image>().enabled = false;
         }
 
         receiverTransform.localRotation = Quaternion.Euler(
@@ -668,14 +669,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             0f,
             0f,
             scenario.SourceRotationDegrees);
-        if (isJunctionReplay)
+        if (isSingleAngledContainer)
         {
-            PositionAngledOpeningWallJunction(
-                simulationRoot,
-                receiverTransform,
-                receiverBoundary,
-                sourceTransform,
-                sourceBoundary);
+            sourceTransform.anchoredPosition = Vector2.zero;
         }
         else if (scenario.UsesFunnelWalls)
         {
@@ -709,11 +705,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 sourceTransform,
                 sourceBoundary);
         }
-        fitScale = LiquidContainerLayout.GetFitScale(
-            contentRoot,
-            simulationRoot,
-            receiverTransform,
-            sourceTransform);
+        fitScale = isSingleAngledContainer
+            ? LiquidContainerLayout.GetFitScale(contentRoot, simulationRoot, sourceTransform)
+            : LiquidContainerLayout.GetFitScale(
+                contentRoot,
+                simulationRoot,
+                receiverTransform,
+                sourceTransform);
         zoomFactor = 1f;
         simulationRoot.localScale = Vector3.one * EffectiveScale;
 
@@ -775,10 +773,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             moldRingWidthVariation,
             moldCircleCoverage);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
-        if (isJunctionReplay)
+        if (isSingleAngledContainer)
         {
-            ReplayAngledOpeningWallJunction(sourceTransform);
-            LogAngledOpeningWallJunctionState(receiverTransform, sourceTransform);
+            LogAngledSingleContainerState(sourceTransform);
         }
 
         lastContentSize = contentRoot.rect.size;
@@ -918,86 +915,25 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
     }
 
-    private static void PositionAngledOpeningWallJunction(
-        RectTransform root,
-        RectTransform receiver,
-        ContainerBoundaryData receiverBoundary,
-        RectTransform source,
-        ContainerBoundaryData sourceBoundary)
-    {
-        source.localRotation = Quaternion.Euler(0f, 0f, -20f);
-        var sourceOpeningEndpoint = (Vector2)root.InverseTransformPoint(
-            source.TransformPoint(
-                sourceBoundary.WallCenterlinePoints[
-                    sourceBoundary.WallCenterlinePoints.Length - 1]));
-        var receiverWallEndpoint = (Vector2)root.InverseTransformPoint(
-            receiver.TransformPoint(receiverBoundary.WallCenterlinePoints[0]));
-        receiver.anchoredPosition += sourceOpeningEndpoint - receiverWallEndpoint;
-        source.localRotation = Quaternion.identity;
-    }
-
-    private void ReplayAngledOpeningWallJunction(RectTransform source)
-    {
-        for (var frame = 1; frame <= JunctionReplayCaptureFrame; frame++)
-        {
-            if (frame <= JunctionReplayRotationFrames)
-            {
-                source.localRotation = Quaternion.Euler(
-                    0f,
-                    0f,
-                    Mathf.Lerp(
-                        0f,
-                        -20f,
-                        frame / (float)JunctionReplayRotationFrames));
-                liquidSimulation.RefreshContainerGeometry(source);
-            }
-
-            liquidSimulation.Tick(JunctionReplayDeltaTime);
-        }
-
-        paused = true;
-        if (pauseButton)
-        {
-            var label = pauseButton.GetComponentInChildren<Text>();
-            if (label)
-            {
-                label.text = "Resume";
-            }
-        }
-    }
-
-    private void LogAngledOpeningWallJunctionState(
-        RectTransform receiver,
-        RectTransform source)
+    private void LogAngledSingleContainerState(RectTransform source)
     {
         if (!liquidSimulation.TryGetPreviewDropState(
-                144,
-                out var firstDropPosition,
-                out var firstDropVelocity)
-            || !liquidSimulation.TryGetPreviewDropState(
-                185,
-                out var secondDropPosition,
-                out var secondDropVelocity))
+                1,
+                out var dropPosition,
+                out var dropVelocity))
         {
             throw new InvalidOperationException(
-                "The junction replay did not produce the captured drop IDs 144 and 185.");
+                "The angled single-container scenario did not seed its expected drop.");
         }
 
         Debug.Log(
-            $"[TruePreview] Junction replay step={JunctionReplayCaptureFrame} "
-            + $"time={JunctionReplayCaptureFrame * JunctionReplayDeltaTime:F3}s "
-            + "coordinateSpace=root-local "
-            + $"receiverPosition=({receiver.anchoredPosition.x:F3},"
-            + $"{receiver.anchoredPosition.y:F3}) "
-            + $"receiverRotation={Mathf.DeltaAngle(0f, receiver.localEulerAngles.z):F3}deg "
-            + $"receiverScale=({receiver.localScale.x:F3},{receiver.localScale.y:F3}) "
+            "[TruePreview] Angled single-container initial state coordinateSpace=root-local "
             + $"sourcePosition=({source.anchoredPosition.x:F3},{source.anchoredPosition.y:F3}) "
             + $"sourceRotation={Mathf.DeltaAngle(0f, source.localEulerAngles.z):F3}deg "
             + $"sourceScale=({source.localScale.x:F3},{source.localScale.y:F3}) "
-            + $"drop144=({firstDropPosition.x:F3},{firstDropPosition.y:F3}) "
-            + $"velocity=({firstDropVelocity.x:F3},{firstDropVelocity.y:F3}) "
-            + $"drop185=({secondDropPosition.x:F3},{secondDropPosition.y:F3}) "
-            + $"velocity=({secondDropVelocity.x:F3},{secondDropVelocity.y:F3}).");
+            + $"dropId=1 position=({dropPosition.x:F3},{dropPosition.y:F3}) "
+            + $"velocity=({dropVelocity.x:F3},{dropVelocity.y:F3}) "
+            + "volume=2ml.");
     }
 
     private Vector2[] CreateFunnelWalls(
@@ -1244,15 +1180,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         liquidSimulation.GetContainerLiquidAmounts(liquidAmounts);
         var scenario = Scenarios[selectedScenarioIndex];
+        var isSingleAngledContainer = scenario.Placement
+            == ScenarioPlacement.SingleAngledContainer;
         receiverAmountText.text =
             $"RECEIVER   {liquidAmounts[0]:F0} ml / {scenario.ReceiverCapacity:F0} ml";
-        sourceAmountText.text =
-            $"SOURCE   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml";
+        receiverAmountText.gameObject.SetActive(!isSingleAngledContainer);
+        sourceAmountText.text = isSingleAngledContainer
+            ? $"CONTAINER   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml"
+            : $"SOURCE   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml";
+        var liquidDescription = isSingleAngledContainer
+            ? $"{scenario.SourceLiquid.Name} in tilted container"
+            : $"{GetLiquidNames(scenario.SourceLiquid, scenario.SourceSecondaryAmount, scenario.SourceSecondaryLiquid)}"
+                + $" -> {GetLiquidNames(scenario.ReceiverLiquid, scenario.ReceiverSecondaryAmount, scenario.ReceiverSecondaryLiquid)}";
         statusText.text =
             $"{selectedScenarioIndex + 1}/{Scenarios.Length}  {scenario.Name}  "
-            + $"{GetLiquidNames(scenario.SourceLiquid, scenario.SourceSecondaryAmount, scenario.SourceSecondaryLiquid)}"
-            + $" -> {GetLiquidNames(scenario.ReceiverLiquid, scenario.ReceiverSecondaryAmount, scenario.ReceiverSecondaryLiquid)}  "
-            + $"|  {liquidSimulation.Count} liquid units";
+            + $"{liquidDescription}  |  {liquidSimulation.Count} liquid units";
         scenarioDescriptionText.text = scenario.Description;
 
         if (paused)
@@ -1288,9 +1230,69 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private static int LoadSelectedScenarioIndex()
     {
+        var requestedScenarioId = Environment.GetEnvironmentVariable(
+            "TRUE_PREVIEW_SCENARIO");
+        if (!string.IsNullOrWhiteSpace(requestedScenarioId))
+        {
+            for (var index = 0; index < Scenarios.Length; index++)
+            {
+                if (string.Equals(
+                        Scenarios[index].Id,
+                        requestedScenarioId,
+                        StringComparison.Ordinal))
+                {
+                    return index;
+                }
+            }
+
+            throw new ArgumentException(
+                $"Unknown TruePreview scenario '{requestedScenarioId}'.");
+        }
+
+        var arguments = Environment.GetCommandLineArgs();
+        for (var argumentIndex = 0; argumentIndex < arguments.Length; argumentIndex++)
+        {
+            if (!string.Equals(
+                    arguments[argumentIndex],
+                    "-truePreviewScenario",
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (argumentIndex + 1 >= arguments.Length)
+            {
+                throw new ArgumentException(
+                    "The -truePreviewScenario argument requires a scenario ID.");
+            }
+
+            var commandLineScenarioId = arguments[argumentIndex + 1];
+            for (var index = 0; index < Scenarios.Length; index++)
+            {
+                if (string.Equals(
+                        Scenarios[index].Id,
+                        commandLineScenarioId,
+                        StringComparison.Ordinal))
+                {
+                    return index;
+                }
+            }
+
+            throw new ArgumentException(
+                $"Unknown TruePreview scenario '{commandLineScenarioId}'.");
+        }
+
         var savedScenarioId = PlayerPrefs.GetString(
             SelectedScenarioPreference,
-            Scenarios[0].Id);
+            SingleAngledDropScenarioId);
+        if (string.Equals(
+                savedScenarioId,
+                PreviousJunctionScenarioId,
+                StringComparison.Ordinal))
+        {
+            savedScenarioId = SingleAngledDropScenarioId;
+        }
+
         for (var index = 0; index < Scenarios.Length; index++)
         {
             if (string.Equals(
@@ -1302,7 +1304,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             }
         }
 
-        return 0;
+        for (var index = 0; index < Scenarios.Length; index++)
+        {
+            if (string.Equals(
+                    Scenarios[index].Id,
+                    SingleAngledDropScenarioId,
+                    StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"Default preview scenario '{SingleAngledDropScenarioId}' is missing.");
     }
 
     private void TogglePause()
@@ -2330,7 +2344,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         NestedContainers,
         SourceAboveReceiver,
         ReceiverPartiallySubmerged,
-        AngledOpeningWallJunction
+        SingleAngledContainer
     }
 }
 }
