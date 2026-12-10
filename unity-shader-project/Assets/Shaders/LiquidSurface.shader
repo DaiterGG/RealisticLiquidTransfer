@@ -582,7 +582,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         float3(0.38, 0.19, 0.055),
                         edgeShade * 0.65);
                     float radialOpacity = 1.0
-                        - smoothstep(0.0, 1.0, radius) * 0.65;
+                        - smoothstep(0.0, 1.0, radius);
                     float4 ballResult = float4(
                         ballColor,
                         saturate(input.color.a) * coverage * radialOpacity);
