@@ -348,6 +348,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private RectTransform[] containerTransforms;
     private ContainerBoundaryData[] containerBoundaries;
     private ContainerRotationState[] containerRotationStates;
+    private TruePreviewWallOverlay wallDebugOverlay;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private LiquidSimulation liquidSimulation;
@@ -361,6 +362,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text moldCircleCoverageValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
+    private Button wallDebugButton;
     private float fitScale;
     private float zoomFactor = 1f;
     private float amountRefreshTimer;
@@ -371,6 +373,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private int selectedScenarioIndex;
     private bool paused;
     private bool surfaceShaderRequested = true;
+    private bool wallDebugVisible = true;
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
@@ -550,11 +553,18 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(255f, -94f),
             new Vector2(510f, 28f),
             TextAnchor.MiddleCenter);
+        wallDebugButton = CreateButton(
+            header,
+            "Walls: ON",
+            new Vector2(690f, -94f),
+            ToggleWallDebug,
+            new Vector2(150f, 36f),
+            13);
 
         CreateText(
             footer,
             "Help",
-            "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause",
+            "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause     B: walls",
             15,
             new Color(0.76f, 0.84f, 0.9f),
             new Vector2(0f, 108f),
@@ -734,6 +744,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new ContainerRotationState(),
             new ContainerRotationState()
         };
+        var wallOverlayObject = new GameObject(
+            "WallDebugOverlay",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(TruePreviewWallOverlay));
+        var wallOverlayRect = wallOverlayObject.GetComponent<RectTransform>();
+        wallOverlayRect.SetParent(simulationRoot, false);
+        wallOverlayRect.anchorMin = Vector2.zero;
+        wallOverlayRect.anchorMax = Vector2.one;
+        wallOverlayRect.offsetMin = Vector2.zero;
+        wallOverlayRect.offsetMax = Vector2.zero;
+        wallDebugOverlay = wallOverlayObject.GetComponent<TruePreviewWallOverlay>();
+        wallDebugOverlay.Configure(containerTransforms, containerBoundaries, wallDebugVisible);
 
         liquidSimulation = new LiquidSimulation(
             simulationRoot,
@@ -1027,6 +1050,28 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         else if (Input.GetKeyDown(KeyCode.Space))
         {
             TogglePause();
+        }
+        else if (Input.GetKeyDown(KeyCode.B))
+        {
+            ToggleWallDebug();
+        }
+    }
+
+    private void ToggleWallDebug()
+    {
+        wallDebugVisible = !wallDebugVisible;
+        if (wallDebugButton)
+        {
+            var label = wallDebugButton.GetComponentInChildren<Text>();
+            if (label)
+            {
+                label.text = wallDebugVisible ? "Walls: ON" : "Walls: OFF";
+            }
+        }
+
+        if (wallDebugOverlay)
+        {
+            wallDebugOverlay.SetVisible(wallDebugVisible);
         }
     }
 
