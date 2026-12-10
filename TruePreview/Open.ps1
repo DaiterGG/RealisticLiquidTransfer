@@ -16,6 +16,8 @@ $streamingAssetsDirectory = Join-Path $PSScriptRoot 'Assets\StreamingAssets'
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
+    'LiquidSimulation.ContainerShape.cs',
+    'LiquidSimulation.Geometry.cs',
     'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',
