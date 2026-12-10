@@ -15,6 +15,8 @@ internal sealed partial class LiquidSimulation
     private readonly int[] wallSegmentStartIndices = new int[MaximumDrops * 2];
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
     private readonly Vector2[] containerMovementStartPositions = new Vector2[MaximumDrops];
+    private readonly Vector2[] containerWallCorrectionDisplacements = new Vector2[MaximumDrops];
+    private readonly Vector2[] containerWallVelocityChanges = new Vector2[MaximumDrops];
     private readonly byte[] containerMovementAssignments = new byte[MaximumDrops];
     private readonly byte[] dropCollisionGroupByMembership = new byte[4];
     private readonly byte[] dropCollisionGroupByDrop = new byte[MaximumDrops];
@@ -118,6 +120,8 @@ internal sealed partial class LiquidSimulation
 
     private void Step(float deltaTime)
     {
+        Array.Clear(containerWallCorrectionDisplacements, 0, count);
+        Array.Clear(containerWallVelocityChanges, 0, count);
         AdvanceDensitySwaps(deltaTime);
         foreach (var container in containers)
         {
@@ -174,7 +178,10 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            velocities[drop] = (positions[drop] - previousPositions[drop]) / deltaTime;
+            velocities[drop] = (positions[drop]
+                - previousPositions[drop]
+                - containerWallCorrectionDisplacements[drop]) / deltaTime
+                + containerWallVelocityChanges[drop];
         }
 
         ResolveDropContactVelocities();
@@ -1451,13 +1458,16 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
+            containerWallCorrectionDisplacements[drop] += correctedPosition - position;
             positions[drop] = correctedPosition;
+            var velocityBeforeWallResponse = velocities[drop];
             var velocityIntoWall = Vector2.Dot(velocities[drop], normal);
             if (velocityIntoWall < 0f)
             {
                 velocities[drop] -= normal * velocityIntoWall;
                 velocities[drop] *= 0.995f;
             }
+            containerWallVelocityChanges[drop] += velocities[drop] - velocityBeforeWallResponse;
         }
     }
 
@@ -1544,6 +1554,7 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
+            containerWallCorrectionDisplacements[drop] += correctedPosition - position;
             positions[drop] = correctedPosition;
             var collisionDirection = (correctedPosition - position).normalized;
             if (collisionDirection.sqrMagnitude <= Mathf.Epsilon)
@@ -1551,12 +1562,14 @@ internal sealed partial class LiquidSimulation
                 collisionDirection = correctionDirection;
             }
 
+            var velocityBeforeWallResponse = velocities[drop];
             var velocityIntoWall = Vector2.Dot(velocities[drop], collisionDirection);
             if (velocityIntoWall < 0f)
             {
                 velocities[drop] -= collisionDirection * velocityIntoWall;
                 velocities[drop] *= 0.995f;
             }
+            containerWallVelocityChanges[drop] += velocities[drop] - velocityBeforeWallResponse;
         }
     }
 
