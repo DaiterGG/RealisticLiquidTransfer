@@ -530,25 +530,79 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 if (_BubbleMode > 3.5)
                 {
                     float2 position = input.uv * 2.0 - 1.0;
+                    float radius = length(position);
+                    float sphereSeed = input.color.r;
+                    float angle = atan2(position.y, position.x);
+                    float edgeNoise = sin(angle * 6.0 + sphereSeed * 6.28318) * 0.012
+                        + sin(angle * 11.0 - sphereSeed * 9.0) * 0.006;
+                    float edgeRadius = 0.96 + edgeNoise;
                     float coverage = 1.0 - smoothstep(
-                        0.82,
-                        1.0,
-                        dot(position, position));
-                    float4 circleResult = float4(
-                        0.0,
-                        0.0,
-                        0.0,
+                        edgeRadius - 0.04,
+                        edgeRadius + 0.01,
+                        radius);
+
+                    float2 speckleGrid = position * 28.0 + sphereSeed * 31.7;
+                    float2 speckleCell = floor(speckleGrid);
+                    float2 speckleLocal = frac(speckleGrid) - 0.5;
+                    float speckleSeed = hashDirtyWaterCell(
+                        speckleCell + sphereSeed * 17.0);
+                    float2 speckleCenter = float2(
+                        hashDirtyWaterCell(speckleCell + 13.1 + sphereSeed),
+                        hashDirtyWaterCell(speckleCell + 29.7 - sphereSeed)) - 0.5;
+                    float speckleRadius = lerp(
+                        0.07,
+                        0.2,
+                        hashDirtyWaterCell(speckleCell + 47.3));
+                    float speckles = 1.0 - smoothstep(
+                        speckleRadius * 0.55,
+                        speckleRadius,
+                        length(speckleLocal - speckleCenter));
+                    speckles *= step(0.8, speckleSeed);
+
+                    float mottle = getMoldValueNoise(
+                        position * 15.0 + sphereSeed * 37.0);
+                    float fineGrain = getMoldValueNoise(
+                        position * 55.0 - sphereSeed * 13.0);
+                    float3 baseColor = lerp(
+                        float3(0.79, 0.7, 0.56),
+                        float3(0.98, 0.94, 0.84),
+                        0.55 + mottle * 0.4);
+                    float3 fleckColor = lerp(
+                        float3(0.52, 0.34, 0.18),
+                        float3(0.72, 0.53, 0.32),
+                        hashDirtyWaterCell(float2(sphereSeed * 91.0, 7.3)));
+                    float3 sphereColor = lerp(
+                        baseColor,
+                        fleckColor,
+                        speckles * 0.82);
+                    sphereColor *= 0.96 + fineGrain * 0.08;
+
+                    float depth = sqrt(max(1.0 - dot(position, position), 0.0));
+                    float3 normal = normalize(float3(-position, depth));
+                    float3 lightDirection = normalize(float3(-0.45, 0.7, 0.8));
+                    float diffuse = 0.42 + 0.58
+                        * max(dot(normal, lightDirection), 0.0);
+                    float3 viewDirection = float3(0.0, 0.0, 1.0);
+                    float3 halfDirection = normalize(lightDirection + viewDirection);
+                    float highlight = pow(
+                        max(dot(normal, halfDirection), 0.0),
+                        28.0) * 0.14;
+                    float edgeShade = smoothstep(0.35, edgeRadius, radius) * 0.12;
+                    sphereColor = sphereColor * diffuse * (1.0 - edgeShade)
+                        + highlight;
+                    float4 sphereResult = float4(
+                        sphereColor,
                         saturate(input.color.a) * coverage);
 
                     #ifdef UNITY_UI_CLIP_RECT
-                    circleResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    sphereResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
                     #endif
 
                     #ifdef UNITY_UI_ALPHACLIP
-                    clip(circleResult.a - 0.001);
+                    clip(sphereResult.a - 0.001);
                     #endif
 
-                    return circleResult;
+                    return sphereResult;
                 }
 
                 if (_BubbleMode > 2.5)

@@ -38,6 +38,7 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] cerealPositions = new Vector2[MaximumDrops];
     private readonly float[] cerealRadii = new float[MaximumDrops];
     private readonly float[] cerealAlphas = new float[MaximumDrops];
+    private readonly float[] cerealVariations = new float[MaximumDrops];
     private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
     private float moldCircleCoverage = 0.25f;
     private LiquidSurfaceGraphic surfaceGraphic;
@@ -718,8 +719,10 @@ internal sealed partial class LiquidSimulation
 
             var dropRadius = dropRadii[drop];
             cerealPositions[drop] = GetDensitySwapVisualPosition(drop);
-            cerealRadii[drop] = dropRadius * 0.35f;
+            cerealRadii[drop] = dropRadius * 0.52f;
             cerealAlphas[drop] = 1f;
+            cerealVariations[drop] = HashToUnit(
+                unchecked((uint)dropIds[drop]) ^ 0x87A3C59Du);
         }
 
         var screenCenter = new Vector2(
@@ -735,7 +738,8 @@ internal sealed partial class LiquidSimulation
                 cerealAlphas,
                 start,
                 length,
-                screenCenter);
+                screenCenter,
+                cerealVariations);
         }
     }
 
