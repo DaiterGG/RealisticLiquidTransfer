@@ -16,6 +16,7 @@ internal sealed class BoundaryEditorForm : Form
     private readonly NumericUpDown openingY = CreateNumber();
     private readonly NumericUpDown openingWidth = CreateNumber();
     private readonly Label status = new Label();
+    private readonly Label zoomStatus = new Label();
     private string[] spritePaths = Array.Empty<string>();
     private BoundaryDocument document;
     private Bitmap spriteBitmap;
@@ -42,11 +43,17 @@ internal sealed class BoundaryEditorForm : Form
         };
         var saveButton = new Button { Text = "Save", AutoSize = true };
         var resetButton = new Button { Text = "Reset to generated", AutoSize = true };
+        var zoomOutButton = new Button { Text = "Zoom -", AutoSize = true };
+        var zoomInButton = new Button { Text = "Zoom +", AutoSize = true };
+        var fitButton = new Button { Text = "Fit", AutoSize = true };
         openingEnabled.Text = "Opening";
         openingEnabled.AutoSize = true;
         openingEnabled.Padding = new Padding(4, 6, 0, 0);
         commands.Controls.Add(saveButton);
         commands.Controls.Add(resetButton);
+        commands.Controls.Add(zoomOutButton);
+        commands.Controls.Add(zoomInButton);
+        commands.Controls.Add(fitButton);
         commands.Controls.Add(openingEnabled);
         AddNumberField(commands, "X", openingX);
         AddNumberField(commands, "Y", openingY);
@@ -54,6 +61,9 @@ internal sealed class BoundaryEditorForm : Form
         status.AutoSize = true;
         status.Padding = new Padding(8, 8, 0, 0);
         commands.Controls.Add(status);
+        zoomStatus.AutoSize = true;
+        zoomStatus.Padding = new Padding(2, 8, 0, 0);
+        commands.Controls.Add(zoomStatus);
 
         var split = new SplitContainer
         {
@@ -83,12 +93,16 @@ internal sealed class BoundaryEditorForm : Form
 
         spriteList.SelectedIndexChanged += (_, _) => SelectSprite();
         canvas.DocumentChanged += (_, _) => MarkDirty();
+        canvas.ZoomChanged += (_, _) => UpdateZoomStatus();
         openingEnabled.CheckedChanged += (_, _) => UpdateOpeningSettings();
         openingX.ValueChanged += (_, _) => UpdateOpeningSettings();
         openingY.ValueChanged += (_, _) => UpdateOpeningSettings();
         openingWidth.ValueChanged += (_, _) => UpdateOpeningSettings();
         saveButton.Click += (_, _) => SaveCurrent();
         resetButton.Click += (_, _) => ResetCurrent();
+        zoomOutButton.Click += (_, _) => canvas.ZoomOut();
+        zoomInButton.Click += (_, _) => canvas.ZoomIn();
+        fitButton.Click += (_, _) => canvas.FitToView();
         FormClosing += (_, _) => SaveCurrent();
 
         if (spritePaths.Length > 0)
@@ -263,6 +277,11 @@ internal sealed class BoundaryEditorForm : Form
         status.Text = "Unsaved changes";
     }
 
+    private void UpdateZoomStatus()
+    {
+        zoomStatus.Text = $"{canvas.ZoomPercentage}%";
+    }
+
     private static decimal ClampNumber(float value)
     {
         if (float.IsNaN(value) || float.IsInfinity(value))
@@ -289,18 +308,28 @@ internal sealed class BoundaryCanvas : Control
 {
     private const float PointHitRadius = 11f;
     private const float SegmentHitRadius = 9f;
+    private const float MinimumZoom = 0.25f;
+    private const float MaximumZoom = 8f;
     private Bitmap sprite;
     private BoundaryDocument document;
     private RectangleF imageRectangle;
     private float imageScale = 1f;
+    private float zoomFactor = 1f;
+    private PointF panOffset;
     private int draggingPoint = -1;
+    private bool isPanning;
+    private Point lastPanPosition;
 
     internal event EventHandler DocumentChanged;
+    internal event EventHandler ZoomChanged;
+    internal int ZoomPercentage => (int)Math.Round(zoomFactor * 100f);
 
     internal BoundaryCanvas()
     {
         DoubleBuffered = true;
         BackColor = Color.FromArgb(48, 48, 48);
+        TabStop = true;
+        SetStyle(ControlStyles.Selectable, true);
         SetStyle(ControlStyles.ResizeRedraw, true);
     }
 
@@ -308,7 +337,42 @@ internal sealed class BoundaryCanvas : Control
     {
         sprite = bitmap;
         document = boundary;
+        zoomFactor = 1f;
+        panOffset = PointF.Empty;
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
+    }
+
+    internal void ZoomIn()
+    {
+        ZoomAt(zoomFactor * 1.25f, new Point(ClientSize.Width / 2, ClientSize.Height / 2));
+    }
+
+    internal void ZoomOut()
+    {
+        ZoomAt(zoomFactor / 1.25f, new Point(ClientSize.Width / 2, ClientSize.Height / 2));
+    }
+
+    internal void FitToView()
+    {
+        zoomFactor = 1f;
+        panOffset = PointF.Empty;
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        Focus();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ZoomAt(
+            zoomFactor * (e.Delta > 0 ? 1.2f : 1f / 1.2f),
+            e.Location);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -321,9 +385,7 @@ internal sealed class BoundaryCanvas : Control
 
         var graphics = e.Graphics;
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        imageScale = Math.Min(
-            (float)ClientSize.Width / sprite.Width,
-            (float)ClientSize.Height / sprite.Height);
+        imageScale = GetFitScale() * zoomFactor;
         if (imageScale <= 0f)
         {
             return;
@@ -332,8 +394,8 @@ internal sealed class BoundaryCanvas : Control
         var imageWidth = sprite.Width * imageScale;
         var imageHeight = sprite.Height * imageScale;
         imageRectangle = new RectangleF(
-            (ClientSize.Width - imageWidth) * 0.5f,
-            (ClientSize.Height - imageHeight) * 0.5f,
+            (ClientSize.Width - imageWidth) * 0.5f + panOffset.X,
+            (ClientSize.Height - imageHeight) * 0.5f + panOffset.Y,
             imageWidth,
             imageHeight);
         DrawCheckerboard(graphics);
@@ -378,7 +440,20 @@ internal sealed class BoundaryCanvas : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (sprite == null || document == null || !imageRectangle.Contains(e.Location))
+        if (sprite == null || document == null)
+        {
+            return;
+        }
+
+        if (e.Button == MouseButtons.Middle)
+        {
+            isPanning = true;
+            lastPanPosition = e.Location;
+            Capture = true;
+            return;
+        }
+
+        if (!imageRectangle.Contains(e.Location))
         {
             return;
         }
@@ -431,6 +506,15 @@ internal sealed class BoundaryCanvas : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (isPanning && Capture)
+        {
+            panOffset.X += e.X - lastPanPosition.X;
+            panOffset.Y += e.Y - lastPanPosition.Y;
+            lastPanPosition = e.Location;
+            Invalidate();
+            return;
+        }
+
         if (draggingPoint < 0 || document?.Points == null || !Capture)
         {
             return;
@@ -446,6 +530,13 @@ internal sealed class BoundaryCanvas : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Middle)
+        {
+            isPanning = false;
+            Capture = false;
+            return;
+        }
+
         if (e.Button == MouseButtons.Left)
         {
             draggingPoint = -1;
@@ -517,6 +608,33 @@ internal sealed class BoundaryCanvas : Control
         return new PointF(
             imageRectangle.Left + imageX * imageScale,
             imageRectangle.Top + imageY * imageScale);
+    }
+
+    private void ZoomAt(float requestedZoom, Point anchor)
+    {
+        if (sprite == null || imageScale <= 0f)
+        {
+            return;
+        }
+
+        var imageAnchorX = (anchor.X - imageRectangle.Left) / imageScale;
+        var imageAnchorY = (anchor.Y - imageRectangle.Top) / imageScale;
+        zoomFactor = Math.Max(MinimumZoom, Math.Min(MaximumZoom, requestedZoom));
+        imageScale = GetFitScale() * zoomFactor;
+        var centeredLeft = (ClientSize.Width - sprite.Width * imageScale) * 0.5f;
+        var centeredTop = (ClientSize.Height - sprite.Height * imageScale) * 0.5f;
+        panOffset = new PointF(
+            anchor.X - imageAnchorX * imageScale - centeredLeft,
+            anchor.Y - imageAnchorY * imageScale - centeredTop);
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
+    private float GetFitScale()
+    {
+        return Math.Min(
+            (float)ClientSize.Width / sprite.Width,
+            (float)ClientSize.Height / sprite.Height);
     }
 
     private PointF ToImage(Point screenPoint)

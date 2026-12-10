@@ -8,6 +8,8 @@ edits are reopened automatically the next time that sprite is selected.
 - Left-click empty space to add a connected wall point. Click near a wall segment
   to insert a point there.
 - Drag a point to move it; right-click a point to remove it.
+- Use the **Zoom -** / **Zoom +** buttons or mouse wheel to zoom, **Fit** to
+  reset the view, and middle-drag to pan.
 - Set the opening toggle, center (`X`, `Y`) and width in source-image pixels.
 - Use **Reset to generated** to restore the automatic outline, and **Save** to
   write the edit.
