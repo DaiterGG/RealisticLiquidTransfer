@@ -5,9 +5,26 @@ namespace RealisticLiquidTransfer;
 
 internal static class ContainerMovementSystem
 {
+    internal const float DefaultMaximumDragLeashDistance = 48f;
     private const int MaximumSlideContacts = 3;
     private const int ContactNormalSamples = 16;
     private const float ContactNormalProbeDistance = ContainerShapeCollision.MovementStep * 2f;
+
+    internal static bool TryMove(
+        RectTransform transform,
+        Vector2 targetPosition,
+        Func<bool> wouldOverlap,
+        out Vector2 lastNonOverlappingPosition,
+        out Vector2 firstOverlappingPosition)
+    {
+        return TryMove(
+            transform,
+            targetPosition,
+            wouldOverlap,
+            DefaultMaximumDragLeashDistance,
+            out lastNonOverlappingPosition,
+            out firstOverlappingPosition);
+    }
 
     internal static bool TryMove(
         RectTransform transform,
