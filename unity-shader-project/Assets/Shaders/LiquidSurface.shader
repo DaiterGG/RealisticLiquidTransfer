@@ -711,6 +711,10 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                 float4 result = float4(
                     liquidColor.rgb,
                     input.color.a * liquidColor.a * step(0.5, density));
+                if (surfaceEffects.z > 0.5)
+                {
+                    result.rgb = float3(1.0, 1.0, 1.0);
+                }
 
                 if (materialFlags.x > 0.5)
                 {
@@ -792,6 +796,24 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                                 waveHeight);
                         }
                     }
+                }
+
+                if (surfaceEffects.z > 0.5)
+                {
+                    float4 flowCoordinates = tex2D(_WaterFlowField, uv);
+                    float2 materialUV = flowCoordinates.z > 0.5
+                        ? flowCoordinates.xy
+                        : uv;
+                    materialUV = getLiquidSurfaceCoordinates(
+                        materialUV,
+                        firstLiquid);
+                    float cerealGrains = getDirtyWaterParticleMask(
+                        materialUV,
+                        1.0);
+                    result.rgb = lerp(
+                        result.rgb,
+                        float3(0.01, 0.01, 0.01),
+                        cerealGrains);
                 }
 
                 #ifdef UNITY_UI_CLIP_RECT

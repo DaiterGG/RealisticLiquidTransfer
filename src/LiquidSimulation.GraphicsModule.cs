@@ -422,6 +422,10 @@ internal sealed partial class LiquidSimulation
                 liquidIds[type],
                 "mold",
                 StringComparison.OrdinalIgnoreCase);
+            var isCereal = string.Equals(
+                liquidIds[type],
+                "cereal",
+                StringComparison.OrdinalIgnoreCase);
             palettePixels[paletteWidth + type] = new Color(
                 isMercury ? 1f : 0f,
                 isMold ? 1f : 0f,
@@ -430,7 +434,7 @@ internal sealed partial class LiquidSimulation
             palettePixels[paletteWidth * 2 + type] = new Color(
                 particleOpacity,
                 waveOpacity,
-                0f,
+                isCereal ? 1f : 0f,
                 0f);
         }
 
