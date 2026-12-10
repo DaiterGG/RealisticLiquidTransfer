@@ -717,8 +717,7 @@ internal sealed partial class LiquidSimulation
             }
 
             var dropRadius = dropRadii[drop];
-            cerealPositions[drop] = GetDensitySwapVisualPosition(drop)
-                + new Vector2(dropRadius * 0.68f, 0f);
+            cerealPositions[drop] = GetDensitySwapVisualPosition(drop);
             cerealRadii[drop] = dropRadius * 0.35f;
             cerealAlphas[drop] = 1f;
         }
