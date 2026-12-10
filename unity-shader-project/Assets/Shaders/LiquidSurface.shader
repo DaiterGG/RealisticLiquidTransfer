@@ -581,9 +581,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         ballColor,
                         float3(0.38, 0.19, 0.055),
                         edgeShade * 0.65);
+                    float radialOpacity = 1.0
+                        - smoothstep(0.0, 1.0, radius) * 0.65;
                     float4 ballResult = float4(
                         ballColor,
-                        saturate(input.color.a) * coverage);
+                        saturate(input.color.a) * coverage * radialOpacity);
 
                     #ifdef UNITY_UI_CLIP_RECT
                     ballResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
