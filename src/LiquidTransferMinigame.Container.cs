@@ -9,8 +9,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
-    private const float MaximumDragLeashDistance =
-        ContainerMovementSystem.DefaultMaximumDragLeashDistance;
     private const float MinimumDisplayContainerCapacity = 100f;
     private const float MaximumDisplayContainerCapacity = 1000f;
     private const float DisplayContainerCapacityPadding = 100f;
@@ -307,7 +305,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             transform,
             targetPosition,
             () => WouldOverlap(visual),
-            MaximumDragLeashDistance,
+            ContainerDragLeashSetting.Value,
             out var lastNonOverlappingPosition,
             out var firstOverlappingPosition);
         if (encounteredOverlap)
