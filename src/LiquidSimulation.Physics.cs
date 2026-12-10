@@ -1435,13 +1435,6 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            if (container.HasOpening
-                && ((nearestPoint - container.OpeningStart).sqrMagnitude <= radius * radius
-                    || (nearestPoint - container.OpeningEnd).sqrMagnitude <= radius * radius))
-            {
-                continue;
-            }
-
             var normal = new Vector2(-nearestSegment.y, nearestSegment.x).normalized;
             if (!container.Contains(nearestPoint + normal * 0.1f))
             {
