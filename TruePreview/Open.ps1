@@ -21,6 +21,7 @@ $sourceFiles = @(
     'LiquidSimulation.Geometry.cs',
     'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
+    'LiquidSimulation.MultiContainer.cs',
     'LiquidSimulation.GraphicsModule.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
