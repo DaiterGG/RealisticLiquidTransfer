@@ -90,6 +90,18 @@ public static class LiquidSimulationDiagnosticsRunner
         "water-bottle-self-drain";
     private const string AngledCupOpeningDwellScenario =
         "angled-cup-opening-dwell";
+    private const string ThreeContainerThirdOwnershipScenario =
+        "three-container-third-ownership-physics";
+    private const string ThreeContainerOwnerAccountingScenario =
+        "three-container-owner-accounting";
+    private const string ThreeContainerCarryScenario =
+        "three-container-third-container-carry";
+    private const float ThreeContainerMaximumFrameMovement = 2f;
+    private const float ThreeContainerMaximumSourceRelativeDrift = 15f;
+    private const float ThreeContainerMaximumTrackedSpeed = 35f;
+    private const float ThreeContainerOwnerSwitchMaximumFrameMovement = 600f;
+    private const float ThreeContainerOwnerSwitchMaximumSourceRelativeDrift = 600f;
+    private const float ThreeContainerOwnerSwitchMaximumTrackedSpeed = 400f;
     // Test 1: 5000 ml minibarrel source, upright empty water-bottle receiver.
     private const int MiniBarrelSourceUprightBottleTestNumber = 1;
     private const string MiniBarrelSourceUprightBottleScenario =
@@ -110,6 +122,14 @@ public static class LiquidSimulationDiagnosticsRunner
         try
         {
             var scenario = GetArgument("-scenario");
+            if (scenario == ThreeContainerThirdOwnershipScenario
+                || scenario == ThreeContainerOwnerAccountingScenario
+                || scenario == ThreeContainerCarryScenario)
+            {
+                RunThreeContainerScenario(scenario);
+                return;
+            }
+
             if (scenario == SyringeCenterBottleScenario)
             {
                 RunSyringeCenterBottleIntakeScenario();
@@ -3531,6 +3551,347 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(
                 "PASS: same-assignment pairs collided in outer, sub-container, and outside "
                 + "groups; cross-assignment pairs did not collide.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static void RunThreeContainerScenario(string scenario)
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            if (string.IsNullOrWhiteSpace(logPath))
+            {
+                throw new ArgumentException("Expected a diagnostic-log argument.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine($"Scenario '{scenario}' started at {DateTime.Now:O}.");
+
+            var viewportSize = new Vector2(1920f, 1080f);
+            screenObject = new GameObject(
+                "ThreeContainerDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            var screenObjectRoot = new GameObject(
+                "ThreeContainerDiagnosticsScreen",
+                typeof(RectTransform));
+            var screen = screenObjectRoot.GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var rootObject = new GameObject(
+                "ThreeContainerDiagnosticsRoot",
+                typeof(RectTransform));
+            var root = rootObject.GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            var containers = new[]
+            {
+                CreateContainer(root, "Container1", new Vector2(220f, 220f)),
+                CreateContainer(root, "Container2", new Vector2(220f, 220f)),
+                CreateContainer(root, "Container3", new Vector2(220f, 220f))
+            };
+            containers[0].anchoredPosition = new Vector2(-300f, 0f);
+            containers[1].anchoredPosition = Vector2.zero;
+            containers[2].anchoredPosition = new Vector2(300f, 0f);
+            var squareWall = new[]
+            {
+                new Vector2(-100f, -100f),
+                new Vector2(100f, -100f),
+                new Vector2(100f, 100f),
+                new Vector2(-100f, 100f),
+                new Vector2(-100f, -100f)
+            };
+            var empty = Array.Empty<LiquidProfileEntry>();
+            var water = new[]
+            {
+                new LiquidProfileEntry("water", 1f, new Color(0.16f, 0.5f, 0.95f))
+            };
+            var setups = new[]
+            {
+                new LiquidSimulationContainerSetup(
+                    containers[0],
+                    squareWall,
+                    500f,
+                    empty),
+                new LiquidSimulationContainerSetup(
+                    containers[1],
+                    squareWall,
+                    500f,
+                    empty),
+                new LiquidSimulationContainerSetup(
+                    containers[2],
+                    squareWall,
+                    500f,
+                    water)
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                setups,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.ConfigureForMinigame(false);
+            var initialDrops = simulation.CaptureDropSnapshots();
+            if (simulation.ContainerCount != 3
+                || initialDrops.Length != 1
+                || initialDrops[0].Volume != 1
+                || initialDrops[0].ContainerAssignment != 3
+                || initialDrops[0].ContainerMemberships != 4)
+            {
+                throw new InvalidOperationException(
+                    "The initial drop was not owned exclusively by the third container.");
+            }
+
+            var trackedId = initialDrops[0].Id;
+            var previousPosition = initialDrops[0].Position;
+            var currentOwner = initialDrops[0].ContainerAssignment;
+            var previousMemberships = initialDrops[0].ContainerMemberships;
+            var previousVelocity = initialDrops[0].Velocity;
+            var ownerLocalOrigin = GetSourceLocalPosition(
+                root,
+                containers[currentOwner - 1],
+                previousPosition);
+            var initialSourceLocalOffset = GetSourceLocalPosition(
+                root,
+                containers[2],
+                previousPosition);
+            var previousSourceLocalOffset = initialSourceLocalOffset;
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var transferFrames = GameUpdatesPerSecond * 4;
+            var thirdContainerStart = containers[2].anchoredPosition;
+            var removed = false;
+
+            WriteLine(
+                $"Fixture: containers={simulation.ContainerCount}, seededDrops={initialDrops.Length}, "
+                + $"initialOwner={currentOwner}, initialMemberships=0x{initialDrops[0].ContainerMemberships:X2}, "
+                + $"sourceLocalOffset={ownerLocalOrigin}.");
+            WriteLine(
+                $"Trace begins: updates={GameUpdatesPerSecond}Hz, "
+                + $"duration={SimulationDurationSeconds}s; no motion limits are applied in this observation run.");
+
+            for (var frame = 0; frame < SimulationFrames; frame++)
+            {
+                if (scenario == ThreeContainerOwnerAccountingScenario
+                    && frame > 0
+                    && frame % transferFrames == 0
+                    && frame / transferFrames <= 3)
+                {
+                    var destinationIndex = (frame / transferFrames) switch
+                    {
+                        1 => 0,
+                        2 => 1,
+                        _ => 2
+                    };
+                    var destinationPosition = containers[destinationIndex].anchoredPosition;
+                    if (!simulation.SetDropKinematicsForDiagnostics(
+                            trackedId,
+                            destinationPosition,
+                            Vector2.zero)
+                        || !simulation.SetDropMembershipsForDiagnostics(
+                            trackedId,
+                            (byte)(1 << destinationIndex)))
+                    {
+                        throw new InvalidOperationException(
+                            $"Could not transfer the tracked drop to container {destinationIndex + 1}.");
+                    }
+                }
+
+                if (scenario == ThreeContainerCarryScenario && frame < transferFrames)
+                {
+                    containers[2].anchoredPosition = thirdContainerStart
+                        + Vector2.right * (120f * (frame + 1) / transferFrames);
+                    simulation.RefreshContainerGeometry(containers[2]);
+                }
+
+                simulation.Tick(UpdateDeltaTime);
+                var drop = default(LiquidDropSnapshot);
+                var found = false;
+                foreach (var snapshot in simulation.CaptureDropSnapshots())
+                {
+                    if (snapshot.Id == trackedId)
+                    {
+                        drop = snapshot;
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                {
+                    removed = true;
+                    var removedCounts = new[]
+                    {
+                        simulation.GetContainerDropCount(0),
+                        simulation.GetContainerDropCount(1),
+                        simulation.GetContainerDropCount(2)
+                    };
+                    WriteLine(
+                        $"frame={frame:D4} time={(frame + 1) * UpdateDeltaTime:F3}s "
+                        + $"drop={trackedId} memberships=0x{previousMemberships:X2} "
+                        + $"owner={currentOwner} pos=({previousPosition.x:F3},{previousPosition.y:F3}) "
+                        + $"vel=({previousVelocity.x:F3},{previousVelocity.y:F3}) "
+                        + $"sourceLocalOffset=({previousSourceLocalOffset.x:F3},"
+                        + $"{previousSourceLocalOffset.y:F3}) "
+                        + $"counts=[{removedCounts[0]},{removedCounts[1]},{removedCounts[2]}] "
+                        + "removed=true.");
+                    continue;
+                }
+
+                var frameMovement = Vector2.Distance(previousPosition, drop.Position);
+                maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
+                var offset = GetSourceLocalPosition(root, containers[drop.ContainerAssignment - 1], drop.Position);
+                var sourceLocalOffset = GetSourceLocalPosition(root, containers[2], drop.Position);
+                if (drop.ContainerAssignment != currentOwner)
+                {
+                    currentOwner = drop.ContainerAssignment;
+                    ownerLocalOrigin = offset;
+                }
+
+                var sourceRelativeDrift = Vector2.Distance(
+                    sourceLocalOffset,
+                    initialSourceLocalOffset);
+                var ownerLocalDrift = Vector2.Distance(offset, ownerLocalOrigin);
+                maximumSourceRelativeDrift = Mathf.Max(
+                    maximumSourceRelativeDrift,
+                    sourceRelativeDrift);
+                maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
+                var counts = new int[containers.Length];
+                for (var index = 0; index < counts.Length; index++)
+                {
+                    counts[index] = simulation.GetContainerDropCount(index);
+                }
+
+                var countTotal = counts[0] + counts[1] + counts[2];
+                var expectedOwner = 3;
+                if (scenario == ThreeContainerOwnerAccountingScenario)
+                {
+                    expectedOwner = frame < transferFrames
+                        ? 3
+                        : frame < transferFrames * 2
+                            ? 1
+                            : frame < transferFrames * 3
+                                ? 2
+                                : 3;
+                }
+
+                var expectedCountsMatch = countTotal == 1
+                    && counts[expectedOwner - 1] == 1
+                    && counts[(expectedOwner) % 3] == 0
+                    && counts[(expectedOwner + 1) % 3] == 0;
+                var ownerMembershipMatch = drop.ContainerAssignment > 0
+                    && (drop.ContainerMemberships
+                        & (1 << (drop.ContainerAssignment - 1))) != 0;
+                if (!expectedCountsMatch || !ownerMembershipMatch)
+                {
+                    throw new InvalidOperationException(
+                        $"Frame {frame}: drop ownership/accounting mismatch; "
+                        + $"owner={drop.ContainerAssignment}, memberships=0x{drop.ContainerMemberships:X2}, "
+                        + $"counts=[{counts[0]},{counts[1]},{counts[2]}], expectedOwner={expectedOwner}.");
+                }
+
+                var actualOwnerContainerContainsDrop = simulation.ContainsContainer(
+                    drop.ContainerAssignment - 1,
+                    drop.Position);
+                WriteLine(
+                    $"frame={frame:D4} time={(frame + 1) * UpdateDeltaTime:F3}s "
+                    + $"drop={drop.Id} memberships=0x{drop.ContainerMemberships:X2} "
+                    + $"owner={drop.ContainerAssignment} pos=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                    + $"vel=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                    + $"sourceLocalOffset=({sourceLocalOffset.x:F3},{sourceLocalOffset.y:F3}) "
+                    + $"ownerLocalOffset=({offset.x:F3},{offset.y:F3}) "
+                    + $"sourceRelativeDrift={sourceRelativeDrift:F3} "
+                    + $"ownerLocalDrift={ownerLocalDrift:F3} frameMovement={frameMovement:F3} "
+                    + $"counts=[{counts[0]},{counts[1]},{counts[2]}] "
+                    + $"insideOwner={actualOwnerContainerContainsDrop} removed=false.");
+                if (!actualOwnerContainerContainsDrop)
+                {
+                    throw new InvalidOperationException(
+                        $"Frame {frame}: the owner container does not contain its assigned drop.");
+                }
+
+                previousPosition = drop.Position;
+                previousMemberships = drop.ContainerMemberships;
+                previousVelocity = drop.Velocity;
+                previousSourceLocalOffset = sourceLocalOffset;
+            }
+
+            var finalCounts = simulation.GetFinalContainerDropCounts();
+            if (removed
+                || finalCounts.Length != 3
+                || finalCounts[0] != 0
+                || finalCounts[1] != 0
+                || finalCounts[2] != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Final ownership was not retained by container 3: "
+                    + $"removed={removed}, counts=[{string.Join(",", finalCounts)}].");
+            }
+
+            WriteLine(
+                $"Observed maxima over {SimulationFrames} frames "
+                + $"({SimulationDurationSeconds}s): frameMovement={maximumFrameMovement:F3}px, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
+                + $"velocity={maximumVelocity:F3}px/s.");
+            var maximumAllowedFrameMovement = scenario == ThreeContainerOwnerAccountingScenario
+                ? ThreeContainerOwnerSwitchMaximumFrameMovement
+                : ThreeContainerMaximumFrameMovement;
+            var maximumAllowedSourceRelativeDrift =
+                scenario == ThreeContainerOwnerAccountingScenario
+                    ? ThreeContainerOwnerSwitchMaximumSourceRelativeDrift
+                    : ThreeContainerMaximumSourceRelativeDrift;
+            var maximumAllowedSpeed = scenario == ThreeContainerOwnerAccountingScenario
+                ? ThreeContainerOwnerSwitchMaximumTrackedSpeed
+                : ThreeContainerMaximumTrackedSpeed;
+            if (maximumFrameMovement > maximumAllowedFrameMovement
+                || maximumSourceRelativeDrift > maximumAllowedSourceRelativeDrift
+                || maximumVelocity > maximumAllowedSpeed)
+            {
+                throw new InvalidOperationException(
+                    $"Observed motion exceeded limits: frameMovement={maximumFrameMovement:F3}/"
+                    + $"{maximumAllowedFrameMovement:F3}px, "
+                    + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}/"
+                    + $"{maximumAllowedSourceRelativeDrift:F3}px, "
+                    + $"velocity={maximumVelocity:F3}/{maximumAllowedSpeed:F3}px/s.");
+            }
+
+            WriteLine(
+                scenario == ThreeContainerOwnerAccountingScenario
+                    ? "PASS: one drop transferred through owners 3 -> 1 -> 2 -> 3 without count loss."
+                    : scenario == ThreeContainerCarryScenario
+                        ? "PASS: moving the third container carried its drop without changing ownership."
+                        : "PASS: the third container retained ownership and contained its settling drop.");
         }
         catch (Exception exception)
         {

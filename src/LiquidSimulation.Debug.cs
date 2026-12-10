@@ -98,7 +98,8 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        if (containerMemberships[drop] == BothContainerMemberships)
+        if (containers.Length == 2
+            && containerMemberships[drop] == BothContainerMemberships)
         {
             color = BothContainersAssignmentColor;
             return;
@@ -473,7 +474,8 @@ internal sealed partial class LiquidSimulation
 
     internal bool SetDropMembershipsForDiagnostics(int id, byte memberships)
     {
-        if ((memberships & ~BothContainerMemberships) != 0)
+        var validMembershipMask = (1 << containers.Length) - 1;
+        if ((memberships & ~validMembershipMask) != 0)
         {
             throw new ArgumentOutOfRangeException(nameof(memberships));
         }

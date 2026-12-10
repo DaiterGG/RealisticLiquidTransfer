@@ -5,25 +5,24 @@ namespace RealisticLiquidTransfer;
 
 internal sealed partial class LiquidSimulation
 {
-    private const int DropCollisionGroupCount = 3;
     private const int DropCollisionInsertionSortThreshold = 16;
     private const int MinimumDropCollisionGridDimension = 3;
     private const int WallConstraintSubcellsPerAxis = 3;
     private const float DropVelocityContactMargin = 0.5f;
     private readonly byte[] frameStartContainerMemberships = new byte[MaximumDrops];
     private readonly Vector2[] frameStartPositions = new Vector2[MaximumDrops];
-    private readonly int[] wallSegmentStartIndices = new int[MaximumDrops * 2];
+    private readonly int[] wallSegmentStartIndices;
     // Keep carried positions separate because previousPositions starts ordinary physics motion afterward.
     private readonly Vector2[] containerMovementStartPositions = new Vector2[MaximumDrops];
     private readonly Vector2[] containerWallCorrectionDisplacements = new Vector2[MaximumDrops];
     private readonly Vector2[] containerWallVelocityChanges = new Vector2[MaximumDrops];
     private readonly byte[] containerMovementAssignments = new byte[MaximumDrops];
-    private readonly byte[] dropCollisionGroupByMembership = new byte[4];
+    private readonly byte[] dropCollisionGroupByMembership;
     private readonly byte[] dropCollisionGroupByDrop = new byte[MaximumDrops];
     private readonly int[] dropCollisionIndices = new int[MaximumDrops];
-    private readonly int[] dropCollisionGroupCounts = new int[DropCollisionGroupCount];
-    private readonly int[] dropCollisionGroupOffsets = new int[DropCollisionGroupCount + 1];
-    private readonly int[] dropCollisionGroupCursors = new int[DropCollisionGroupCount];
+    private readonly int[] dropCollisionGroupCounts;
+    private readonly int[] dropCollisionGroupOffsets;
+    private readonly int[] dropCollisionGroupCursors;
     private int[] dropCollisionGridHeads = Array.Empty<int>();
     private readonly int[] dropCollisionGridNext = new int[MaximumDrops];
     private readonly int[] dropCollisionGridCellByDrop = new int[MaximumDrops];
@@ -53,6 +52,7 @@ internal sealed partial class LiquidSimulation
     private bool wallConstraintGridCacheValid;
     private bool sweptOpeningChecked;
     private bool geometryCorrectionNeeded;
+    private int DropCollisionGroupCount => containers.Length + 1;
 
     internal void Tick(float deltaTime)
     {
@@ -283,8 +283,6 @@ internal sealed partial class LiquidSimulation
 
     private void ApplyContainerPoseChanges()
     {
-        var firstContainerMoved = containers[0].HasUnappliedPhysicsPose;
-        var secondContainerMoved = containers[1].HasUnappliedPhysicsPose;
         for (var drop = 0; drop < count; drop++)
         {
             containerMovementAssignments[drop] = 0;
@@ -298,10 +296,7 @@ internal sealed partial class LiquidSimulation
             }
 
             var container = containers[assignment - 1];
-            var containerMoved = assignment == 1
-                ? firstContainerMoved
-                : secondContainerMoved;
-            if (!containerMoved)
+            if (!container.HasUnappliedPhysicsPose)
             {
                 continue;
             }
@@ -1385,7 +1380,7 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var wallCacheIndex = drop * 2 + containerIndex;
+            var wallCacheIndex = drop * containers.Length + containerIndex;
             var startSegment = wallSegmentStartIndices[wallCacheIndex];
             if ((uint)startSegment >= (uint)wallSegmentCount)
             {
@@ -1525,9 +1520,8 @@ internal sealed partial class LiquidSimulation
 
     private void ResetWallSegmentStartIndices(int drop)
     {
-        var firstIndex = drop * 2;
-        wallSegmentStartIndices[firstIndex] = 0;
-        wallSegmentStartIndices[firstIndex + 1] = 0;
+        var firstIndex = drop * containers.Length;
+        Array.Clear(wallSegmentStartIndices, firstIndex, containers.Length);
     }
 
     private void ConstrainDropAgainstInteriorWalls(
@@ -1690,8 +1684,15 @@ internal sealed partial class LiquidSimulation
 
         if (assignment == 0)
         {
-            return !containers[0].Contains(position)
-                && !containers[1].Contains(position);
+            foreach (var container in containers)
+            {
+                if (container.Contains(position))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         var containerIndex = assignment - 1;
@@ -1919,12 +1920,14 @@ internal sealed partial class LiquidSimulation
                 previousPositions[drop] = previousPositions[count];
                 velocities[drop] = velocities[count];
                 dropIds[drop] = dropIds[count];
-                var destinationWallCacheIndex = drop * 2;
-                var sourceWallCacheIndex = count * 2;
-                wallSegmentStartIndices[destinationWallCacheIndex] =
-                    wallSegmentStartIndices[sourceWallCacheIndex];
-                wallSegmentStartIndices[destinationWallCacheIndex + 1] =
-                    wallSegmentStartIndices[sourceWallCacheIndex + 1];
+                var destinationWallCacheIndex = drop * containers.Length;
+                var sourceWallCacheIndex = count * containers.Length;
+                Array.Copy(
+                    wallSegmentStartIndices,
+                    sourceWallCacheIndex,
+                    wallSegmentStartIndices,
+                    destinationWallCacheIndex,
+                    containers.Length);
                 SetDropVolume(drop, dropVolumes[count]);
                 containerMemberships[drop] = containerMemberships[count];
                 dropColors[drop] = dropColors[count];
@@ -1973,14 +1976,12 @@ internal sealed partial class LiquidSimulation
     private byte GetContainerMemberships(Vector2 position)
     {
         var memberships = (byte)0;
-        if (containers[0].Contains(position))
+        for (var index = 0; index < containers.Length; index++)
         {
-            memberships |= FirstContainerMembership;
-        }
-
-        if (containers[1].Contains(position))
-        {
-            memberships |= SecondContainerMembership;
+            if (containers[index].Contains(position))
+            {
+                memberships |= (byte)(1 << index);
+            }
         }
 
         return memberships;
@@ -1988,21 +1989,30 @@ internal sealed partial class LiquidSimulation
 
     private byte GetContainerAssignment(byte memberships)
     {
-        if (memberships == BothContainerMemberships)
+        if (containers.Length == 2 && memberships == BothContainerMemberships)
         {
             var subContainerIndex = GetSubContainerIndex();
             return (byte)((subContainerIndex >= 0 ? subContainerIndex : 0) + 1);
         }
 
-        return memberships == FirstContainerMembership
-            ? (byte)1
-            : memberships == SecondContainerMembership
-                ? (byte)2
-                : (byte)0;
+        for (var index = 0; index < containers.Length; index++)
+        {
+            if ((memberships & (1 << index)) != 0)
+            {
+                return (byte)(index + 1);
+            }
+        }
+
+        return 0;
     }
 
     private int GetSubContainerIndex()
     {
+        if (containers.Length != 2)
+        {
+            return -1;
+        }
+
         if (containers[0].IsSubContainerOf(containers[1]))
         {
             return 0;

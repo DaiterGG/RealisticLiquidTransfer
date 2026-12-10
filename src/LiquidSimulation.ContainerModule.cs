@@ -346,7 +346,7 @@ internal sealed partial class LiquidSimulation
     internal int GetContainerIndexAtPoint(Vector2 point)
     {
         var memberships = GetContainerMemberships(point);
-        if (memberships == BothContainerMemberships)
+        if (containers.Length == 2 && memberships == BothContainerMemberships)
         {
             return GetSubContainerIndex();
         }

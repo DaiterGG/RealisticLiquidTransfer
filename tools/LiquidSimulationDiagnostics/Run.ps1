@@ -19,7 +19,10 @@ param(
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
         'angled-cup-opening-dwell',
-        'slow-bottle-20-percent-into-barrel-liquid')]
+        'slow-bottle-20-percent-into-barrel-liquid',
+        'three-container-third-ownership-physics',
+        'three-container-owner-accounting',
+        'three-container-third-container-carry')]
     [string]$Scenario,
     [Parameter(Mandatory = $true, ParameterSetName = 'All')]
     [switch]$All,
@@ -34,6 +37,9 @@ $sourceRoot = Join-Path $repositoryRoot 'src'
 $unityProjectPath = Join-Path $repositoryRoot 'unity-shader-project'
 $generatedDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidDiagnostics'
 $outputDirectory = Join-Path $repositoryRoot 'obj\liquid-simulation-diagnostics'
+$profilingDirectory = Join-Path $unityProjectPath 'Assets\Editor\HeadlessLiquidProfiling'
+$profilingMetaPath = "$profilingDirectory.meta"
+$profilingBackupDirectory = Join-Path $outputDirectory 'excluded-headless-liquid-profiling'
 $historyPath = Join-Path $PSScriptRoot 'test-history.md'
 $scenariosToRun = if ($All) {
     @(
@@ -52,7 +58,10 @@ $scenariosToRun = if ($All) {
         'upright-barrel-up-bottle-source',
         'water-bottle-self-drain',
         'angled-cup-opening-dwell',
-        'slow-bottle-20-percent-into-barrel-liquid'
+        'slow-bottle-20-percent-into-barrel-liquid',
+        'three-container-third-ownership-physics',
+        'three-container-owner-accounting',
+        'three-container-third-container-carry'
     )
 }
 else {
@@ -81,6 +90,7 @@ if (Test-Path -LiteralPath $generatedDirectory) {
 
 New-Item -ItemType Directory -Path $generatedDirectory | Out-Null
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+$profilingAssetsExcluded = $false
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
@@ -89,6 +99,7 @@ $sourceFiles = @(
     'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',
+    'LiquidSimulation.MultiContainer.cs',
     'LiquidSimulation.Debug.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
@@ -99,6 +110,21 @@ $sourceFiles = @(
 )
 $generatedFiles = @()
 try {
+    if ((Test-Path -LiteralPath $profilingDirectory -PathType Container) -or (Test-Path -LiteralPath $profilingMetaPath -PathType Leaf)) {
+        if (Test-Path -LiteralPath $profilingBackupDirectory) {
+            throw "Profiling source backup already exists; inspect it before running: $profilingBackupDirectory"
+        }
+
+        New-Item -ItemType Directory -Path $profilingBackupDirectory | Out-Null
+        $profilingAssetsExcluded = $true
+        if (Test-Path -LiteralPath $profilingDirectory -PathType Container) {
+            Move-Item -LiteralPath $profilingDirectory -Destination $profilingBackupDirectory
+        }
+        if (Test-Path -LiteralPath $profilingMetaPath -PathType Leaf) {
+            Move-Item -LiteralPath $profilingMetaPath -Destination $profilingBackupDirectory
+        }
+    }
+
     foreach ($sourceFile in $sourceFiles) {
         $destination = Join-Path $generatedDirectory (Split-Path -Leaf $sourceFile)
         $source = Get-Content -LiteralPath (Join-Path $sourceRoot $sourceFile) -Raw
@@ -236,6 +262,38 @@ finally {
     if (Test-Path -LiteralPath $generatedDirectory -PathType Container) {
         if (@(Get-ChildItem -LiteralPath $generatedDirectory -Force).Count -eq 0) {
             Remove-Item -LiteralPath $generatedDirectory -Force
+        }
+    }
+
+    if ($profilingAssetsExcluded) {
+        if (Test-Path -LiteralPath $profilingDirectory -PathType Container) {
+            if (@(Get-ChildItem -LiteralPath $profilingDirectory -Force).Count -ne 0) {
+                throw "Unexpected profiling assets appeared while diagnostics were running: $profilingDirectory"
+            }
+
+            Remove-Item -LiteralPath $profilingDirectory -Force
+        }
+
+        $backedUpProfilingDirectory = Join-Path $profilingBackupDirectory 'HeadlessLiquidProfiling'
+        if (Test-Path -LiteralPath $backedUpProfilingDirectory -PathType Container) {
+            Move-Item -LiteralPath $backedUpProfilingDirectory -Destination (Split-Path -Parent $profilingDirectory)
+        }
+
+        $backedUpProfilingMeta = Join-Path $profilingBackupDirectory 'HeadlessLiquidProfiling.meta'
+        if (Test-Path -LiteralPath $backedUpProfilingMeta -PathType Leaf) {
+            if (Test-Path -LiteralPath $profilingMetaPath -PathType Leaf) {
+                Remove-Item -LiteralPath $profilingMetaPath -Force
+            }
+
+            Move-Item -LiteralPath $backedUpProfilingMeta -Destination $profilingMetaPath
+        }
+
+        if (Test-Path -LiteralPath $profilingBackupDirectory -PathType Container) {
+            if (@(Get-ChildItem -LiteralPath $profilingBackupDirectory -Force).Count -ne 0) {
+                throw "Profiling source backup is not empty after restore: $profilingBackupDirectory"
+            }
+
+            Remove-Item -LiteralPath $profilingBackupDirectory -Force
         }
     }
 }

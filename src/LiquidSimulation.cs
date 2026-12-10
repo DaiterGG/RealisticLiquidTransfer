@@ -49,10 +49,7 @@ internal sealed partial class LiquidSimulation
     private const float MaximumEncodedVelocity = 800f;
     private readonly bool neverMixLiquidsWithSameDensity;
     private const int DropsPerGraphic = 4096;
-    private const byte FirstContainerMembership = 1;
-    private const byte SecondContainerMembership = 2;
-    private const byte BothContainerMemberships =
-        FirstContainerMembership | SecondContainerMembership;
+    private const byte BothContainerMemberships = 3;
     private const float Gravity = 420f;
     private const float GravityMultiplier = 2f;
     internal const float FixedStep = 1f / 30f;
@@ -70,13 +67,14 @@ internal sealed partial class LiquidSimulation
     private readonly ContainerShape[] containers;
     private readonly Vector2[] funnelWallPoints;
     private readonly float funnelWallHalfWidth;
-    private readonly float[] syringePistonLocalY = { float.NaN, float.NaN };
+    private readonly float[] syringePistonLocalY;
     private readonly int[] containerDropSizes;
     private readonly int[] initialContainerDropCounts;
     private readonly ContainerAmountState containerAmountState;
     private readonly LiquidProfileEntry[][] liquidProfiles;
     private readonly int[][] liquidProfileTypeIndices;
     private readonly int[][] liquidProfileOrders;
+    private readonly int[] liquidProfileEntryOffsets;
     private readonly int liquidTypeCapacity;
     private readonly string[] liquidIds;
     private readonly Vector4[] liquidTypeColors;
@@ -84,7 +82,7 @@ internal sealed partial class LiquidSimulation
     private readonly float[] initialSimulatedLiquidAmounts;
     private readonly float[] liquidTypeDeltaBuffer;
     private readonly float[] remainingProfileAmounts;
-    private readonly int[] liquidProfileCursors = new int[2];
+    private readonly int[] liquidProfileCursors;
     private int liquidTypeCount;
     private Vector2[] positions = new Vector2[MaximumDrops];
     private Vector2[] previousPositions = new Vector2[MaximumDrops];
@@ -114,12 +112,13 @@ internal sealed partial class LiquidSimulation
     private int freeUnitHead;
     private int freeComponentHead;
     private float dropRadius = DefaultDropRadius;
-    // Largest seeded drop radius (not diameter), computed from both containers' capacities.
+    // Largest seeded drop radius (not diameter), computed from all participant capacities.
     private float biggestDropSize;
     private static float opacityTransitionWidth = DefaultOpacityTransitionWidth;
     private static float sludgeParticleSize = DefaultSludgeParticleSize;
     private static float sludgeParticleOpacity = DefaultSludgeParticleOpacity;
     private static float sludgeWaveOpacity = DefaultSludgeWaveOpacity;
+    internal int ContainerCount => containers.Length;
     internal float BiggestDropSize => biggestDropSize;
     internal static float OpacityTransitionWidth => opacityTransitionWidth;
     internal static float SludgeParticleSize => sludgeParticleSize;
@@ -451,143 +450,35 @@ internal sealed partial class LiquidSimulation
         bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity,
         Vector2[][] firstInteriorWalls = null,
         Vector2[][] secondInteriorWalls = null)
-    {
-        this.root = root;
-        this.headless = headless;
-        this.neverMixLiquidsWithSameDensity = neverMixLiquidsWithSameDensity;
-        firstOpeningWidth = ClampNonNegativeFinite(firstOpeningWidth);
-        secondOpeningWidth = ClampNonNegativeFinite(secondOpeningWidth);
-        if (funnelWallPoints != null && funnelWallPoints.Length != FunnelGeometry.WallPointCount)
-        {
-            throw new ArgumentException(
-                $"Funnel wall points must contain exactly {FunnelGeometry.WallPointCount} endpoints.",
-                nameof(funnelWallPoints));
-        }
-        funnelWallHalfWidth = ClampNonNegativeFinite(funnelWallHalfWidth);
-
-        this.funnelWallPoints = funnelWallPoints;
-        this.funnelWallHalfWidth = funnelWallHalfWidth;
-        liquidProfiles = new[]
-        {
-            SanitizeLiquidProfile(firstLiquidComposition),
-            SanitizeLiquidProfile(secondLiquidComposition)
-        };
-        liquidTypeCapacity = liquidProfiles[0].Length + liquidProfiles[1].Length;
-        liquidProfileTypeIndices = new[]
-        {
-            new int[liquidProfiles[0].Length],
-            new int[liquidProfiles[1].Length]
-        };
-        liquidProfileOrders = new[]
-        {
-            new int[liquidProfiles[0].Length],
-            new int[liquidProfiles[1].Length]
-        };
-        var profileEntryCapacity = liquidProfiles[0].Length + liquidProfiles[1].Length;
-        liquidIds = new string[liquidTypeCapacity];
-        liquidTypeColors = new Vector4[liquidTypeCapacity];
-        liquidTypeDensities = new float[liquidTypeCapacity];
-        initialSimulatedLiquidAmounts = new float[2 * liquidTypeCapacity];
-        liquidTypeDeltaBuffer = new float[liquidTypeCapacity];
-        remainingProfileAmounts = new float[profileEntryCapacity];
-        spawnWeightTotals = new float[3];
-        spawnWeightPrefixes = new float[3 * liquidTypeCapacity];
-        componentTypeIndices = new int[MaximumDrops + profileEntryCapacity];
-        componentAmounts = new float[componentTypeIndices.Length];
-        componentNext = new int[componentTypeIndices.Length];
-        remainingSimulatedAmounts = new float[2];
-        InitializeLiquidProfiles(firstAmount, secondAmount);
-        InitializeLiquidNodePools();
-        var screen = root.parent as RectTransform;
-        if (!screen)
-        {
-            throw new InvalidOperationException("The liquid simulation root must be parented to a RectTransform.");
-        }
-
-        var screenCorners = new Vector3[4];
-        screen.GetWorldCorners(screenCorners);
-        var firstCorner = root.InverseTransformPoint(screenCorners[0]);
-        minimumScreenX = firstCorner.x;
-        maximumScreenX = firstCorner.x;
-        minimumScreenY = firstCorner.y;
-        maximumScreenY = firstCorner.y;
-        foreach (var corner in screenCorners)
-        {
-            var localCorner = root.InverseTransformPoint(corner);
-            minimumScreenX = Mathf.Min(minimumScreenX, localCorner.x);
-            maximumScreenX = Mathf.Max(maximumScreenX, localCorner.x);
-            minimumScreenY = Mathf.Min(minimumScreenY, localCorner.y);
-            maximumScreenY = Mathf.Max(maximumScreenY, localCorner.y);
-        }
-
-        dropRadius = Mathf.Clamp(
-            DefaultDropRadiusTenths / 10f,
-            MinimumDropRadiusTenths / 10f,
-            MaximumDropRadiusTenths / 10f);
-        this.initialPacking = Mathf.Clamp(
-            float.IsNaN(initialPacking) || float.IsInfinity(initialPacking)
-                ? DefaultPackingTenths / 100f
-                : initialPacking,
-            MinimumPackingTenths / 100f,
-            MaximumPackingTenths / 100f);
-        containers = new[]
-        {
-            new ContainerShape(
-                root,
-                firstContainer,
-                firstCenterWall,
-                firstOpeningWidth,
-                firstOpeningLeft,
-                firstOpeningRight,
-                firstInteriorWalls),
-            new ContainerShape(
-                root,
-                secondContainer,
-                secondCenterWall,
-                secondOpeningWidth,
-                secondOpeningLeft,
-                secondOpeningRight,
-                secondInteriorWalls)
-        };
-        containerAmountState = new ContainerAmountState(
-            containers.Length,
-            liquidTypeCapacity);
-        containerDropSizes = new[]
-        {
-            GetDropSizeForCapacity(firstCapacity),
-            GetDropSizeForCapacity(secondCapacity)
-        };
-        if (!headless)
-        {
-            CreateGraphics();
-        }
-        SeedContainer(containers[0], GetInitialSeedUnitCount(0));
-        SeedContainer(containers[1], GetInitialSeedUnitCount(1));
-        var initialDropCounts = new int[containers.Length];
-        var initialMilliliterAmounts = new float[containers.Length];
-        var initialLiquidTypeAmounts = new float[containers.Length * liquidTypeCapacity];
-        for (var drop = 0; drop < count; drop++)
-        {
-            var containerIndex = GetContainingContainerIndex(drop);
-            if (containerIndex < 0)
+        : this(
+            root,
+            new[]
             {
-                continue;
-            }
-
-            initialDropCounts[containerIndex] += dropVolumes[drop];
-            initialMilliliterAmounts[containerIndex] += AccumulateLiquidTypeAmounts(
-                dropUnitHeads[drop],
-                dropVolumes[drop],
-                initialLiquidTypeAmounts,
-                containerIndex * liquidTypeCapacity);
-        }
-
-        containerAmountState.Init(
-            initialDropCounts,
-            initialMilliliterAmounts,
-            initialLiquidTypeAmounts);
-        initialContainerDropCounts = (int[])initialDropCounts.Clone();
-        LogSimulationInitialized();
+                new LiquidSimulationContainerSetup(
+                    firstContainer,
+                    firstCenterWall,
+                    firstCapacity,
+                    firstLiquidComposition,
+                    firstOpeningWidth,
+                    firstOpeningLeft,
+                    firstOpeningRight,
+                    firstInteriorWalls),
+                new LiquidSimulationContainerSetup(
+                    secondContainer,
+                    secondCenterWall,
+                    secondCapacity,
+                    secondLiquidComposition,
+                    secondOpeningWidth,
+                    secondOpeningLeft,
+                    secondOpeningRight,
+                    secondInteriorWalls)
+            },
+            initialPacking,
+            headless,
+            funnelWallPoints,
+            funnelWallHalfWidth,
+            neverMixLiquidsWithSameDensity)
+    {
     }
 
     internal int Count => totalLiquidUnits;
@@ -776,107 +667,6 @@ internal sealed partial class LiquidSimulation
         Array.Copy(source, destination, source.Length);
     }
 
-    private void InitializeLiquidProfiles(float firstAmount, float secondAmount)
-    {
-        var profileTotals = new float[2];
-        for (var container = 0; container < liquidProfiles.Length; container++)
-        {
-            var profile = liquidProfiles[container];
-            var profileTypeIndexes = liquidProfileTypeIndices[container];
-            var profileOffset = container == 0 ? 0 : liquidProfiles[0].Length;
-            for (var entry = 0; entry < profile.Length; entry++)
-            {
-                var liquid = profile[entry];
-                if (string.IsNullOrWhiteSpace(liquid.LiquidId)
-                    || liquid.Amount <= 0f
-                    || float.IsNaN(liquid.Amount)
-                    || float.IsInfinity(liquid.Amount))
-                {
-                    throw new InvalidOperationException(
-                        $"Container {container + 1} has an invalid liquid profile entry at index {entry}.");
-                }
-
-                var typeIndex = FindLiquidType(liquid.LiquidId);
-                if (typeIndex < 0)
-                {
-                    typeIndex = liquidTypeCount++;
-                    liquidIds[typeIndex] = liquid.LiquidId;
-                    var color = liquid.Color;
-                    if (string.Equals(
-                            liquid.LiquidId,
-                            "mold",
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        color = new Color(0.5f, 0.21f, 0.045f, color.a);
-                    }
-
-                    liquidTypeColors[typeIndex] = new Vector4(
-                        color.r,
-                        color.g,
-                        color.b,
-                        GetLiquidAlpha(liquid.LiquidId));
-                    if (!LiquidDensityCatalog.TryGetDensity(liquid.LiquidId, out liquidTypeDensities[typeIndex]))
-                    {
-                        liquidTypeDensities[typeIndex] = LiquidDensityCatalog.DefaultDensity;
-                        Plugin.LogWarning(
-                            $"No density is defined for liquid '{liquid.LiquidId}'; "
-                            + $"using {LiquidDensityCatalog.DefaultDensity:F2} g/ml.");
-                    }
-                }
-
-                profileTypeIndexes[entry] = typeIndex;
-                liquidProfileOrders[container][entry] = entry;
-                remainingProfileAmounts[profileOffset + entry] = liquid.Amount;
-                var weightIndex = container * liquidTypeCapacity + typeIndex;
-                spawnWeightPrefixes[weightIndex] = SaturatingAdd(
-                    spawnWeightPrefixes[weightIndex],
-                    liquid.Amount);
-                profileTotals[container] = SaturatingAdd(
-                    profileTotals[container],
-                    liquid.Amount);
-            }
-
-            SortLiquidProfileByDensity(container);
-        }
-
-        for (var container = 0; container < 2; container++)
-        {
-            remainingSimulatedAmounts[container] = Mathf.Min(
-                profileTotals[container],
-                GetInitialSeedUnitCount(container));
-        }
-
-        for (var container = 0; container < 2; container++)
-        {
-            var cumulative = 0f;
-            var offset = container * liquidTypeCapacity;
-            for (var type = 0; type < liquidTypeCount; type++)
-            {
-                cumulative = SaturatingAdd(cumulative, spawnWeightPrefixes[offset + type]);
-                spawnWeightPrefixes[offset + type] = cumulative;
-            }
-
-            spawnWeightTotals[container] = cumulative;
-        }
-
-        var allCumulative = 0f;
-        var previousReceiverCumulative = 0f;
-        var previousSourceCumulative = 0f;
-        for (var type = 0; type < liquidTypeCount; type++)
-        {
-            var receiverCumulative = spawnWeightPrefixes[type];
-            var sourceCumulative = spawnWeightPrefixes[liquidTypeCapacity + type];
-            allCumulative = SaturatingAdd(
-                allCumulative,
-                Mathf.Max(0f, receiverCumulative - previousReceiverCumulative)
-                    + Mathf.Max(0f, sourceCumulative - previousSourceCumulative));
-            spawnWeightPrefixes[2 * liquidTypeCapacity + type] = allCumulative;
-            previousReceiverCumulative = receiverCumulative;
-            previousSourceCumulative = sourceCumulative;
-        }
-        spawnWeightTotals[2] = allCumulative;
-    }
-
     private void SortLiquidProfileByDensity(int containerIndex)
     {
         // Initial seeding traverses from the container bottom upward.
@@ -938,7 +728,7 @@ internal sealed partial class LiquidSimulation
         var profile = liquidProfiles[containerIndex];
         var order = liquidProfileOrders[containerIndex];
         var typeIndices = liquidProfileTypeIndices[containerIndex];
-        var profileOffset = containerIndex == 0 ? 0 : liquidProfiles[0].Length;
+        var profileOffset = liquidProfileEntryOffsets[containerIndex];
         for (var member = 0; member < volume; member++)
         {
             var layerAmount = GetRemainingDensityLayerAmount(containerIndex);
@@ -1019,7 +809,7 @@ internal sealed partial class LiquidSimulation
         var profile = liquidProfiles[containerIndex];
         var order = liquidProfileOrders[containerIndex];
         var typeIndices = liquidProfileTypeIndices[containerIndex];
-        var profileOffset = containerIndex == 0 ? 0 : liquidProfiles[0].Length;
+        var profileOffset = liquidProfileEntryOffsets[containerIndex];
         var cursor = liquidProfileCursors[containerIndex];
         while (cursor < profile.Length
             && remainingProfileAmounts[profileOffset + order[cursor]] <= 0.00001f)
@@ -1079,9 +869,11 @@ internal sealed partial class LiquidSimulation
 
     private int SelectSpawnLiquidType(int assignment)
     {
-        var profileIndex = assignment is 1 or 2 && spawnWeightTotals[assignment - 1] > 0f
+        var profileIndex = assignment > 0
+            && assignment <= containers.Length
+            && spawnWeightTotals[assignment - 1] > 0f
             ? assignment - 1
-            : 2;
+            : containers.Length;
         var total = spawnWeightTotals[profileIndex];
         if (total <= 0f)
         {
