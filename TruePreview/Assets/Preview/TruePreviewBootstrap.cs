@@ -16,6 +16,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
     private const float OpacityTransitionWidthSliderMaximum = 1000f;
+    private const string ContainerDragLeashPreference =
+        "RealisticLiquidTransfer.TruePreview.ContainerDragLeashSlider";
+    private const float ContainerDragLeashSliderMaximum = 1000f;
     private const string MoldRingVariationPreference =
         "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
@@ -358,6 +361,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text scenarioDescriptionText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
     private Text opacityTransitionWidthValueText;
+    private Text containerDragLeashValueText;
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
     private Button pauseButton;
@@ -377,6 +381,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
+    private float maximumDragLeashDistance =
+        ContainerMovementSystem.DefaultMaximumDragLeashDistance;
 
     private readonly float[] liquidAmounts = new float[2];
 
@@ -1121,6 +1127,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 container,
                 pointer + heldOffset,
                 () => WouldOverlapOtherContainer(containerIndex),
+                maximumDragLeashDistance,
                 out _,
                 out _);
             liquidSimulation.RefreshContainerGeometry(container);
@@ -1440,6 +1447,28 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void OnMoldRingVariationSliderChanged(float sliderValue)
     {
         SetMoldRingVariationSliderValue(sliderValue, true);
+    }
+
+    private void OnContainerDragLeashSliderChanged(float sliderValue)
+    {
+        SetContainerDragLeashSliderValue(sliderValue, true);
+    }
+
+    private void SetContainerDragLeashSliderValue(float sliderValue, bool savePreference)
+    {
+        maximumDragLeashDistance = Mathf.Clamp(
+            sliderValue,
+            0f,
+            ContainerDragLeashSliderMaximum);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(ContainerDragLeashPreference, maximumDragLeashDistance);
+        }
+
+        if (containerDragLeashValueText)
+        {
+            containerDragLeashValueText.text = $"{maximumDragLeashDistance:F0} units";
+        }
     }
 
     private void SetMoldRingVariationSliderValue(float sliderValue, bool savePreference)
@@ -1930,6 +1959,51 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateOpacityTransitionWidthSlider(panel);
         CreateMoldRingVariationSlider(panel);
         CreateMoldCircleCoverageSlider(panel);
+        CreateContainerDragLeashSlider(panel);
+    }
+
+    private void CreateContainerDragLeashSlider(RectTransform parent)
+    {
+        const float groupCenter = -45f;
+        CreateText(
+            parent,
+            "ContainerDragLeashLabel",
+            "Container drag sliding distance",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        containerDragLeashValueText = CreateText(
+            parent,
+            "ContainerDragLeashValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            ContainerDragLeashPreference,
+            ContainerMovementSystem.DefaultMaximumDragLeashDistance);
+        var slider = CreateSliderControl(
+            parent,
+            "ContainerDragLeashSlider",
+            groupCenter - 20f,
+            ContainerDragLeashSliderMaximum,
+            savedValue,
+            OnContainerDragLeashSliderChanged);
+        SetContainerDragLeashSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "ContainerDragLeashRange",
+            "0 (no sliding)  -  1000 (loose follow)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
     }
 
     private void CreateMoldRingVariationSlider(RectTransform parent)
