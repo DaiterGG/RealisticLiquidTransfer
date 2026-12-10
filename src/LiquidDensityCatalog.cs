@@ -87,6 +87,7 @@ internal static class LiquidDensityCatalog
             ("Antiserum", 1.03f),
             ("Antivenom", 1.03f),
             ("Ceftriaxone", 1.00f),
+            ("Cereal", 1.10f),
             ("Epinephrine", 1.00f),
             ("Heroin", 1.00f),
             ("Keratin-booster", 1.02f),

@@ -114,6 +114,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
     private static readonly LiquidPreset Milk = GetGameRegistryLiquid("milk", "Milk");
+    private static readonly LiquidPreset Cereal = GetGameRegistryLiquid("cereal", "Cereal");
     private static readonly LiquidPreset Coffee = GetGameRegistryLiquid("coffee", "Coffee");
     private static readonly LiquidPreset Lumalgae =
         GetGameRegistryLiquid("lumalgae", "Lumalgae");
@@ -179,8 +180,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             thirdLiquid: Oil),
         new PreviewScenario(
             "milk-water-bowl",
-            "Milk + water into bowl",
-            "An empty bowl between two milk cartons: milk on the left and water on the right.",
+            "Milk + cereal into bowl",
+            "An empty bowl between two milk cartons: milk on the left and cereal on the right.",
             "bowlofcereal",
             1500f,
             0f,
@@ -192,7 +193,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             thirdSpriteName: "milk",
             thirdCapacity: 1000f,
             thirdAmount: 1000f,
-            thirdLiquid: Water,
+            thirdLiquid: Cereal,
             placement: ScenarioPlacement.ThreeContainersAroundReceiver),
         new PreviewScenario(
             SingleAngledDropScenarioId,

@@ -439,11 +439,15 @@ internal sealed partial class LiquidSimulation
         var palettePixels = new Color[paletteWidth * 3];
         for (var type = 0; type < liquidTypeCount; type++)
         {
+            var isCereal = string.Equals(
+                liquidIds[type],
+                "cereal",
+                StringComparison.OrdinalIgnoreCase);
             palettePixels[type] = new Color(
                 liquidTypeColors[type].x,
                 liquidTypeColors[type].y,
                 liquidTypeColors[type].z,
-                liquidTypeColors[type].w);
+                isCereal ? 0f : liquidTypeColors[type].w);
             var hasSurfaceEffects = LiquidSurfaceEffectCatalog.TryGetOpacities(
                 liquidIds[type],
                 out var particleOpacity,
@@ -455,10 +459,6 @@ internal sealed partial class LiquidSimulation
             var isMold = string.Equals(
                 liquidIds[type],
                 "mold",
-                StringComparison.OrdinalIgnoreCase);
-            var isCereal = string.Equals(
-                liquidIds[type],
-                "cereal",
                 StringComparison.OrdinalIgnoreCase);
             palettePixels[paletteWidth + type] = new Color(
                 isMercury ? 1f : 0f,

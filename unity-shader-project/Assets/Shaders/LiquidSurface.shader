@@ -532,10 +532,11 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     float2 position = input.uv * 2.0 - 1.0;
                     float radius = length(position);
                     float sphereSeed = input.color.r;
-                    float coverage = 1.0 - smoothstep(
-                        0.94,
-                        1.0,
-                        radius);
+                    float coverage = step(radius, 1.0);
+                    float radiusSquared = dot(position, position);
+                    float depth = sqrt(max(1.0 - radiusSquared, 0.0));
+                    float3 normal = normalize(float3(-position, depth));
+                    float3 lightDirection = normalize(float3(-0.45, 0.7, 0.8));
                     float broadTexture = getMoldValueNoise(
                         position * 8.0 + sphereSeed * 27.0);
                     float toastedTexture = getMoldValueNoise(
@@ -576,16 +577,19 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                     ballColor = lerp(ballColor, toastedFleck, speckles * 0.82);
                     ballColor *= 0.94 + fineTexture * 0.12;
 
-                    float edgeShade = smoothstep(0.72, 0.96, radius);
-                    ballColor = lerp(
-                        ballColor,
-                        float3(0.38, 0.19, 0.055),
-                        edgeShade * 0.65);
-                    float radialOpacity = 1.0
-                        - smoothstep(0.0, 1.0, radius);
+                    float diffuse = 0.42 + 0.58
+                        * max(dot(normal, lightDirection), 0.0);
+                    float3 halfDirection = normalize(
+                        lightDirection + float3(0.0, 0.0, 1.0));
+                    float specular = pow(
+                        max(dot(normal, halfDirection), 0.0),
+                        28.0) * 0.14;
+                    float edgeShade = smoothstep(0.35, 1.0, radius) * 0.12;
+                    ballColor = ballColor * diffuse * (1.0 - edgeShade)
+                        + specular * float3(1.0, 0.86, 0.62);
                     float4 ballResult = float4(
                         ballColor,
-                        saturate(input.color.a) * coverage * radialOpacity);
+                        saturate(input.color.a) * coverage);
 
                     #ifdef UNITY_UI_CLIP_RECT
                     ballResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
