@@ -7087,7 +7087,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
             }
 
-            var sourceBoundaryName = angledBottle ? "soup" : "waterbottle";
+            var sourceBoundaryName = angledBottle ? "coffee" : "waterbottle";
             if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet(sourceBoundaryName, out var bottleBoundary)
                 || !receiverBoundary.HasOpening
@@ -7147,14 +7147,14 @@ public static class LiquidSimulationDiagnosticsRunner
                     "resources",
                     "sprites",
                     "containers",
-                    angledBottle ? "soup.png" : "waterbottle.png"));
+                    angledBottle ? "coffee.png" : "waterbottle.png"));
             var receiver = CreateContainer(
                 root,
                 angledBottle ? "UnusedContainerSlot" : "SelfDrainReceiver",
                 receiverSpriteSize);
             var bottle = CreateContainer(
                 root,
-                angledBottle ? "AngledSingleDropSoupBowl" : "HalfFullInvertedSelfDrainBottle",
+                angledBottle ? "AngledSingleDropCup" : "HalfFullInvertedSelfDrainBottle",
                 bottleSpriteSize);
             var referenceArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
             var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
@@ -7174,7 +7174,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 : throw new InvalidOperationException(
                     "Could not calculate the coffee receiver scale.");
             var bottleScale = LiquidContainerLayout.TryGetAreaScaledScale(
-                WaterBottleCapacity,
+                angledBottle ? ReferenceCapacity : WaterBottleCapacity,
                 ReferenceCapacity,
                 referenceArea,
                 bottleArea,
@@ -7238,7 +7238,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 ReferenceCapacity,
                 bottle,
                 bottleBoundary.WallCenterlinePoints,
-                WaterBottleCapacity,
+                angledBottle ? ReferenceCapacity : WaterBottleCapacity,
                 0f,
                 selfDrainSeedAmount,
                 Array.Empty<LiquidProfileEntry>(),
@@ -7265,7 +7265,7 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 throw new InvalidOperationException(
                     $"Fixture seeded {simulation.GetInitialContainerDropCount(1)}ml "
-                    + $"in the bottle as {initialDrops.Length} drop(s); "
+                    + $"in the source container as {initialDrops.Length} drop(s); "
                     + $"expected {selfDrainSeedAmount:F0}ml"
                     + (angledBottle ? " in exactly one drop." : "."));
             }
@@ -7537,7 +7537,7 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(angledBottle
-                ? "PASS: traced one 2ml drop in a single soup container at -20 degrees; no velocity threshold applied."
+                ? "PASS: traced one 2ml drop in a single cup at -20 degrees; no velocity threshold applied."
                 : "PASS: bottle drained completely; no drops remain in the bottle.");
         }
         catch (Exception exception)

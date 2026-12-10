@@ -163,14 +163,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Water),
         new PreviewScenario(
             SingleAngledDropScenarioId,
-            "Angled single-drop soup bowl",
-            "One 2ml water drop in a single soup bowl angled at -20 degrees.",
+            "Angled single-drop cup",
+            "One 2ml water drop in a single cup angled at -20 degrees.",
             "coffee",
             250f,
             0f,
             Coffee,
-            "soup",
-            500f,
+            "coffee",
+            250f,
             2f,
             Water,
             sourceRotationDegrees: -20f,
@@ -650,13 +650,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                     out var exactSourceScale))
             {
                 throw new InvalidOperationException(
-                    "Could not calculate the exact soup scale for the junction replay.");
+                    "Could not calculate the exact cup scale for the angled preview.");
             }
 
             receiverTransform.localScale =
                 Vector3.one * LiquidContainerLayout.ContainerScale;
             sourceTransform.localScale = Vector3.one * exactSourceScale;
-            // LiquidSimulation requires two slots; only the soup container is shown.
+            // LiquidSimulation requires two slots; only the cup is shown.
             receiverTransform.anchoredPosition = Vector2.one * 10000f;
             receiverTransform.GetComponent<Image>().enabled = false;
         }
