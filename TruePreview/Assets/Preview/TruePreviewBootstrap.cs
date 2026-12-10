@@ -178,6 +178,23 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             thirdAmount: 120f,
             thirdLiquid: Oil),
         new PreviewScenario(
+            "milk-water-bowl",
+            "Milk + water into bowl",
+            "An empty bowl between two milk cartons: milk on the left and water on the right.",
+            "bowlofcereal",
+            1500f,
+            0f,
+            Milk,
+            "milk",
+            1000f,
+            1000f,
+            Milk,
+            thirdSpriteName: "milk",
+            thirdCapacity: 1000f,
+            thirdAmount: 1000f,
+            thirdLiquid: Water,
+            placement: ScenarioPlacement.ThreeContainersAroundReceiver),
+        new PreviewScenario(
             SingleAngledDropScenarioId,
             "Horizontal cup, 20ml water",
             "A cup turned 90 degrees with 20ml of water near its opening.",
@@ -733,6 +750,22 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 + Vector2.up * 60f
                 - sourceOpening;
         }
+        else if (scenario.Placement == ScenarioPlacement.ThreeContainersAroundReceiver)
+        {
+            receiverTransform.anchoredPosition = Vector2.zero;
+            PositionContainerBeside(
+                receiverTransform,
+                receiverBoundary,
+                sourceTransform,
+                sourceBoundary,
+                true);
+            PositionContainerBeside(
+                receiverTransform,
+                receiverBoundary,
+                thirdTransform,
+                GetBoundary(scenario.ThirdSpriteName),
+                false);
+        }
         else if (scenario.Placement == ScenarioPlacement.SideBySide)
         {
             LiquidContainerLayout.PositionContainersSideBySide(
@@ -988,6 +1021,29 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         container.rectTransform.localScale = Vector3.one * scale;
         return container.rectTransform;
+    }
+
+    private static void PositionContainerBeside(
+        RectTransform center,
+        ContainerBoundaryData centerBoundary,
+        RectTransform side,
+        ContainerBoundaryData sideBoundary,
+        bool placeLeft)
+    {
+        var centerOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
+            center,
+            centerBoundary.OpeningPosition);
+        var sideOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
+            side,
+            sideBoundary.OpeningPosition);
+        var direction = placeLeft ? -1f : 1f;
+        var horizontalOffset = (
+            center.rect.width * Mathf.Abs(center.localScale.x)
+            + side.rect.width * Mathf.Abs(side.localScale.x)) * 0.5f
+            + LiquidContainerLayout.ContainerGap;
+        side.anchoredPosition = new Vector2(
+            center.anchoredPosition.x + direction * horizontalOffset,
+            center.anchoredPosition.y + centerOpeningOffset.y - sideOpeningOffset.y);
     }
 
     private static void CreateSquareFrame(RectTransform parent)
@@ -2560,7 +2616,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         NestedContainers,
         SourceAboveReceiver,
         ReceiverPartiallySubmerged,
-        SingleAngledContainer
+        SingleAngledContainer,
+        ThreeContainersAroundReceiver
     }
 }
 }
