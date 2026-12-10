@@ -10,6 +10,9 @@ namespace RealisticLiquidTransfer.TruePreview
 internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
+    private const int JunctionReplayRotationFrames = 60;
+    private const int JunctionReplayCaptureFrame = 508;
+    private const float JunctionReplayDeltaTime = 1f / 60f;
     private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
@@ -159,6 +162,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             2000f,
             1000f,
             Water),
+        new PreviewScenario(
+            "angled-opening-wall-kick-repro",
+            "Angled opening-wall kick repro",
+            "Replays the coffee/soup fixture (soup tilts in place from 0 to -20 degrees) "
+                + "and freezes at the 8.467s collision.",
+            "coffee",
+            250f,
+            0f,
+            Coffee,
+            "soup",
+            500f,
+            500f,
+            Water,
+            sourceRotationDegrees: -20f,
+            placement: ScenarioPlacement.AngledOpeningWallJunction),
         new PreviewScenario(
             "water-and-oil",
             "Water + oil",
@@ -585,6 +603,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         simulationRoot.sizeDelta = contentRoot.rect.size;
 
         var scenario = Scenarios[selectedScenarioIndex];
+        var isJunctionReplay = scenario.Placement
+            == ScenarioPlacement.AngledOpeningWallJunction;
         var receiverSprite = LoadContainerSprite(scenario.ReceiverSpriteName);
         var sourceSprite = LoadContainerSprite(scenario.SourceSpriteName);
         var receiverBoundary = scenario.ReceiverBoundaryOverride
@@ -620,6 +640,26 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceTransform.localScale = Vector3.one * scenario.SourceScaleOverride;
         }
 
+        if (isJunctionReplay)
+        {
+            var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
+            var sourceArea = EstimateArea(sourceBoundary.WallCenterlinePoints);
+            if (!LiquidContainerLayout.TryGetAreaScaledScale(
+                    scenario.SourceCapacity,
+                    scenario.ReceiverCapacity,
+                    receiverArea,
+                    sourceArea,
+                    out var exactSourceScale))
+            {
+                throw new InvalidOperationException(
+                    "Could not calculate the exact soup scale for the junction replay.");
+            }
+
+            receiverTransform.localScale =
+                Vector3.one * LiquidContainerLayout.ContainerScale;
+            sourceTransform.localScale = Vector3.one * exactSourceScale;
+        }
+
         receiverTransform.localRotation = Quaternion.Euler(
             0f,
             0f,
@@ -628,7 +668,16 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             0f,
             0f,
             scenario.SourceRotationDegrees);
-        if (scenario.UsesFunnelWalls)
+        if (isJunctionReplay)
+        {
+            PositionAngledOpeningWallJunction(
+                simulationRoot,
+                receiverTransform,
+                receiverBoundary,
+                sourceTransform,
+                sourceBoundary);
+        }
+        else if (scenario.UsesFunnelWalls)
         {
             var receiverOpening = (Vector2)simulationRoot.InverseTransformPoint(
                 receiverTransform.TransformPoint(receiverBoundary.OpeningPosition));
@@ -726,6 +775,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             moldRingWidthVariation,
             moldCircleCoverage);
         liquidSimulation.SetSurfaceShaderEnabled(surfaceShaderRequested);
+        if (isJunctionReplay)
+        {
+            ReplayAngledOpeningWallJunction(sourceTransform);
+            LogAngledOpeningWallJunctionState(receiverTransform, sourceTransform);
+        }
+
         lastContentSize = contentRoot.rect.size;
         amountRefreshTimer = 0f;
         UpdateAmounts();
@@ -861,6 +916,88 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             default:
                 throw new ArgumentOutOfRangeException(nameof(placement), placement, null);
         }
+    }
+
+    private static void PositionAngledOpeningWallJunction(
+        RectTransform root,
+        RectTransform receiver,
+        ContainerBoundaryData receiverBoundary,
+        RectTransform source,
+        ContainerBoundaryData sourceBoundary)
+    {
+        source.localRotation = Quaternion.Euler(0f, 0f, -20f);
+        var sourceOpeningEndpoint = (Vector2)root.InverseTransformPoint(
+            source.TransformPoint(
+                sourceBoundary.WallCenterlinePoints[
+                    sourceBoundary.WallCenterlinePoints.Length - 1]));
+        var receiverWallEndpoint = (Vector2)root.InverseTransformPoint(
+            receiver.TransformPoint(receiverBoundary.WallCenterlinePoints[0]));
+        receiver.anchoredPosition += sourceOpeningEndpoint - receiverWallEndpoint;
+        source.localRotation = Quaternion.identity;
+    }
+
+    private void ReplayAngledOpeningWallJunction(RectTransform source)
+    {
+        for (var frame = 1; frame <= JunctionReplayCaptureFrame; frame++)
+        {
+            if (frame <= JunctionReplayRotationFrames)
+            {
+                source.localRotation = Quaternion.Euler(
+                    0f,
+                    0f,
+                    Mathf.Lerp(
+                        0f,
+                        -20f,
+                        frame / (float)JunctionReplayRotationFrames));
+                liquidSimulation.RefreshContainerGeometry(source);
+            }
+
+            liquidSimulation.Tick(JunctionReplayDeltaTime);
+        }
+
+        paused = true;
+        if (pauseButton)
+        {
+            var label = pauseButton.GetComponentInChildren<Text>();
+            if (label)
+            {
+                label.text = "Resume";
+            }
+        }
+    }
+
+    private void LogAngledOpeningWallJunctionState(
+        RectTransform receiver,
+        RectTransform source)
+    {
+        if (!liquidSimulation.TryGetPreviewDropState(
+                144,
+                out var firstDropPosition,
+                out var firstDropVelocity)
+            || !liquidSimulation.TryGetPreviewDropState(
+                185,
+                out var secondDropPosition,
+                out var secondDropVelocity))
+        {
+            throw new InvalidOperationException(
+                "The junction replay did not produce the captured drop IDs 144 and 185.");
+        }
+
+        Debug.Log(
+            $"[TruePreview] Junction replay step={JunctionReplayCaptureFrame} "
+            + $"time={JunctionReplayCaptureFrame * JunctionReplayDeltaTime:F3}s "
+            + "coordinateSpace=root-local "
+            + $"receiverPosition=({receiver.anchoredPosition.x:F3},"
+            + $"{receiver.anchoredPosition.y:F3}) "
+            + $"receiverRotation={Mathf.DeltaAngle(0f, receiver.localEulerAngles.z):F3}deg "
+            + $"receiverScale=({receiver.localScale.x:F3},{receiver.localScale.y:F3}) "
+            + $"sourcePosition=({source.anchoredPosition.x:F3},{source.anchoredPosition.y:F3}) "
+            + $"sourceRotation={Mathf.DeltaAngle(0f, source.localEulerAngles.z):F3}deg "
+            + $"sourceScale=({source.localScale.x:F3},{source.localScale.y:F3}) "
+            + $"drop144=({firstDropPosition.x:F3},{firstDropPosition.y:F3}) "
+            + $"velocity=({firstDropVelocity.x:F3},{firstDropVelocity.y:F3}) "
+            + $"drop185=({secondDropPosition.x:F3},{secondDropPosition.y:F3}) "
+            + $"velocity=({secondDropVelocity.x:F3},{secondDropVelocity.y:F3}).");
     }
 
     private Vector2[] CreateFunnelWalls(
@@ -2192,7 +2329,36 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         SideBySide,
         NestedContainers,
         SourceAboveReceiver,
-        ReceiverPartiallySubmerged
+        ReceiverPartiallySubmerged,
+        AngledOpeningWallJunction
     }
 }
+}
+
+namespace RealisticLiquidTransfer
+{
+
+internal sealed partial class LiquidSimulation
+{
+    internal bool TryGetPreviewDropState(
+        int dropId,
+        out Vector2 position,
+        out Vector2 velocity)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            if (dropIds[index] == dropId)
+            {
+                position = positions[index];
+                velocity = velocities[index];
+                return true;
+            }
+        }
+
+        position = Vector2.zero;
+        velocity = Vector2.zero;
+        return false;
+    }
+}
+
 }
