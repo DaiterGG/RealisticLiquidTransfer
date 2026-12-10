@@ -5,7 +5,7 @@ namespace RealisticLiquidTransfer;
 
 internal static class ContainerMovementSystem
 {
-    internal const float DefaultMaximumDragLeashDistance = 48f;
+    internal const float DefaultMaximumDragLeashDistance = 100f;
     private const int MaximumSlideContacts = 3;
     private const int ContactNormalSamples = 16;
     private const float ContactNormalProbeDistance = ContainerShapeCollision.MovementStep * 2f;
