@@ -153,6 +153,113 @@ internal static class ContainerShapeCollision
             !firstIsSub);
     }
 
+    internal static Vector2 GetContainerCollisionNormal(
+        Vector2[] movingCenterWall,
+        Vector2 movingPosition,
+        float movingScale,
+        float movingAngle,
+        bool closeMovingOpening,
+        Vector2[] obstacleCenterWall,
+        Vector2 obstaclePosition,
+        float obstacleScale,
+        float obstacleAngle,
+        bool closeObstacleOpening,
+        Vector2 movement)
+    {
+        if (movingCenterWall == null || obstacleCenterWall == null
+            || movingCenterWall.Length < 2 || obstacleCenterWall.Length < 2
+            || movement.sqrMagnitude <= Epsilon * Epsilon)
+        {
+            return Vector2.zero;
+        }
+
+        EnsureBuffer(ref firstPoints, movingCenterWall.Length);
+        EnsureBuffer(ref secondPoints, obstacleCenterWall.Length);
+        TransformPoints(movingCenterWall, movingPosition, movingScale, movingAngle, firstPoints);
+        TransformPoints(obstacleCenterWall, obstaclePosition, obstacleScale, obstacleAngle, secondPoints);
+
+        var bestDistanceSquared = float.PositiveInfinity;
+        var bestOpposition = float.NegativeInfinity;
+        var bestNormal = Vector2.zero;
+        var movementDirection = movement.normalized;
+        var movingSegmentCount = GetWallSegmentCount(firstPoints, closeMovingOpening);
+        var obstacleSegmentCount = GetWallSegmentCount(secondPoints, closeObstacleOpening);
+        for (var obstacleIndex = 0; obstacleIndex < obstacleSegmentCount; obstacleIndex++)
+        {
+            var obstacleStart = secondPoints[obstacleIndex];
+            var obstacleEnd = GetWallSegmentEnd(secondPoints, obstacleIndex, closeObstacleOpening);
+            for (var movingIndex = 0; movingIndex < movingSegmentCount; movingIndex++)
+            {
+                var movingStart = firstPoints[movingIndex];
+                var movingEnd = GetWallSegmentEnd(firstPoints, movingIndex, closeMovingOpening);
+                var distanceSquared = SegmentDistanceSquared(
+                    movingStart,
+                    movingEnd,
+                    obstacleStart,
+                    obstacleEnd);
+                ConsiderCollisionNormal(
+                    obstacleStart,
+                    obstacleEnd,
+                    distanceSquared,
+                    movementDirection,
+                    ref bestDistanceSquared,
+                    ref bestOpposition,
+                    ref bestNormal);
+            }
+        }
+
+        return bestNormal;
+    }
+
+    internal static Vector2 GetPolylineCollisionNormal(
+        Vector2[] movingCenterWall,
+        Vector2 movingPosition,
+        float movingScale,
+        float movingAngle,
+        Vector2[] obstacleSegments,
+        Vector2 movement)
+    {
+        if (movingCenterWall == null || movingCenterWall.Length < 2
+            || obstacleSegments == null || obstacleSegments.Length < 2
+            || movement.sqrMagnitude <= Epsilon * Epsilon)
+        {
+            return Vector2.zero;
+        }
+
+        EnsureBuffer(ref firstPoints, movingCenterWall.Length);
+        TransformPoints(movingCenterWall, movingPosition, movingScale, movingAngle, firstPoints);
+
+        var bestDistanceSquared = float.PositiveInfinity;
+        var bestOpposition = float.NegativeInfinity;
+        var bestNormal = Vector2.zero;
+        var movementDirection = movement.normalized;
+        for (var obstacleIndex = 0; obstacleIndex + 1 < obstacleSegments.Length; obstacleIndex += 2)
+        {
+            var obstacleStart = obstacleSegments[obstacleIndex];
+            var obstacleEnd = obstacleSegments[obstacleIndex + 1];
+            for (var movingIndex = 0; movingIndex + 1 < firstPoints.Length; movingIndex++)
+            {
+                var movingStart = firstPoints[movingIndex];
+                var movingEnd = firstPoints[movingIndex + 1];
+                var distanceSquared = SegmentDistanceSquared(
+                    movingStart,
+                    movingEnd,
+                    obstacleStart,
+                    obstacleEnd);
+                ConsiderCollisionNormal(
+                    obstacleStart,
+                    obstacleEnd,
+                    distanceSquared,
+                    movementDirection,
+                    ref bestDistanceSquared,
+                    ref bestOpposition,
+                    ref bestNormal);
+            }
+        }
+
+        return bestNormal;
+    }
+
     internal static bool CenterWallsAreNear(
         Vector2[] firstCenterWall,
         Vector2 firstPosition,
@@ -340,6 +447,55 @@ internal static class ContainerShapeCollision
 
         var projection = Mathf.Clamp01(Vector2.Dot(point - start, direction) / lengthSquared);
         return (point - (start + direction * projection)).sqrMagnitude;
+    }
+
+    private static float SegmentDistanceSquared(Vector2 firstStart, Vector2 firstEnd, Vector2 secondStart, Vector2 secondEnd)
+    {
+        if (SegmentsIntersect(firstStart, firstEnd, secondStart, secondEnd))
+        {
+            return 0f;
+        }
+
+        return Mathf.Min(
+            Mathf.Min(
+                PointSegmentDistanceSquared(firstStart, secondStart, secondEnd),
+                PointSegmentDistanceSquared(firstEnd, secondStart, secondEnd)),
+            Mathf.Min(
+                PointSegmentDistanceSquared(secondStart, firstStart, firstEnd),
+                PointSegmentDistanceSquared(secondEnd, firstStart, firstEnd)));
+    }
+
+    private static void ConsiderCollisionNormal(
+        Vector2 obstacleStart,
+        Vector2 obstacleEnd,
+        float distanceSquared,
+        Vector2 movementDirection,
+        ref float bestDistanceSquared,
+        ref float bestOpposition,
+        ref Vector2 bestNormal)
+    {
+        var obstacleDirection = obstacleEnd - obstacleStart;
+        if (obstacleDirection.sqrMagnitude <= Epsilon * Epsilon)
+        {
+            return;
+        }
+
+        var normal = new Vector2(-obstacleDirection.y, obstacleDirection.x).normalized;
+        var opposition = -Vector2.Dot(normal, movementDirection);
+        if (opposition < 0f)
+        {
+            normal = -normal;
+            opposition = -opposition;
+        }
+
+        if (distanceSquared < bestDistanceSquared - Epsilon
+            || (Mathf.Abs(distanceSquared - bestDistanceSquared) <= Epsilon
+                && opposition > bestOpposition))
+        {
+            bestDistanceSquared = distanceSquared;
+            bestOpposition = opposition;
+            bestNormal = normal;
+        }
     }
 
     private static bool IsPointInside(Vector2 point, Vector2[] polygon)
