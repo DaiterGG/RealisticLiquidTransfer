@@ -9,8 +9,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
-    private const float MaximumDragLeash = 48f;
-    private const int MaximumDragSlideContacts = 4;
     private const float MinimumDisplayContainerCapacity = 100f;
     private const float MaximumDisplayContainerCapacity = 1000f;
     private const float DisplayContainerCapacityPadding = 100f;
@@ -303,64 +301,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var distance = Vector2.Distance(startPosition, targetPosition);
         var blockedByContainer = false;
         var blockedByFunnel = false;
-        var movementTarget = targetPosition;
-        var encounteredOverlap = false;
-        for (var contact = 0; contact <= MaximumDragSlideContacts; contact++)
+        var encounteredOverlap = ContainerMovementSystem.TryMove(
+            transform,
+            targetPosition,
+            () => WouldOverlap(visual),
+            out var lastNonOverlappingPosition,
+            out var firstOverlappingPosition);
+        if (encounteredOverlap)
         {
-            if (!ContainerMovementSystem.TryMove(
-                    transform,
-                    movementTarget,
-                    () => WouldOverlap(visual),
-                    out var lastNonOverlappingPosition,
-                    out var firstOverlappingPosition))
-            {
-                break;
-            }
-
-            encounteredOverlap = true;
             transform.anchoredPosition = firstOverlappingPosition;
-            var hitContainer = WouldOverlapOtherContainer(visual);
-            var hitFunnel = WouldOverlapFunnel(visual);
-            blockedByContainer |= hitContainer;
-            blockedByFunnel |= hitFunnel;
+            blockedByContainer = WouldOverlapOtherContainer(visual);
+            blockedByFunnel = WouldOverlapFunnel(visual);
             transform.anchoredPosition = lastNonOverlappingPosition;
-            if (contact == MaximumDragSlideContacts)
-            {
-                break;
-            }
-
-            transform.anchoredPosition = firstOverlappingPosition;
-            var collisionNormal = GetDragCollisionNormal(
-                visual,
-                movementTarget - lastNonOverlappingPosition,
-                hitContainer,
-                hitFunnel);
-            transform.anchoredPosition = lastNonOverlappingPosition;
-
-            if (collisionNormal.sqrMagnitude <= 0.001f)
-            {
-                break;
-            }
-
-            var remaining = targetPosition - lastNonOverlappingPosition;
-            var normalOffset = Vector2.Dot(remaining, collisionNormal);
-            if (Mathf.Abs(normalOffset) > MaximumDragLeash)
-            {
-                break;
-            }
-
-            var slide = remaining - collisionNormal * normalOffset;
-            if (slide.sqrMagnitude <= 0.001f)
-            {
-                break;
-            }
-
-            movementTarget = lastNonOverlappingPosition + slide;
-        }
-
-        if (!encounteredOverlap)
-        {
-            transform.anchoredPosition = targetPosition;
         }
 
         liquidSimulation.RefreshContainerGeometry(transform);
@@ -400,52 +352,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             liquidTransferAudio.ResetFunnelImpactContact();
         }
-    }
-
-    private Vector2 GetDragCollisionNormal(
-        ContainerVisual moving,
-        Vector2 movement,
-        bool hitContainer,
-        bool hitFunnel)
-    {
-        var transform = moving.Transform;
-        var normal = Vector2.zero;
-        if (hitContainer)
-        {
-            var other = moving == receivingContainer ? sourceContainer : receivingContainer;
-            var otherTransform = other.Transform;
-            var movingIsSub = IsSubContainer(moving, other);
-            normal = ContainerShapeCollision.GetContainerCollisionNormal(
-                moving.CenterWallPoints,
-                transform.anchoredPosition,
-                transform.localScale.x,
-                transform.localEulerAngles.z,
-                movingIsSub,
-                other.CenterWallPoints,
-                otherTransform.anchoredPosition,
-                otherTransform.localScale.x,
-                otherTransform.localEulerAngles.z,
-                !movingIsSub,
-                movement);
-        }
-
-        if (hitFunnel)
-        {
-            var funnelNormal = ContainerShapeCollision.GetPolylineCollisionNormal(
-                moving.CenterWallPoints,
-                transform.anchoredPosition,
-                transform.localScale.x,
-                transform.localEulerAngles.z,
-                funnelWallPoints,
-                movement);
-            if (normal.sqrMagnitude <= 0.001f
-                || Vector2.Dot(funnelNormal, movement) < Vector2.Dot(normal, movement))
-            {
-                normal = funnelNormal;
-            }
-        }
-
-        return normal;
     }
 
     private bool WouldOverlap(ContainerVisual moving)
