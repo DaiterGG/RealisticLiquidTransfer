@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows.Forms;
 
 namespace SpriteBoundaryGenerator;
 
@@ -15,17 +16,40 @@ internal static class Program
     private const float MaximumWallWidthScanDistance = 8f;
     private const float DiagonalCost = 1.41421356f;
 
+    [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 2)
+        if (args.Length == 3 && args[0] == "--edit")
+        {
+            var editSpriteDirectory = Path.GetFullPath(args[1]);
+            var editDefinitionDirectory = Path.GetFullPath(args[2]);
+            if (!Directory.Exists(editSpriteDirectory))
+            {
+                Console.Error.WriteLine($"Sprite directory not found: {editSpriteDirectory}");
+                return 2;
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new BoundaryEditorForm(editSpriteDirectory, editDefinitionDirectory));
+            return 0;
+        }
+
+        if (args.Length < 2 || args.Length > 3)
         {
             Console.Error.WriteLine(
-                "Usage: SpriteBoundaryGenerator <sprite-directory> <generated-csharp-file>");
+                "Usage: SpriteBoundaryGenerator <sprite-directory> <generated-csharp-file> "
+                + "[<definition-directory>]");
+            Console.Error.WriteLine(
+                "       SpriteBoundaryGenerator --edit <sprite-directory> <definition-directory>");
             return 2;
         }
 
         var spriteDirectory = Path.GetFullPath(args[0]);
         var outputPath = Path.GetFullPath(args[1]);
+        var definitionDirectory = args.Length == 3
+            ? Path.GetFullPath(args[2])
+            : Path.Combine(spriteDirectory, "boundaries");
         if (!Directory.Exists(spriteDirectory))
         {
             Console.Error.WriteLine($"Sprite directory not found: {spriteDirectory}");
@@ -36,7 +60,7 @@ internal static class Program
         {
             var sprites = Directory.GetFiles(spriteDirectory, "*.png")
                 .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                .Select(Generate)
+                .Select(path => Generate(path, definitionDirectory))
                 .ToArray();
             if (sprites.Length == 0)
             {
@@ -120,6 +144,74 @@ internal static class Program
             opening,
             openingWidth,
             centerline);
+    }
+
+    private static SpriteBoundary Generate(string path, string definitionDirectory)
+    {
+        var automatic = Generate(path);
+        var definitionPath = Path.Combine(definitionDirectory, automatic.Name + ".json");
+        if (!File.Exists(definitionPath))
+        {
+            return automatic;
+        }
+
+        var definition = BoundaryDocument.Load(definitionPath);
+        using var bitmap = new Bitmap(path);
+        if (definition.ImageWidth != bitmap.Width || definition.ImageHeight != bitmap.Height)
+        {
+            throw new InvalidDataException(
+                $"Boundary file '{definitionPath}' was authored for a "
+                + $"{definition.ImageWidth}x{definition.ImageHeight} sprite, but the sprite is "
+                + $"{bitmap.Width}x{bitmap.Height}. Reopen and save it in the boundary editor.");
+        }
+
+        var bounds = GetVisibleBounds(bitmap);
+        definition.Validate(definitionPath);
+        var points = definition.Points
+            .Select(point => ToLocal(point.X, point.Y, bounds))
+            .ToArray();
+        var opening = ToLocal(definition.OpeningX, definition.OpeningY, bounds);
+        return new SpriteBoundary(
+            automatic.Name,
+            definition.HasOpening,
+            opening,
+            definition.OpeningWidth,
+            points);
+    }
+
+    internal static BoundaryDocument CreateEditorDocument(string spritePath)
+    {
+        var boundary = Generate(spritePath);
+        using var bitmap = new Bitmap(spritePath);
+        var bounds = GetVisibleBounds(bitmap);
+        return new BoundaryDocument
+        {
+            ImageWidth = bitmap.Width,
+            ImageHeight = bitmap.Height,
+            HasOpening = boundary.HasOpening,
+            OpeningX = bounds.X + bounds.Width * 0.5f + boundary.Opening.X,
+            OpeningY = bounds.Y + bounds.Height * 0.5f - boundary.Opening.Y,
+            OpeningWidth = boundary.OpeningWidth,
+            Points = boundary.Centerline
+                .Select(point => ToImage(point, bounds))
+                .ToArray()
+        };
+    }
+
+    private static Vec2 ToLocal(float imageX, float imageY, Rectangle visibleBounds)
+    {
+        return new Vec2(
+            imageX - visibleBounds.X - visibleBounds.Width * 0.5f,
+            visibleBounds.Y + visibleBounds.Height * 0.5f - imageY);
+    }
+
+    private static BoundaryPoint ToImage(Vec2 point, Rectangle visibleBounds)
+    {
+        return new BoundaryPoint
+        {
+            X = visibleBounds.X + visibleBounds.Width * 0.5f + point.X,
+            Y = visibleBounds.Y + visibleBounds.Height * 0.5f - point.Y
+        };
     }
 
     private static Rectangle GetVisibleBounds(Bitmap bitmap)

@@ -58,6 +58,7 @@
   </ItemGroup>
   <ItemGroup>
     <ContainerBoundarySprite Include="resources\sprites\containers\*.png" />
+    <ContainerBoundaryDefinition Include="resources\container-boundaries\*.json" />
   </ItemGroup>
   <Target Name="UpdateContainerBoundarySpriteManifest" BeforeTargets="GenerateContainerBoundaries">
     <WriteLinesToFile
@@ -69,9 +70,9 @@
   <Target
     Name="GenerateContainerBoundaries"
     BeforeTargets="CoreCompile"
-    Inputs="@(ContainerBoundarySprite);$(IntermediateOutputPath)ContainerBoundarySprites.list;tools\SpriteBoundaryGenerator\Program.cs;tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj"
+    Inputs="@(ContainerBoundarySprite);@(ContainerBoundaryDefinition);$(IntermediateOutputPath)ContainerBoundarySprites.list;tools\SpriteBoundaryGenerator\Program.cs;tools\SpriteBoundaryGenerator\BoundaryDocument.cs;tools\SpriteBoundaryGenerator\BoundaryEditorForm.cs;tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj"
     Outputs="src\Generated\ContainerBoundaries.g.cs">
-    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj&quot; --configuration Release -- &quot;$(MSBuildProjectDirectory)\resources\sprites\containers&quot; &quot;$(MSBuildProjectDirectory)\src\Generated\ContainerBoundaries.g.cs&quot;" />
+    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj&quot; --configuration Release -- &quot;$(MSBuildProjectDirectory)\resources\sprites\containers&quot; &quot;$(MSBuildProjectDirectory)\src\Generated\ContainerBoundaries.g.cs&quot; &quot;$(MSBuildProjectDirectory)\resources\container-boundaries&quot;" />
   </Target>
   <ItemGroup>
     <EmbeddedResource Include="resources\*.png">
