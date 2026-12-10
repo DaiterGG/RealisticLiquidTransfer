@@ -540,6 +540,25 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         edgeRadius - 0.04,
                         edgeRadius + 0.01,
                         radius);
+                    float radiusSquared = dot(position, position);
+                    float depth = sqrt(max(1.0 - radiusSquared, 0.0));
+                    float3 normal = normalize(float3(-position, depth));
+                    float3 lightDirection = normalize(float3(-0.45, 0.7, 0.8));
+                    float broadTexture = getMoldValueNoise(
+                        position * 8.0 + sphereSeed * 27.0);
+                    float toastedTexture = getMoldValueNoise(
+                        position * 20.0 + sphereSeed * 43.0);
+                    float fineTexture = getMoldValueNoise(
+                        position * 44.0 - sphereSeed * 91.0);
+                    float3 ballColor = lerp(
+                        float3(0.58, 0.34, 0.12),
+                        float3(0.96, 0.72, 0.34),
+                        broadTexture * 0.65 + fineTexture * 0.35);
+                    float toastedSpots = smoothstep(0.6, 0.8, toastedTexture);
+                    ballColor = lerp(
+                        ballColor,
+                        float3(0.4, 0.2, 0.06),
+                        toastedSpots * 0.24);
 
                     float2 speckleGrid = position * 28.0 + sphereSeed * 31.7;
                     float2 speckleCell = floor(speckleGrid);
@@ -558,51 +577,36 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         speckleRadius,
                         length(speckleLocal - speckleCenter));
                     speckles *= step(0.8, speckleSeed);
-
-                    float mottle = getMoldValueNoise(
-                        position * 15.0 + sphereSeed * 37.0);
-                    float fineGrain = getMoldValueNoise(
-                        position * 55.0 - sphereSeed * 13.0);
-                    float3 baseColor = lerp(
-                        float3(0.79, 0.7, 0.56),
-                        float3(0.98, 0.94, 0.84),
-                        0.55 + mottle * 0.4);
-                    float3 fleckColor = lerp(
-                        float3(0.52, 0.34, 0.18),
-                        float3(0.72, 0.53, 0.32),
+                    float3 toastedFleck = lerp(
+                        float3(0.4, 0.2, 0.06),
+                        float3(0.68, 0.42, 0.16),
                         hashDirtyWaterCell(float2(sphereSeed * 91.0, 7.3)));
-                    float3 sphereColor = lerp(
-                        baseColor,
-                        fleckColor,
-                        speckles * 0.82);
-                    sphereColor *= 0.96 + fineGrain * 0.08;
+                    ballColor = lerp(ballColor, toastedFleck, speckles * 0.82);
+                    ballColor *= 0.94 + fineTexture * 0.12;
 
-                    float depth = sqrt(max(1.0 - dot(position, position), 0.0));
-                    float3 normal = normalize(float3(-position, depth));
-                    float3 lightDirection = normalize(float3(-0.45, 0.7, 0.8));
                     float diffuse = 0.42 + 0.58
                         * max(dot(normal, lightDirection), 0.0);
-                    float3 viewDirection = float3(0.0, 0.0, 1.0);
-                    float3 halfDirection = normalize(lightDirection + viewDirection);
-                    float highlight = pow(
+                    float3 halfDirection = normalize(
+                        lightDirection + float3(0.0, 0.0, 1.0));
+                    float specular = pow(
                         max(dot(normal, halfDirection), 0.0),
                         28.0) * 0.14;
                     float edgeShade = smoothstep(0.35, edgeRadius, radius) * 0.12;
-                    sphereColor = sphereColor * diffuse * (1.0 - edgeShade)
-                        + highlight;
-                    float4 sphereResult = float4(
-                        sphereColor,
+                    ballColor = ballColor * diffuse * (1.0 - edgeShade)
+                        + specular * float3(1.0, 0.86, 0.62);
+                    float4 ballResult = float4(
+                        ballColor,
                         saturate(input.color.a) * coverage);
 
                     #ifdef UNITY_UI_CLIP_RECT
-                    sphereResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    ballResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
                     #endif
 
                     #ifdef UNITY_UI_ALPHACLIP
-                    clip(sphereResult.a - 0.001);
+                    clip(ballResult.a - 0.001);
                     #endif
 
-                    return sphereResult;
+                    return ballResult;
                 }
 
                 if (_BubbleMode > 2.5)
