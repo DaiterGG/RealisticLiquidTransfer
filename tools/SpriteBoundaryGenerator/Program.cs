@@ -318,9 +318,7 @@ internal static class Program
         }
 
         rawPoints.Add(rightOpening);
-        var tolerance = Math.Max(
-            1f,
-            Math.Min(width * 0.02f, MaximumWallWidthScanDistance * 0.5f));
+        var tolerance = Math.Max(1f, width * 0.012f);
         centerline = SimplifyToMinimumSegments(rawPoints, tolerance);
         return centerline.Length >= 2;
     }
@@ -359,199 +357,16 @@ internal static class Program
         }
 
         var segmentCounts = Enumerable.Repeat(int.MaxValue, points.Count).ToArray();
-        var fitErrors = Enumerable.Repeat(float.PositiveInfinity, points.Count).ToArray();
         var parents = Enumerable.Repeat(-1, points.Count).ToArray();
         segmentCounts[0] = 0;
-        fitErrors[0] = 0f;
         var toleranceSquared = tolerance * tolerance;
         for (var end = 1; end < points.Count; end++)
         {
             for (var start = 0; start < end; start++)
             {
                 if (segmentCounts[start] == int.MaxValue
-                    || !TryFitSegment(
-                        points,
-                        start,
-                        end,
-                        toleranceSquared,
-                        out _,
-                        out var segmentError))
-                {
-                    continue;
-                }
-
-                var candidateCount = segmentCounts[start] + 1;
-                var candidateError = fitErrors[start] + segmentError;
-                if (candidateCount > segmentCounts[end]
-                    || (candidateCount == segmentCounts[end]
-                        && candidateError >= fitErrors[end]))
-                {
-                    continue;
-                }
-
-                segmentCounts[end] = candidateCount;
-                fitErrors[end] = candidateError;
-                parents[end] = start;
-            }
-        }
-
-        var breakpoints = new List<int>();
-        for (var index = points.Count - 1; index >= 0; index = parents[index])
-        {
-            breakpoints.Add(index);
-            if (index == 0)
-            {
-                break;
-            }
-        }
-
-        breakpoints.Reverse();
-        var lines = new FittedLine[breakpoints.Count - 1];
-        for (var segmentIndex = 0; segmentIndex < lines.Length; segmentIndex++)
-        {
-            if (!TryFitSegment(
-                    points,
-                    breakpoints[segmentIndex],
-                    breakpoints[segmentIndex + 1],
-                    toleranceSquared,
-                    out lines[segmentIndex],
-                    out _))
-            {
-                return SimplifyToMinimumChordSegments(points, toleranceSquared);
-            }
-        }
-
-        var fittedPoints = new Vec2[breakpoints.Count];
-        fittedPoints[0] = points[0];
-        fittedPoints[fittedPoints.Length - 1] = points[points.Count - 1];
-        for (var jointIndex = 1; jointIndex < fittedPoints.Length - 1; jointIndex++)
-        {
-            fittedPoints[jointIndex] = IntersectLines(
-                lines[jointIndex - 1],
-                lines[jointIndex],
-                points[breakpoints[jointIndex]],
-                toleranceSquared * 4f);
-        }
-
-        for (var segmentIndex = 0; segmentIndex < lines.Length; segmentIndex++)
-        {
-            var start = fittedPoints[segmentIndex];
-            var end = fittedPoints[segmentIndex + 1];
-            for (var pointIndex = breakpoints[segmentIndex];
-                 pointIndex <= breakpoints[segmentIndex + 1];
-                 pointIndex++)
-            {
-                if (DistanceToSegmentSquared(points[pointIndex], start, end) > toleranceSquared)
-                {
-                    return SimplifyToMinimumChordSegments(points, toleranceSquared);
-                }
-            }
-        }
-
-        return fittedPoints;
-    }
-
-    private static bool TryFitSegment(
-        List<Vec2> points,
-        int start,
-        int end,
-        float toleranceSquared,
-        out FittedLine fittedLine,
-        out float segmentError)
-    {
-        fittedLine = default;
-        segmentError = 0f;
-        var pointCount = end - start + 1;
-        var average = Vec2.Zero;
-        for (var index = start; index <= end; index++)
-        {
-            average += points[index];
-        }
-
-        average *= 1f / pointCount;
-        var covarianceX = 0f;
-        var covarianceXY = 0f;
-        var covarianceY = 0f;
-        for (var index = start; index <= end; index++)
-        {
-            var offset = points[index] - average;
-            covarianceX += offset.X * offset.X;
-            covarianceXY += offset.X * offset.Y;
-            covarianceY += offset.Y * offset.Y;
-        }
-
-        if (covarianceX + covarianceY <= 0.000001f)
-        {
-            return false;
-        }
-
-        var angle = 0.5f * (float)Math.Atan2(
-            2f * covarianceXY,
-            covarianceX - covarianceY);
-        var direction = new Vec2((float)Math.Cos(angle), (float)Math.Sin(angle));
-        if (Vec2.Dot(direction, points[end] - points[start]) < 0f)
-        {
-            direction = -direction;
-        }
-
-        var normal = new Vec2(-direction.Y, direction.X);
-        var error = 0f;
-        for (var index = start; index <= end; index++)
-        {
-            var distance = Vec2.Dot(points[index] - average, normal);
-            var squaredDistance = distance * distance;
-            if (squaredDistance > toleranceSquared)
-            {
-                return false;
-            }
-
-            error += squaredDistance;
-        }
-
-        fittedLine = new FittedLine(average, direction);
-        segmentError = error;
-        return true;
-    }
-
-    private static Vec2 IntersectLines(
-        FittedLine first,
-        FittedLine second,
-        Vec2 fallback,
-        float maximumShiftSquared)
-    {
-        var denominator = Cross(first.Direction, second.Direction);
-        if (Math.Abs(denominator) <= 0.001f)
-        {
-            return fallback;
-        }
-
-        var intersection = first.Point
-            + first.Direction
-                * (Cross(second.Point - first.Point, second.Direction) / denominator);
-        return (intersection - fallback).LengthSquared <= maximumShiftSquared
-            ? intersection
-            : fallback;
-    }
-
-    private static float Cross(Vec2 first, Vec2 second)
-    {
-        return first.X * second.Y - first.Y * second.X;
-    }
-
-    private static Vec2[] SimplifyToMinimumChordSegments(
-        List<Vec2> points,
-        float toleranceSquared)
-    {
-        var segmentCounts = Enumerable.Repeat(int.MaxValue, points.Count).ToArray();
-        var parents = Enumerable.Repeat(-1, points.Count).ToArray();
-        segmentCounts[0] = 0;
-        for (var end = 1; end < points.Count; end++)
-        {
-            for (var start = 0; start < end; start++)
-            {
-                if (segmentCounts[start] == int.MaxValue
                     || segmentCounts[start] + 1 >= segmentCounts[end]
-                    || !CanReplaceWithChord(points, start, end, toleranceSquared))
+                    || !CanReplaceWithSegment(points, start, end, toleranceSquared))
                 {
                     continue;
                 }
@@ -575,7 +390,7 @@ internal static class Program
         return result.ToArray();
     }
 
-    private static bool CanReplaceWithChord(
+    private static bool CanReplaceWithSegment(
         List<Vec2> points,
         int start,
         int end,
@@ -827,18 +642,6 @@ internal static class Program
 
         internal int Start { get; }
         internal int End { get; }
-    }
-
-    private readonly struct FittedLine
-    {
-        internal FittedLine(Vec2 point, Vec2 direction)
-        {
-            Point = point;
-            Direction = direction;
-        }
-
-        internal Vec2 Point { get; }
-        internal Vec2 Direction { get; }
     }
 
     private sealed class MinPriorityQueue
