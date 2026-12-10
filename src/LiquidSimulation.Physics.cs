@@ -1395,6 +1395,7 @@ internal sealed partial class LiquidSimulation
             var nearestDistanceSquared = float.PositiveInfinity;
             var nearestPoint = Vector2.zero;
             var nearestSegment = Vector2.zero;
+            var nearestSegmentIndex = -1;
             var foundIntersection = false;
             var radiusSquared = radius * radius;
             for (var offset = 0; offset < wallSegmentCount; offset++)
@@ -1421,6 +1422,7 @@ internal sealed partial class LiquidSimulation
                         nearestDistanceSquared = distanceSquared;
                         nearestPoint = candidate;
                         nearestSegment = segment;
+                        nearestSegmentIndex = point;
                     }
                 }
 
@@ -1438,6 +1440,13 @@ internal sealed partial class LiquidSimulation
             }
 
             if (nearestDistanceSquared >= radiusSquared)
+            {
+                continue;
+            }
+
+            // Only the two wall segments attached to the opening reject corrections from its outer side.
+            if (IsOpeningAdjacentCenterWallSegment(container, wall, nearestSegmentIndex)
+                && IsOnOuterSideOfOpening(container, position))
             {
                 continue;
             }
@@ -1469,6 +1478,49 @@ internal sealed partial class LiquidSimulation
             }
             containerWallVelocityChanges[drop] += velocities[drop] - velocityBeforeWallResponse;
         }
+    }
+
+    private static bool IsOpeningAdjacentCenterWallSegment(
+        ContainerShape container,
+        Vector2[] wall,
+        int segmentIndex)
+    {
+        if (!container.HasOpening || segmentIndex < 0)
+        {
+            return false;
+        }
+
+        const float endpointToleranceSquared = 0.0001f;
+        var start = wall[segmentIndex];
+        var end = wall[segmentIndex + 1];
+        return (start - container.OpeningStart).sqrMagnitude <= endpointToleranceSquared
+            || (start - container.OpeningEnd).sqrMagnitude <= endpointToleranceSquared
+            || (end - container.OpeningStart).sqrMagnitude <= endpointToleranceSquared
+            || (end - container.OpeningEnd).sqrMagnitude <= endpointToleranceSquared;
+    }
+
+    private static bool IsOnOuterSideOfOpening(ContainerShape container, Vector2 position)
+    {
+        var opening = container.OpeningEnd - container.OpeningStart;
+        if (opening.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return false;
+        }
+
+        var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
+        var insideDirection = (container.Center - midpoint).normalized;
+        if (insideDirection.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return false;
+        }
+
+        var normal = new Vector2(-opening.y, opening.x).normalized;
+        if (Vector2.Dot(insideDirection, normal) < 0f)
+        {
+            normal = -normal;
+        }
+
+        return Vector2.Dot(position - midpoint, normal) < 0f;
     }
 
     private void ResetWallSegmentStartIndices(int drop)

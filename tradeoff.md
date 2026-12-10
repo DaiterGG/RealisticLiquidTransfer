@@ -1,7 +1,7 @@
 # Liquid Simulation Optimization Trade-offs
 
-**History reviewed:** 2026-12-05 to 2026-12-09
-**Source state summarized:** through `566d43b` (before this documentation update)
+**History reviewed:** 2026-12-05 to 2026-12-10
+**Source state summarized:** through `0c30436` (before the opening-adjacent correction guard below)
 
 This document summarizes the performance-related changes and experiments in the reviewed history. Deep Profile timings are useful for comparing hotspots, but are not representative of ordinary runtime performance.
 
@@ -48,6 +48,18 @@ Apply spatial/AABB rejection before polygon containment, then search a 3x3 colli
 `ConstrainDropPositionsToContainerWalls()` now limits both container-wall passes to the drop's assigned container when its membership resolves to one. Drops without a container assignment still scan every container. The wall checks remain in their existing physics-step passes; funnel and syringe constraints are unchanged.
 
 **Trade-off:** Avoids repeating polygon containment and nearest-wall segment checks against unrelated containers for assigned drops. It also means an assigned drop is no longer corrected against another container's walls; this relies on its membership/assignment identifying the container whose walls should constrain it. Unassigned or outside drops retain the all-container checks.
+
+### Excluding wall depenetration travel from velocity — `0c30436`
+
+Container-wall position corrections are accumulated separately from ordinary drop movement and subtracted when reconstructing velocity. The existing wall-normal velocity response is applied after reconstruction, so gravity and drop-collision movement remain represented without turning a wall snap into a large artificial speed.
+
+**Trade-off:** Adds two per-drop vector buffers and bookkeeping on wall corrections. It intentionally excludes only container-wall correction travel; other position corrections remain part of displacement-derived velocity.
+
+### Outer-side guard for opening-adjacent walls — current change
+
+When the nearest correcting center-wall segment shares an endpoint with either opening endpoint, the drop's position is classified against the opening line using the inward direction toward the container center. If the drop is on the outer side, that segment's position correction and wall-normal response are skipped. Other center-wall segments and interior-wall constraints are unchanged.
+
+**Trade-off:** Drops outside the opening are deliberately not pushed by those two lip-adjacent segments, so a drop there may remain outside rather than being pulled back across the opening line. Segment identification depends on the center-wall endpoint matching an opening endpoint within a small tolerance.
 
 ### Wall-crossing proximity grid — `c730df8`, refined by `a6006cf`
 
