@@ -1621,9 +1621,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 out var calculatedBottleScale)
                 ? calculatedBottleScale
                 : throw new InvalidOperationException(
-                    angledBottle
-                        ? "Could not calculate the cup scale."
-                        : "Could not calculate the water-bottle scale.");
+                    "Could not calculate the water-bottle scale.");
             receiver.localScale = Vector3.one * receiverScale;
             bottle.localScale = Vector3.one * bottleScale;
             receiver.localRotation = Quaternion.identity;
@@ -7183,7 +7181,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 out var calculatedBottleScale)
                 ? calculatedBottleScale
                 : throw new InvalidOperationException(
-                    "Could not calculate the water-bottle scale.");
+                    angledBottle
+                        ? "Could not calculate the cup scale."
+                        : "Could not calculate the water-bottle scale.");
             receiver.localScale = Vector3.one * receiverScale;
             bottle.localRotation = Quaternion.Euler(0f, 0f, angledBottle ? -90f : 180f);
             bottle.localScale = Vector3.one * bottleScale;
@@ -7373,13 +7373,31 @@ public static class LiquidSimulationDiagnosticsRunner
                         drop.Position,
                         LiquidSimulation.DefaultDropRadius);
                     var openingDistance = Vector2.Distance(drop.Position, bottleOpeningPosition);
+                    var openingSegment = rightOpeningJunction - leftOpeningJunction;
+                    var openingSegmentLengthSquared = openingSegment.sqrMagnitude;
+                    if (openingSegmentLengthSquared <= 0.0001f)
+                    {
+                        throw new InvalidOperationException(
+                            "The cup opening segment has zero length.");
+                    }
+
+                    var openingSegmentFraction = Mathf.Clamp01(
+                        Vector2.Dot(
+                            drop.Position - leftOpeningJunction,
+                            openingSegment)
+                        / openingSegmentLengthSquared);
+                    var nearestOpeningPoint = leftOpeningJunction
+                        + openingSegment * openingSegmentFraction;
+                    var openingSegmentDistance = Vector2.Distance(
+                        drop.Position,
+                        nearestOpeningPoint);
                     var openingJunctionDistance = angledBottle
                         ? Vector2.Distance(drop.Position, bottleWallContactPoint)
                         : Mathf.Min(
                             Vector2.Distance(drop.Position, leftOpeningJunction),
                             Vector2.Distance(drop.Position, rightOpeningJunction));
-                    var nearOpening = openingDistance
-                        <= bottleOpeningHalfWidth + LiquidSimulation.DefaultDropRadius;
+                    var nearOpening = openingSegmentDistance
+                        <= LiquidSimulation.DefaultDropRadius;
                     var openingDwellFrames = 0;
                     if (angledBottle && nearOpening && insideSource)
                     {
@@ -7438,7 +7456,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             $"OPENING-RESIDENT frame={frame} t={frame * UpdateDeltaTime:F3}s "
                             + $"id={drop.Id} dwellFrames={openingDwellFrames} "
                             + $"dwellSeconds={Mathf.Max(0, openingDwellFrames - 1) * UpdateDeltaTime:F3} "
-                            + $"openingDistance={openingDistance:F3} "
+                            + $"openingSegmentDistance={openingSegmentDistance:F3} "
                             + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
                             + $"frameMove={frameMovement:F3} owner={drop.ContainerAssignment}.");
                     }
@@ -7464,6 +7482,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} "
                         + $"wallClearance={wallClearance:F3} "
                         + $"openingDistance={openingDistance:F3} "
+                        + $"openingSegmentDistance={openingSegmentDistance:F3} "
                         + $"openingJunctionDistance={openingJunctionDistance:F3} "
                         + $"removed=false unassigned={unassignedUnits}ml.");
                 }
