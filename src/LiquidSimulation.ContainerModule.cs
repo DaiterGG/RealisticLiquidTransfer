@@ -5,10 +5,15 @@ namespace RealisticLiquidTransfer;
 
 internal static class ContainerMovementSystem
 {
+    private const int MaximumSlideContacts = 3;
+    private const int ContactNormalSamples = 16;
+    private const float ContactNormalProbeDistance = ContainerShapeCollision.MovementStep * 2f;
+
     internal static bool TryMove(
         RectTransform transform,
         Vector2 targetPosition,
         Func<bool> wouldOverlap,
+        float maximumDragLeashDistance,
         out Vector2 lastNonOverlappingPosition,
         out Vector2 firstOverlappingPosition)
     {
@@ -22,20 +27,106 @@ internal static class ContainerMovementSystem
             throw new ArgumentNullException(nameof(wouldOverlap));
         }
 
-        var startPosition = transform.anchoredPosition;
-        var encounteredOverlap = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
-            startPosition,
-            targetPosition,
-            ContainerShapeCollision.MovementStep,
-            candidatePosition =>
+        if (maximumDragLeashDistance < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumDragLeashDistance));
+        }
+
+        var currentPosition = transform.anchoredPosition;
+        var requestedPosition = targetPosition;
+        var encounteredOverlap = false;
+        firstOverlappingPosition = currentPosition;
+
+        for (var contact = 0; contact < MaximumSlideContacts; contact++)
+        {
+            var movement = requestedPosition - currentPosition;
+            if (movement.sqrMagnitude <= Mathf.Epsilon)
             {
-                transform.anchoredPosition = candidatePosition;
-                return wouldOverlap();
-            },
-            out lastNonOverlappingPosition,
-            out firstOverlappingPosition);
-        transform.anchoredPosition = lastNonOverlappingPosition;
+                break;
+            }
+
+            var foundContact = ContainerShapeCollision.TryGetLastNonOverlappingPosition(
+                currentPosition,
+                requestedPosition,
+                ContainerShapeCollision.MovementStep,
+                candidatePosition =>
+                {
+                    transform.anchoredPosition = candidatePosition;
+                    return wouldOverlap();
+                },
+                out lastNonOverlappingPosition,
+                out var overlappingPosition);
+            if (!foundContact)
+            {
+                currentPosition = requestedPosition;
+                break;
+            }
+
+            if (!encounteredOverlap)
+            {
+                firstOverlappingPosition = overlappingPosition;
+            }
+
+            encounteredOverlap = true;
+            var contactNormal = FindContactNormal(
+                transform,
+                overlappingPosition,
+                movement,
+                wouldOverlap);
+            currentPosition = lastNonOverlappingPosition;
+
+            var remainingMovement = targetPosition - currentPosition;
+            var movementIntoSurface = Vector2.Dot(remainingMovement, contactNormal);
+            if (movementIntoSurface < 0f)
+            {
+                remainingMovement -= contactNormal * movementIntoSurface;
+            }
+
+            var slidePosition = currentPosition + remainingMovement;
+            if (Vector2.Distance(targetPosition, slidePosition) > maximumDragLeashDistance
+                || (slidePosition - currentPosition).sqrMagnitude <= Mathf.Epsilon)
+            {
+                break;
+            }
+
+            requestedPosition = slidePosition;
+        }
+
+        transform.anchoredPosition = currentPosition;
+        lastNonOverlappingPosition = currentPosition;
         return encounteredOverlap;
+    }
+
+    private static Vector2 FindContactNormal(
+        RectTransform transform,
+        Vector2 contactPosition,
+        Vector2 movement,
+        Func<bool> wouldOverlap)
+    {
+        var opposingMovement = -movement.normalized;
+        var contactNormal = opposingMovement;
+        var bestAlignment = float.NegativeInfinity;
+        for (var sample = 0; sample < ContactNormalSamples; sample++)
+        {
+            var angle = sample * (Mathf.PI * 2f / ContactNormalSamples);
+            var candidateNormal = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            transform.anchoredPosition = contactPosition
+                + candidateNormal * ContactNormalProbeDistance;
+            if (wouldOverlap())
+            {
+                continue;
+            }
+
+            var alignment = Vector2.Dot(candidateNormal, opposingMovement);
+            if (alignment > bestAlignment)
+            {
+                bestAlignment = alignment;
+                contactNormal = candidateNormal;
+            }
+        }
+
+        transform.anchoredPosition = contactPosition;
+        return contactNormal;
     }
 }
 
