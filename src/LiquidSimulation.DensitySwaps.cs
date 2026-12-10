@@ -174,7 +174,6 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
-        dropCollisionGridBuilt = false;
         BuildDropCollisionGrid();
         for (var drop = 0; drop < count; drop++)
         {

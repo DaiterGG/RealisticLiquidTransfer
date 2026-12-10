@@ -15,7 +15,6 @@ internal sealed partial class LiquidSimulation
         private readonly Vector2 localOpeningLeft;
         private readonly Vector2 localOpeningRight;
         private Rect paddedInteriorRectangle;
-        private float maximumDropRadius;
         private Vector2 previousAnchoredPosition;
         private float previousRotation;
         private Vector3 previousScale;
@@ -66,7 +65,6 @@ internal sealed partial class LiquidSimulation
         internal Vector2 Maximum { get; private set; }
         internal Vector2 Center { get; private set; }
         internal bool HasMovedThisFrame { get; private set; }
-        internal bool FirstStoppedFrame { get; private set; }
         internal bool HasUnappliedPhysicsPose =>
             !currentLocalToRootMatrix.Equals(previousPhysicsLocalToRootMatrix);
         internal bool HasOpening { get; private set; }
@@ -136,17 +134,11 @@ internal sealed partial class LiquidSimulation
             return true;
         }
 
-        internal void SetMaximumDropRadius(float radius)
-        {
-            maximumDropRadius = radius;
-        }
-
         internal void BeginFrame()
         {
             HasMovedThisFrame = movedPending;
             suppressStopFrame = movedPending;
             movedPending = false;
-            FirstStoppedFrame = false;
         }
 
         internal void RefreshBoundaries()
@@ -160,7 +152,6 @@ internal sealed partial class LiquidSimulation
             var poseChanged = false;
             var openingStopped = false;
             HasMovedThisFrame = false;
-            FirstStoppedFrame = false;
             if (poseInitialized)
             {
                 poseChanged = !LiquidGeometry.Approximately(position, previousAnchoredPosition)
@@ -177,7 +168,6 @@ internal sealed partial class LiquidSimulation
                 }
                 else if (movedLastFrame && !suppressStopFrame)
                 {
-                    FirstStoppedFrame = true;
                     movedLastFrame = false;
                     openingStopped = true;
                 }
@@ -271,10 +261,10 @@ internal sealed partial class LiquidSimulation
             }
 
             paddedInteriorRectangle = Rect.MinMaxRect(
-                Minimum.x + maximumDropRadius,
-                Minimum.y + maximumDropRadius,
-                Maximum.x - maximumDropRadius,
-                Maximum.y - maximumDropRadius);
+                Minimum.x,
+                Minimum.y,
+                Maximum.x,
+                Maximum.y);
         }
 
         internal bool IsInsidePaddedRectangle(Vector2 rootPoint)

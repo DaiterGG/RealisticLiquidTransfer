@@ -34,7 +34,6 @@
     <Compile Include="src\LiquidSimulation.cs" />
     <Compile Include="src\LiquidSimulation.Physics.cs" />
     <Compile Include="src\LiquidSimulation.Geometry.cs" />
-    <Compile Include="src\LiquidSimulation.Legacy.cs" />
     <Compile Include="src\LiquidSimulation.ContainerShape.cs" />
     <Compile Include="src\LiquidSimulation.DensitySwaps.cs" />
     <Compile Include="src\LiquidSimulation.ContainerModule.cs" />

@@ -24,7 +24,6 @@ internal sealed partial class LiquidSimulation
     private readonly int[] dropCollisionGroupCursors = new int[DropCollisionGroupCount];
     private int[] dropCollisionGridHeads = Array.Empty<int>();
     private readonly int[] dropCollisionGridNext = new int[MaximumDrops];
-    private readonly int[] dropCollisionGridPrevious = new int[MaximumDrops];
     private readonly int[] dropCollisionGridCellByDrop = new int[MaximumDrops];
     private readonly int[] dropCollisionCandidates = new int[MaximumDrops];
     private bool[] wallProximityCellFlags = Array.Empty<bool>();
@@ -48,7 +47,6 @@ internal sealed partial class LiquidSimulation
     private float wallConstraintGridOriginY;
     private int wallConstraintGridColumns;
     private int wallConstraintGridRows;
-    private bool dropCollisionGridBuilt;
     private bool wallProximityGridCacheValid;
     private bool wallConstraintGridCacheValid;
     private bool sweptOpeningChecked;
@@ -121,11 +119,9 @@ internal sealed partial class LiquidSimulation
     private void Step(float deltaTime)
     {
         AdvanceDensitySwaps(deltaTime);
-        dropCollisionGridBuilt = false;
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
-            // if (container.HasMovedThisFrame || container.FirstStoppedFrame)
             geometryCorrectionNeeded = true;
         }
 
@@ -510,8 +506,6 @@ internal sealed partial class LiquidSimulation
                             velocities[second] += normal * impulse * inverseMassSecond;
                         }
 
-                        // UpdateDropCollisionGridCell(first);
-                        // UpdateDropCollisionGridCell(second);
                         previousSecond = second;
                         resolvedCollision = true;
                         break;
@@ -558,7 +552,6 @@ internal sealed partial class LiquidSimulation
             InsertDropIntoCollisionGrid(drop, cell);
         }
 
-        dropCollisionGridBuilt = true;
     }
 
     private int CollectDropCollisionCandidates(
@@ -655,19 +648,6 @@ internal sealed partial class LiquidSimulation
         }
     }
 
-    private void UpdateDropCollisionGridCell(int drop)
-    {
-        var newCell = GetDropCollisionGridCell(positions[drop]);
-        var previousCell = dropCollisionGridCellByDrop[drop];
-        if (newCell == previousCell)
-        {
-            return;
-        }
-
-        RemoveDropFromCollisionGrid(drop, previousCell);
-        InsertDropIntoCollisionGrid(drop, newCell);
-    }
-
     private int GetDropCollisionGridCell(Vector2 position)
     {
         var cellX = Mathf.Clamp(
@@ -685,33 +665,8 @@ internal sealed partial class LiquidSimulation
     {
         var previousHead = dropCollisionGridHeads[cell] - 1;
         dropCollisionGridCellByDrop[drop] = cell;
-        dropCollisionGridPrevious[drop] = -1;
         dropCollisionGridNext[drop] = previousHead;
-        if (previousHead >= 0)
-        {
-            dropCollisionGridPrevious[previousHead] = drop;
-        }
-
         dropCollisionGridHeads[cell] = drop + 1;
-    }
-
-    private void RemoveDropFromCollisionGrid(int drop, int cell)
-    {
-        var previous = dropCollisionGridPrevious[drop];
-        var next = dropCollisionGridNext[drop];
-        if (previous < 0)
-        {
-            dropCollisionGridHeads[cell] = next + 1;
-        }
-        else
-        {
-            dropCollisionGridNext[previous] = next;
-        }
-
-        if (next >= 0)
-        {
-            dropCollisionGridPrevious[next] = previous;
-        }
     }
 
     private float GetDropDensity(int drop)
@@ -759,37 +714,6 @@ internal sealed partial class LiquidSimulation
         return dropInverseDensityCache[drop];
     }
 
-    private void ResolveContainerWallCrossings()
-    {
-        if (count == 0)
-        {
-            return;
-        }
-
-        if (!dropCollisionGridBuilt)
-        {
-            for (var drop = 0; drop < count; drop++)
-            {
-                ResolveDropWallCrossing(drop);
-            }
-
-            return;
-        }
-
-        BuildWallProximityGridIfNeeded();
-        for (var cellIndex = 0; cellIndex < wallProximityCellCount; cellIndex++)
-        {
-            var cell = wallProximityCellIndices[cellIndex];
-            for (var drop = dropCollisionGridHeads[cell] - 1;
-                drop >= 0;
-                drop = dropCollisionGridNext[drop])
-            {
-                ResolveDropWallCrossing(drop);
-            }
-        }
-    }
-
-    // Retained as the previous full-scan implementation; intentionally unused.
     private bool BuildWallProximityGridIfNeeded()
     {
         var rebuild = !wallProximityGridCacheValid
@@ -1662,7 +1586,6 @@ internal sealed partial class LiquidSimulation
                 }
 
                 var container = containers[containerIndex];
-                // if (container.HasMovedThisFrame && container.HasPreviousOpening && container.HasOpening)
                 if (container.HasPreviousOpening
                     && container.HasOpening)
                 {
