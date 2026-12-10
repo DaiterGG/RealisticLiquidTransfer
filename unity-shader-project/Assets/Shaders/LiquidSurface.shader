@@ -527,6 +527,30 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
 
             fixed4 frag(v2f input) : SV_Target
             {
+                if (_BubbleMode > 3.5)
+                {
+                    float2 position = input.uv * 2.0 - 1.0;
+                    float coverage = 1.0 - smoothstep(
+                        0.82,
+                        1.0,
+                        dot(position, position));
+                    float4 circleResult = float4(
+                        0.0,
+                        0.0,
+                        0.0,
+                        saturate(input.color.a) * coverage);
+
+                    #ifdef UNITY_UI_CLIP_RECT
+                    circleResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
+                    #endif
+
+                    #ifdef UNITY_UI_ALPHACLIP
+                    clip(circleResult.a - 0.001);
+                    #endif
+
+                    return circleResult;
+                }
+
                 if (_BubbleMode > 2.5)
                 {
                     return float4(0.0, 0.0, 0.0, 0.0);
@@ -796,24 +820,6 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                                 waveHeight);
                         }
                     }
-                }
-
-                if (surfaceEffects.z > 0.5)
-                {
-                    float4 flowCoordinates = tex2D(_WaterFlowField, uv);
-                    float2 materialUV = flowCoordinates.z > 0.5
-                        ? flowCoordinates.xy
-                        : uv;
-                    materialUV = getLiquidSurfaceCoordinates(
-                        materialUV,
-                        firstLiquid);
-                    float cerealGrains = getDirtyWaterParticleMask(
-                        materialUV,
-                        1.0);
-                    result.rgb = lerp(
-                        result.rgb,
-                        float3(0.01, 0.01, 0.01),
-                        cerealGrains);
                 }
 
                 #ifdef UNITY_UI_CLIP_RECT

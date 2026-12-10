@@ -23,6 +23,7 @@ internal sealed partial class LiquidSimulation
     private readonly List<LiquidDropGraphic> individualDropGraphics = new List<LiquidDropGraphic>();
     private readonly List<LiquidBubbleGraphic> bubbleGraphics = new List<LiquidBubbleGraphic>();
     private readonly List<LiquidBubbleGraphic> moldGraphics = new List<LiquidBubbleGraphic>();
+    private readonly List<LiquidBubbleGraphic> cerealGraphics = new List<LiquidBubbleGraphic>();
     private readonly Dictionary<int, BubbleMotionState> bubbleMotionStates =
         new Dictionary<int, BubbleMotionState>();
     private readonly HashSet<int> activeBubbleDropIds = new HashSet<int>();
@@ -34,6 +35,9 @@ internal sealed partial class LiquidSimulation
     private readonly float[] moldRadii = new float[MaximumDrops];
     private readonly float[] moldAlphas = new float[MaximumDrops];
     private readonly float[] moldRingVariations = new float[MaximumDrops];
+    private readonly Vector2[] cerealPositions = new Vector2[MaximumDrops];
+    private readonly float[] cerealRadii = new float[MaximumDrops];
+    private readonly float[] cerealAlphas = new float[MaximumDrops];
     private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
     private float moldCircleCoverage = 0.25f;
     private LiquidSurfaceGraphic surfaceGraphic;
@@ -41,6 +45,7 @@ internal sealed partial class LiquidSimulation
     private int bubbleUpdateFrame;
     private int specialBubbleTypeIndex = int.MinValue;
     private int moldTypeIndex = int.MinValue;
+    private int cerealTypeIndex = int.MinValue;
     private RenderTexture densityRenderTexture;
     private RenderTexture opacityRenderTexture;
     private RenderTexture liquidTopRenderTexture;
@@ -249,6 +254,10 @@ internal sealed partial class LiquidSimulation
                 "_MoldRingWidthVariation",
                 moldRingWidthVariation);
             surfaceGraphic.SetMoldMaterial(moldMaterial);
+
+            var cerealMaterial = new Material(LiquidShaderAssets.SurfaceMaterial);
+            cerealMaterial.SetFloat("_BubbleMode", 4f);
+            surfaceGraphic.SetCerealMaterial(cerealMaterial);
         }
 
         surfaceGraphic.raycastTarget = false;
@@ -325,6 +334,30 @@ internal sealed partial class LiquidSimulation
 
             moldRect.SetAsLastSibling();
             moldGraphics.Add(moldGraphic);
+
+            var cerealGraphic = new GameObject(
+                $"CerealMarks{i}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(LiquidBubbleGraphic)).GetComponent<LiquidBubbleGraphic>();
+            var cerealRect = cerealGraphic.rectTransform;
+            cerealRect.SetParent(root, false);
+            cerealRect.anchorMin = new Vector2(0.5f, 0.5f);
+            cerealRect.anchorMax = new Vector2(0.5f, 0.5f);
+            cerealRect.pivot = new Vector2(0.5f, 0.5f);
+            cerealRect.sizeDelta = new Vector2(width, height);
+            cerealRect.anchoredPosition = screenCenter;
+            cerealGraphic.color = Color.white;
+            cerealGraphic.raycastTarget = false;
+            cerealGraphic.enabled = false;
+            if (surfaceGraphic.CerealMaterial)
+            {
+                cerealGraphic.SetBubbleMaterial(surfaceGraphic.CerealMaterial);
+                cerealGraphic.enabled = true;
+            }
+
+            cerealRect.SetAsLastSibling();
+            cerealGraphics.Add(cerealGraphic);
         }
 
         DebugLog.Write(
@@ -604,6 +637,7 @@ internal sealed partial class LiquidSimulation
     {
         UpdateDensitySwapVisualPositions();
         UpdateMoldGraphics();
+        UpdateCerealGraphics();
         if (!surfaceShaderEnabled || !useComputeRendering)
         {
             UpdateIndividualDropGraphics();
@@ -663,6 +697,46 @@ internal sealed partial class LiquidSimulation
                 length,
                 screenCenter,
                 moldRingVariations);
+        }
+    }
+
+    private void UpdateCerealGraphics()
+    {
+        if (cerealGraphics.Count == 0)
+        {
+            return;
+        }
+
+        var typeIndex = GetCerealTypeIndex();
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (typeIndex < 0 || !DropContainsLiquidType(drop, typeIndex))
+            {
+                cerealAlphas[drop] = 0f;
+                continue;
+            }
+
+            var dropRadius = dropRadii[drop];
+            cerealPositions[drop] = GetDensitySwapVisualPosition(drop)
+                + new Vector2(dropRadius * 0.68f, 0f);
+            cerealRadii[drop] = dropRadius * 0.35f;
+            cerealAlphas[drop] = 1f;
+        }
+
+        var screenCenter = new Vector2(
+            (minimumScreenX + maximumScreenX) * 0.5f,
+            (minimumScreenY + maximumScreenY) * 0.5f);
+        for (var i = 0; i < cerealGraphics.Count; i++)
+        {
+            var start = i * DropsPerGraphic;
+            var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
+            cerealGraphics[i].SetBubbles(
+                cerealPositions,
+                cerealRadii,
+                cerealAlphas,
+                start,
+                length,
+                screenCenter);
         }
     }
 
@@ -966,6 +1040,29 @@ internal sealed partial class LiquidSimulation
         return moldTypeIndex;
     }
 
+    private int GetCerealTypeIndex()
+    {
+        if (cerealTypeIndex != int.MinValue)
+        {
+            return cerealTypeIndex;
+        }
+
+        cerealTypeIndex = -1;
+        for (var type = 0; type < liquidTypeCount; type++)
+        {
+            if (string.Equals(
+                liquidIds[type],
+                "cereal",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                cerealTypeIndex = type;
+                break;
+            }
+        }
+
+        return cerealTypeIndex;
+    }
+
     private bool DropContainsLiquidType(int drop, int typeIndex)
     {
         for (var unit = dropUnitHeads[drop]; unit >= 0; unit = unitNext[unit])
@@ -1055,6 +1152,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     private Material surfaceMaterial;
     private Material bubbleMaterial;
     private Material moldMaterial;
+    private Material cerealMaterial;
     private Vector2 tankSize;
     private Vector2 fieldTexelSize;
     private Vector2 atlasGrid;
@@ -1134,6 +1232,11 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         moldMaterial = material;
     }
 
+    internal void SetCerealMaterial(Material material)
+    {
+        cerealMaterial = material;
+    }
+
     internal void SetMoldRingWidthVariation(float variation)
     {
         if (moldMaterial)
@@ -1144,6 +1247,7 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
     }
 
     internal Material MoldMaterial => moldMaterial;
+    internal Material CerealMaterial => cerealMaterial;
 
     private void ApplySurfaceTextures()
     {
@@ -1304,6 +1408,12 @@ internal sealed class LiquidSurfaceGraphic : MaskableGraphic
         {
             Destroy(moldMaterial);
             moldMaterial = null;
+        }
+
+        if (cerealMaterial)
+        {
+            Destroy(cerealMaterial);
+            cerealMaterial = null;
         }
 
         base.OnDestroy();
