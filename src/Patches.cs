@@ -485,34 +485,6 @@ internal static class ContainerCollisionSoundsVolumeSetting
     }
 }
 
-internal static class ContainerDragLeashSetting
-{
-    internal const string Name = "realliquidtransfer.containerdragleash";
-    internal const string Label = "[Liquid] Container drag sliding distance";
-    internal const string Description =
-        "Maximum distance between the cursor and the grabbed point while a container slides along an obstacle.";
-    internal const float MinimumValue = 0f;
-    internal const float MaximumValue = 1000f;
-
-    internal static float Value
-    {
-        get
-        {
-            var setting = Settings.Get<SettingFloat>(Name);
-            if (setting == null)
-            {
-                throw new InvalidOperationException(
-                    $"The '{Name}' Gameplay setting was not registered.");
-            }
-
-            return Mathf.Clamp(
-                setting.value,
-                MinimumValue,
-                MaximumValue);
-        }
-    }
-}
-
 [HarmonyPatch(typeof(Settings), nameof(Settings.DefaultSettings))]
 internal static class LiquidTransferSettingsPatch
 {
@@ -553,21 +525,6 @@ internal static class LiquidTransferSettingsPatch
             {
                 name = NeverMixLiquidsWithSameDensitySetting.Name,
                 value = LiquidSimulation.DefaultNeverMixLiquidsWithSameDensity,
-                category = Setting.SettingCategory.Game
-            });
-        }
-
-        if (!__result.Exists(
-                setting => setting != null
-                    && setting.name == ContainerDragLeashSetting.Name))
-        {
-            __result.Add(new SettingFloat
-            {
-                name = ContainerDragLeashSetting.Name,
-                value = ContainerMovementSystem.DefaultMaximumDragLeashDistance,
-                min = ContainerDragLeashSetting.MinimumValue,
-                max = ContainerDragLeashSetting.MaximumValue,
-                formatValue = distance => $"{distance:F0}",
                 category = Setting.SettingCategory.Game
             });
         }
@@ -636,20 +593,6 @@ internal static class LiquidTransferSettingsLocalizationPatch
                      StringComparison.Ordinal))
         {
             __result = NeverMixLiquidsWithSameDensitySetting.Description;
-        }
-        else if (string.Equals(
-                     __result,
-                     "gameset" + ContainerDragLeashSetting.Name,
-                     StringComparison.Ordinal))
-        {
-            __result = ContainerDragLeashSetting.Label;
-        }
-        else if (string.Equals(
-                     __result,
-                     "gameset" + ContainerDragLeashSetting.Name + "dsc",
-                     StringComparison.Ordinal))
-        {
-            __result = ContainerDragLeashSetting.Description;
         }
         else if (string.Equals(
                      __result,
