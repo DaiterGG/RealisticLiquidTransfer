@@ -116,7 +116,6 @@ internal sealed partial class LiquidSimulation
         foreach (var container in containers)
         {
             container.RefreshBoundaries();
-            // if (container.HasMovedThisFrame || container.FirstStoppedFrame)
             geometryCorrectionNeeded = true;
         }
 
@@ -501,8 +500,6 @@ internal sealed partial class LiquidSimulation
                             velocities[second] += normal * impulse * inverseMassSecond;
                         }
 
-                        // UpdateDropCollisionGridCell(first);
-                        // UpdateDropCollisionGridCell(second);
                         previousSecond = second;
                         resolvedCollision = true;
                         break;
@@ -1626,7 +1623,6 @@ internal sealed partial class LiquidSimulation
                 }
 
                 var container = containers[containerIndex];
-                // if (container.HasMovedThisFrame && container.HasPreviousOpening && container.HasOpening)
                 if (container.HasPreviousOpening
                     && container.HasOpening)
                 {
