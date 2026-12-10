@@ -359,16 +359,11 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var membership = (byte)(1 << otherContainerIndex);
-            if (Vector2.Dot(end - start, insideDirection) > 0f)
-            {
-                containerMemberships[drop] |= membership;
-            }
-            else
-            {
-                containerMemberships[drop] &= (byte)~membership;
-            }
-
+            UpdateMembershipForOpeningCrossing(
+                drop,
+                otherContainerIndex,
+                end - start,
+                insideDirection);
             RefreshDebugDropColor(drop);
         }
     }
@@ -1171,17 +1166,78 @@ internal sealed partial class LiquidSimulation
                     continue;
                 }
 
-                var membership = (byte)(1 << containerIndex);
-                if (Vector2.Dot(movement, insideDirection) > 0f)
-                {
-                    containerMemberships[drop] |= membership;
-                }
-                else
-                {
-                    containerMemberships[drop] &= (byte)~membership;
-                }
+                UpdateMembershipForOpeningCrossing(
+                    drop,
+                    containerIndex,
+                    movement,
+                    insideDirection);
                 RefreshDebugDropColor(drop);
             }
+        }
+    }
+
+    private void UpdateMembershipForOpeningCrossing(
+        int drop,
+        int containerIndex,
+        Vector2 movement,
+        Vector2 insideDirection)
+    {
+        SetDropContainerMembership(
+            drop,
+            containerIndex,
+            Vector2.Dot(movement, insideDirection) > 0f);
+    }
+
+    private bool TryUpdateMembershipForSweptOpening(
+        int drop,
+        int containerIndex,
+        Vector2 start,
+        Vector2 end)
+    {
+        var container = containers[containerIndex];
+        if (!container.HasPreviousOpening || !container.HasOpening)
+        {
+            return false;
+        }
+
+        var swept = new[]
+        {
+            container.PreviousOpeningStart,
+            container.PreviousOpeningEnd,
+            container.OpeningEnd,
+            container.OpeningStart
+        };
+        if (!ContainerShape.IsInsidePolygon(start, swept))
+        {
+            return false;
+        }
+
+        var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
+        var opening = container.OpeningEnd - container.OpeningStart;
+        var inward = new Vector2(-opening.y, opening.x).normalized;
+        var containerSide = (container.Center - midpoint).normalized;
+        if (Vector2.Dot(containerSide, inward) < 0f)
+        {
+            inward = -inward;
+        }
+
+        SetDropContainerMembership(
+            drop,
+            containerIndex,
+            Vector2.Dot(end - midpoint, inward) > 0f);
+        return true;
+    }
+
+    private void SetDropContainerMembership(int drop, int containerIndex, bool isInside)
+    {
+        var membership = (byte)(1 << containerIndex);
+        if (isInside)
+        {
+            containerMemberships[drop] |= membership;
+        }
+        else
+        {
+            containerMemberships[drop] &= (byte)~membership;
         }
     }
 
@@ -1214,43 +1270,15 @@ internal sealed partial class LiquidSimulation
             {
                 var container = containers[containerIndex];
                 if (!container.HasMovedThisFrame
-                    || !container.HasPreviousOpening
-                    || !container.HasOpening)
+                    || !TryUpdateMembershipForSweptOpening(
+                        drop,
+                        containerIndex,
+                        previous,
+                        positions[drop]))
                 {
                     continue;
                 }
 
-                var swept = new[]
-                {
-                    container.PreviousOpeningStart,
-                    container.PreviousOpeningEnd,
-                    container.OpeningEnd,
-                    container.OpeningStart
-                };
-                if (!ContainerShape.IsInsidePolygon(previous, swept))
-                {
-                    continue;
-                }
-
-                var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
-                var opening = container.OpeningEnd - container.OpeningStart;
-                var inward = new Vector2(-opening.y, opening.x).normalized;
-                var containerSide = (container.Center - midpoint).normalized;
-                if (Vector2.Dot(containerSide, inward) < 0f)
-                {
-                    inward = -inward;
-                }
-
-                var side = Vector2.Dot(positions[drop] - midpoint, inward);
-                var membership = (byte)(1 << containerIndex);
-                if (side > 0f)
-                {
-                    containerMemberships[drop] |= membership;
-                }
-                else
-                {
-                    containerMemberships[drop] &= (byte)~membership;
-                }
                 RefreshDebugDropColor(drop);
             }
         }
@@ -1574,52 +1602,18 @@ internal sealed partial class LiquidSimulation
                     out _,
                     out var insideDirection))
                 {
-                    var membership = (byte)(1 << containerIndex);
-                    if (Vector2.Dot(candidate - original, insideDirection) > 0f)
-                    {
-                        containerMemberships[drop] |= membership;
-                    }
-                    else
-                    {
-                        containerMemberships[drop] &= (byte)~membership;
-                    }
+                    UpdateMembershipForOpeningCrossing(
+                        drop,
+                        containerIndex,
+                        candidate - original,
+                        insideDirection);
                 }
 
-                var container = containers[containerIndex];
-                if (container.HasPreviousOpening
-                    && container.HasOpening)
-                {
-                    var swept = new[]
-                    {
-                        container.PreviousOpeningStart,
-                        container.PreviousOpeningEnd,
-                        container.OpeningEnd,
-                        container.OpeningStart
-                    };
-                    if (ContainerShape.IsInsidePolygon(
-                        original,
-                        swept))
-                    {
-                        var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
-                        var opening = container.OpeningEnd - container.OpeningStart;
-                        var inward = new Vector2(-opening.y, opening.x).normalized;
-                        var containerSide = (container.Center - midpoint).normalized;
-                        if (Vector2.Dot(containerSide, inward) < 0f)
-                        {
-                            inward = -inward;
-                        }
-
-                        var membership = (byte)(1 << containerIndex);
-                        if (Vector2.Dot(positions[drop] - midpoint, inward) > 0f)
-                        {
-                            containerMemberships[drop] |= membership;
-                        }
-                        else
-                        {
-                            containerMemberships[drop] &= (byte)~membership;
-                        }
-                    }
-                }
+                TryUpdateMembershipForSweptOpening(
+                    drop,
+                    containerIndex,
+                    original,
+                    positions[drop]);
             }
 
             RefreshDebugDropColor(drop);
