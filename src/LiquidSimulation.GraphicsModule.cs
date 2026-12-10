@@ -719,7 +719,7 @@ internal sealed partial class LiquidSimulation
 
             var dropRadius = dropRadii[drop];
             cerealPositions[drop] = GetDensitySwapVisualPosition(drop);
-            cerealRadii[drop] = dropRadius * 0.52f;
+            cerealRadii[drop] = dropRadius;
             cerealAlphas[drop] = 1f;
             cerealVariations[drop] = HashToUnit(
                 unchecked((uint)dropIds[drop]) ^ 0x87A3C59Du);
