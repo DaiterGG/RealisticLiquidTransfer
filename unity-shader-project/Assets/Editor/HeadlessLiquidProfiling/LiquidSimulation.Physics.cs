@@ -218,7 +218,8 @@ internal sealed partial class LiquidSimulation
                 first,
                 group,
                 first,
-                cellRadius: 2);
+                cellRadius: 2,
+                allowOpeningCrossAssignment: true);
             if (candidateCount > 1)
             {
                 SortDropCollisionCandidates(candidateCount);
@@ -425,7 +426,8 @@ internal sealed partial class LiquidSimulation
                     var candidateCount = CollectDropCollisionCandidates(
                         first,
                         group,
-                        previousSecond);
+                        previousSecond,
+                        allowOpeningCrossAssignment: true);
                     if (candidateCount == 0)
                     {
                         break;
@@ -553,7 +555,8 @@ internal sealed partial class LiquidSimulation
         int first,
         int group,
         int previousSecond,
-        int cellRadius = 1)
+        int cellRadius = 1,
+        bool allowOpeningCrossAssignment = false)
     {
         var firstCell = dropCollisionGridCellByDrop[first];
         var firstCellX = firstCell % dropCollisionGridColumns;
@@ -573,7 +576,9 @@ internal sealed partial class LiquidSimulation
                     candidate = dropCollisionGridNext[candidate])
                 {
                     if (candidate > previousSecond
-                        && dropCollisionGroupByDrop[candidate] == group)
+                        && (dropCollisionGroupByDrop[candidate] == group
+                            || (allowOpeningCrossAssignment
+                                && CanDropsCollideAcrossAssignments(first, candidate))))
                     {
                         dropCollisionCandidates[candidateCount++] = candidate;
                     }
@@ -582,6 +587,77 @@ internal sealed partial class LiquidSimulation
         }
 
         return candidateCount;
+    }
+
+    private bool CanDropsCollideAcrossAssignments(int first, int second)
+    {
+        var firstAssignment = dropCollisionGroupByDrop[first];
+        var secondAssignment = dropCollisionGroupByDrop[second];
+        if (firstAssignment == 0
+            || secondAssignment == 0
+            || firstAssignment == secondAssignment)
+        {
+            return false;
+        }
+
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
+        {
+            var container = containers[containerIndex];
+            if (!container.HasOpening)
+            {
+                continue;
+            }
+
+            var opening = container.OpeningEnd - container.OpeningStart;
+            var openingLengthSquared = opening.sqrMagnitude;
+            if (openingLengthSquared <= Mathf.Epsilon)
+            {
+                continue;
+            }
+
+            var midpoint = (container.OpeningStart + container.OpeningEnd) * 0.5f;
+            var inward = new Vector2(-opening.y, opening.x).normalized;
+            if (Vector2.Dot(container.Center - midpoint, inward) < 0f)
+            {
+                inward = -inward;
+            }
+
+            var firstSide = Vector2.Dot(positions[first] - midpoint, inward);
+            var secondSide = Vector2.Dot(positions[second] - midpoint, inward);
+            if (firstSide * secondSide >= 0f
+                || !IsDropWithinOpeningRadius(
+                    positions[first],
+                    dropRadii[first],
+                    container.OpeningStart,
+                    opening,
+                    openingLengthSquared)
+                || !IsDropWithinOpeningRadius(
+                    positions[second],
+                    dropRadii[second],
+                    container.OpeningStart,
+                    opening,
+                    openingLengthSquared))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsDropWithinOpeningRadius(
+        Vector2 position,
+        float radius,
+        Vector2 openingStart,
+        Vector2 opening,
+        float openingLengthSquared)
+    {
+        var amount = Mathf.Clamp01(
+            Vector2.Dot(position - openingStart, opening) / openingLengthSquared);
+        var nearestPoint = openingStart + opening * amount;
+        return (position - nearestPoint).sqrMagnitude <= radius * radius;
     }
 
     private void SortDropCollisionCandidates(int candidateCount)
