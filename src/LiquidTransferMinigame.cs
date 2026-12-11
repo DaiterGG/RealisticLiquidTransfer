@@ -264,7 +264,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                         {
                             new LiquidProfileEntry(
                                 LiquidDensityCatalog.CerealParticleLiquidId,
-                                cerealParticleAmount,
+                                simulatedCerealParticleAmount,
                                 new Color32(255, 219, 156, 255))
                         })
                 },

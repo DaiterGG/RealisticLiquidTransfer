@@ -7,7 +7,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const string ReferenceSpriteName = "coffee";
     private const float ReferenceCapacity = 250f;
-    private const float CerealParticleContainerCapacity = 2000f;
+    private const float CerealParticleContainerCapacity = 1000f;
+    private const float CerealParticleVisualVolumeMultiplier = 0.5f;
     private const float MinimumCommittedLiquidTypeAmount = 1f;
     private static float referenceCapacity = ReferenceCapacity;
 
@@ -33,7 +34,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly float customCraftLiquidAmount;
     private readonly string customCraftSecondaryLiquidId;
     private readonly float customCraftSecondaryLiquidAmount;
-    private float cerealParticleAmount;
+    private float simulatedCerealParticleAmount;
 
     private bool transferCommitted;
 
@@ -174,8 +175,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         customCraftLiquidId = requiredLiquidId;
         customCraftLiquidAmount = requiredLiquidAmount;
         customCraftSecondaryLiquidId = LiquidDensityCatalog.CerealParticleLiquidId;
-        customCraftSecondaryLiquidAmount = cerealParticleAmount;
-        this.cerealParticleAmount = cerealParticleAmount;
+        simulatedCerealParticleAmount =
+            cerealParticleAmount * CerealParticleVisualVolumeMultiplier;
+        customCraftSecondaryLiquidAmount = simulatedCerealParticleAmount;
         this.customCraftCommit = customCraftCommit
             ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
     }
