@@ -403,6 +403,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float amountRefreshTimer;
     private int heldContainerIndex = -1;
     private int rotatingContainerIndex = -1;
+    private bool leftPressPendingUntilRightReleased;
     private Vector2 heldOffset;
     private Vector2 lastContentSize;
     private int selectedScenarioIndex;
@@ -633,6 +634,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         Canvas.ForceUpdateCanvases();
         heldContainerIndex = -1;
         rotatingContainerIndex = -1;
+        leftPressPendingUntilRightReleased = false;
         paused = false;
         if (pauseButton)
         {
@@ -1261,37 +1263,53 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         var eventSystem = EventSystem.current;
-        if (Input.GetMouseButtonDown(0)
-            && (eventSystem == null || !eventSystem.IsPointerOverGameObject()))
+        if (Input.GetMouseButtonDown(0))
         {
-            heldContainerIndex = GetContainerAtPoint(pointer);
-            if (heldContainerIndex >= 0)
+            if (Input.GetMouseButton(1))
             {
-                heldOffset = containerTransforms[heldContainerIndex].anchoredPosition - pointer;
-                containerTransforms[heldContainerIndex].SetAsLastSibling();
+                leftPressPendingUntilRightReleased = true;
+            }
+            else
+            {
+                BeginLeftContainerDrag(pointer, eventSystem);
             }
         }
 
-        if (Input.GetMouseButtonDown(1)
-            && (eventSystem == null || !eventSystem.IsPointerOverGameObject()))
+        if (Input.GetMouseButtonDown(1))
         {
-            rotatingContainerIndex = GetContainerAtPoint(pointer);
-            if (rotatingContainerIndex >= 0)
+            rotatingContainerIndex = -1;
+            if (eventSystem == null || !eventSystem.IsPointerOverGameObject())
             {
-                var container = containerTransforms[rotatingContainerIndex];
-                var boundary = containerBoundaries[rotatingContainerIndex];
-                rotationController.Begin(
-                    container,
-                    pointer,
-                    boundary.WallCenterlinePoints,
-                    GetOpeningEdge(boundary, -1f),
-                    GetOpeningEdge(boundary, 1f),
-                    containerRotationStates[rotatingContainerIndex]);
-                container.SetAsLastSibling();
+                rotatingContainerIndex = GetContainerAtPoint(pointer);
+                if (rotatingContainerIndex >= 0)
+                {
+                    var container = containerTransforms[rotatingContainerIndex];
+                    var boundary = containerBoundaries[rotatingContainerIndex];
+                    rotationController.Begin(
+                        container,
+                        pointer,
+                        boundary.WallCenterlinePoints,
+                        GetOpeningEdge(boundary, -1f),
+                        GetOpeningEdge(boundary, 1f),
+                        containerRotationStates[rotatingContainerIndex]);
+                    container.SetAsLastSibling();
+                }
             }
         }
 
-        if (heldContainerIndex >= 0 && Input.GetMouseButton(0))
+        if (Input.GetMouseButtonUp(1))
+        {
+            rotatingContainerIndex = -1;
+            if (leftPressPendingUntilRightReleased && Input.GetMouseButton(0))
+            {
+                leftPressPendingUntilRightReleased = false;
+                BeginLeftContainerDrag(pointer, eventSystem);
+            }
+        }
+
+        if (heldContainerIndex >= 0
+            && !Input.GetMouseButton(1)
+            && Input.GetMouseButton(0))
         {
             var containerIndex = heldContainerIndex;
             var container = containerTransforms[containerIndex];
@@ -1318,11 +1336,24 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (Input.GetMouseButtonUp(0))
         {
             heldContainerIndex = -1;
+            leftPressPendingUntilRightReleased = false;
         }
 
-        if (Input.GetMouseButtonUp(1))
+    }
+
+    private void BeginLeftContainerDrag(Vector2 pointer, EventSystem eventSystem)
+    {
+        heldContainerIndex = -1;
+        if (eventSystem != null && eventSystem.IsPointerOverGameObject())
         {
-            rotatingContainerIndex = -1;
+            return;
+        }
+
+        heldContainerIndex = GetContainerAtPoint(pointer);
+        if (heldContainerIndex >= 0)
+        {
+            heldOffset = containerTransforms[heldContainerIndex].anchoredPosition - pointer;
+            containerTransforms[heldContainerIndex].SetAsLastSibling();
         }
     }
 

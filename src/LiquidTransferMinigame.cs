@@ -17,6 +17,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     partial void UpdateDebugContainerLines();
     private RectTransform screenRoot;
     private RectTransform overlayRoot;
+    private bool leftPressPendingUntilRightReleased;
     private LiquidSimulation liquidSimulation;
     private HandAlphaGradient handAlphaGradient;
     private Vector2 originalHandSize;
@@ -334,43 +335,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var pointerPosition = game.handPos / EffectiveScale;
         if (game.handStartedClicking)
         {
-            heldContainer = null;
-            heldVisual = null;
-            activeSyringe = null;
-            activeRotationContainer = null;
-            rotatingWithRightMouse = false;
-
-            if (GetFunnelUnderPointer(uiCasts, pointerPosition))
+            if (Input.GetMouseButton(1))
             {
-                StartDraggingFunnel(pointerPosition);
+                leftPressPendingUntilRightReleased = true;
             }
             else
             {
-                draggingFunnel = false;
-                var container = GetSyringeBodyUnderPointer(pointerPosition);
-                if (container != null)
-                {
-                    StartDragging(container, game.handPos);
-                }
-                else
-                {
-                    activeSyringe = GetSyringeHandleUnderPointer(pointerPosition);
-                    if (activeSyringe != null)
-                    {
-                        var localPointer = ToContainerLocalPoint(activeSyringe.Container, pointerPosition);
-                        syringeHandlePointerOffset =
-                            activeSyringe.HandleTransform.anchoredPosition.y - localPointer.y;
-                    }
-                    else
-                    {
-                        container = GetContainerUnderPointer(uiCasts);
-                    }
-
-                    if (container != null)
-                    {
-                        StartDragging(container, game.handPos);
-                    }
-                }
+                StartLeftInteraction(uiCasts, pointerPosition, game.handPos);
             }
         }
 
@@ -382,8 +353,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     ?? GetContainerUnderPointer(uiCasts);
                 if (container != null)
                 {
-                    heldContainer = null;
-                    heldVisual = null;
                     StartRotating(container, game.handPos);
                     rotatingWithRightMouse = true;
                 }
@@ -396,8 +365,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             rotatingWithRightMouse = false;
         }
 
-        if (game.handStoppedClicking && !rotatingWithRightMouse)
+        if (Input.GetMouseButtonUp(1)
+            && leftPressPendingUntilRightReleased
+            && game.handClicking)
         {
+            leftPressPendingUntilRightReleased = false;
+            StartLeftInteraction(uiCasts, pointerPosition, game.handPos);
+        }
+
+        if (game.handStoppedClicking)
+        {
+            leftPressPendingUntilRightReleased = false;
             heldContainer = null;
             heldVisual = null;
             draggingFunnel = false;
@@ -408,7 +386,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             }
 
             activeSyringe = null;
-            activeRotationContainer = null;
         }
 
         if (activeRotationContainer != null
@@ -417,15 +394,21 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             RotateContainer(game.handPos);
         }
-        else if (draggingFunnel && game.handClicking)
+        else if (!Input.GetMouseButton(1)
+            && draggingFunnel
+            && game.handClicking)
         {
             MoveFunnel(pointerPosition + funnelPointerOffset - funnelBaseCenter);
         }
-        else if (activeSyringe != null && game.handClicking)
+        else if (!Input.GetMouseButton(1)
+            && activeSyringe != null
+            && game.handClicking)
         {
             UpdateSyringePlunger(activeSyringe, pointerPosition);
         }
-        else if (heldContainer && game.handClicking)
+        else if (!Input.GetMouseButton(1)
+            && heldContainer
+            && game.handClicking)
         {
             var previousPosition = heldContainer.anchoredPosition;
             heldContainer.anchoredPosition = game.handPos / EffectiveScale + heldOffset;
@@ -447,6 +430,46 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         liquidTransferAudio.UpdateFill(
             currentContainerInflowAmounts,
             currentContainerLiquidAmounts);
+    }
+
+    private void StartLeftInteraction(
+        List<RaycastResult> uiCasts,
+        Vector2 pointerPosition,
+        Vector2 handPosition)
+    {
+        heldContainer = null;
+        heldVisual = null;
+        activeSyringe = null;
+        activeRotationContainer = null;
+        rotatingWithRightMouse = false;
+        if (GetFunnelUnderPointer(uiCasts, pointerPosition))
+        {
+            StartDraggingFunnel(pointerPosition);
+            return;
+        }
+
+        draggingFunnel = false;
+        var container = GetSyringeBodyUnderPointer(pointerPosition);
+        if (container != null)
+        {
+            StartDragging(container, handPosition);
+            return;
+        }
+
+        activeSyringe = GetSyringeHandleUnderPointer(pointerPosition);
+        if (activeSyringe != null)
+        {
+            var localPointer = ToContainerLocalPoint(activeSyringe.Container, pointerPosition);
+            syringeHandlePointerOffset =
+                activeSyringe.HandleTransform.anchoredPosition.y - localPointer.y;
+            return;
+        }
+
+        container = GetContainerUnderPointer(uiCasts);
+        if (container != null)
+        {
+            StartDragging(container, handPosition);
+        }
     }
 
     private float EffectiveScale => fitScale * zoomFactor;
