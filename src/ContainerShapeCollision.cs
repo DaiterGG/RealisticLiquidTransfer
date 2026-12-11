@@ -140,17 +140,27 @@ internal static class ContainerShapeCollision
             firstAngle,
             firstOpeningWidth,
             secondOpeningWidth);
+        var secondIsSub = !firstIsSub
+            && IsSubContainer(
+                secondCenterWall,
+                secondPosition,
+                secondScale,
+                secondAngle,
+                secondOpeningWidth,
+                firstOpeningWidth);
+        var closeFirstOpening = !firstIsSub;
+        var closeSecondOpening = !secondIsSub;
         return CenterWallsIntersect(
             firstCenterWall,
             firstPosition,
             firstScale,
             firstAngle,
-            firstIsSub,
+            closeFirstOpening,
             secondCenterWall,
             secondPosition,
             secondScale,
             secondAngle,
-            !firstIsSub);
+            closeSecondOpening);
     }
 
     internal static bool CenterWallsAreNear(
