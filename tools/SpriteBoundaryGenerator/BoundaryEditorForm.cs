@@ -15,6 +15,7 @@ internal sealed class BoundaryEditorForm : Form
     private readonly NumericUpDown openingX = CreateNumber();
     private readonly NumericUpDown openingY = CreateNumber();
     private readonly NumericUpDown openingWidth = CreateNumber();
+    private readonly ComboBox wallSelector = new ComboBox();
     private readonly Label status = new Label();
     private readonly Label zoomStatus = new Label();
     private string[] spritePaths = Array.Empty<string>();
@@ -37,15 +38,19 @@ internal sealed class BoundaryEditorForm : Form
         var commands = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 42,
+            Height = 72,
             Padding = new Padding(6),
-            WrapContents = false
+            WrapContents = true
         };
         var saveButton = new Button { Text = "Save", AutoSize = true };
         var resetButton = new Button { Text = "Reset to generated", AutoSize = true };
         var zoomOutButton = new Button { Text = "Zoom -", AutoSize = true };
         var zoomInButton = new Button { Text = "Zoom +", AutoSize = true };
         var fitButton = new Button { Text = "Fit", AutoSize = true };
+        var addInnerWallButton = new Button { Text = "Add inner wall", AutoSize = true };
+        var removeInnerWallButton = new Button { Text = "Remove wall", AutoSize = true };
+        wallSelector.DropDownStyle = ComboBoxStyle.DropDownList;
+        wallSelector.Width = 115;
         openingEnabled.Text = "Opening";
         openingEnabled.AutoSize = true;
         openingEnabled.Padding = new Padding(4, 6, 0, 0);
@@ -54,6 +59,9 @@ internal sealed class BoundaryEditorForm : Form
         commands.Controls.Add(zoomOutButton);
         commands.Controls.Add(zoomInButton);
         commands.Controls.Add(fitButton);
+        commands.Controls.Add(wallSelector);
+        commands.Controls.Add(addInnerWallButton);
+        commands.Controls.Add(removeInnerWallButton);
         commands.Controls.Add(openingEnabled);
         AddNumberField(commands, "X", openingX);
         AddNumberField(commands, "Y", openingY);
@@ -92,8 +100,15 @@ internal sealed class BoundaryEditorForm : Form
             .ToArray();
 
         spriteList.SelectedIndexChanged += (_, _) => SelectSprite();
-        canvas.DocumentChanged += (_, _) => MarkDirty();
+        canvas.DocumentChanged += (_, _) => OnCanvasDocumentChanged();
         canvas.ZoomChanged += (_, _) => UpdateZoomStatus();
+        wallSelector.SelectedIndexChanged += (_, _) =>
+        {
+            if (!loading && wallSelector.SelectedIndex >= 0)
+            {
+                canvas.ActiveWallIndex = wallSelector.SelectedIndex;
+            }
+        };
         openingEnabled.CheckedChanged += (_, _) => UpdateOpeningSettings();
         openingX.ValueChanged += (_, _) => UpdateOpeningSettings();
         openingY.ValueChanged += (_, _) => UpdateOpeningSettings();
@@ -103,6 +118,8 @@ internal sealed class BoundaryEditorForm : Form
         zoomOutButton.Click += (_, _) => canvas.ZoomOut();
         zoomInButton.Click += (_, _) => canvas.ZoomIn();
         fitButton.Click += (_, _) => canvas.FitToView();
+        addInnerWallButton.Click += (_, _) => AddInnerWall();
+        removeInnerWallButton.Click += (_, _) => RemoveSelectedInnerWall();
         FormClosing += (_, _) => SaveCurrent();
 
         if (spritePaths.Length > 0)
@@ -181,6 +198,11 @@ internal sealed class BoundaryEditorForm : Form
                     + $"{spriteBitmap.Height}. Reset to generated to start again.");
             }
 
+            if (document.SynchronizeOpeningEndpoints())
+            {
+                dirty = true;
+            }
+
             status.Text = File.Exists(documentPath) ? "Loaded saved boundary" : "Generated preview";
         }
         catch (Exception exception)
@@ -200,9 +222,10 @@ internal sealed class BoundaryEditorForm : Form
         openingX.Value = ClampNumber(document.OpeningX);
         openingY.Value = ClampNumber(document.OpeningY);
         openingWidth.Value = ClampNumber(document.OpeningWidth);
+        PopulateWallSelector();
         loading = false;
         canvas.SetSprite(spriteBitmap, document);
-        dirty = false;
+        dirty = dirty && File.Exists(documentPath);
     }
 
     private void UpdateOpeningSettings()
@@ -216,6 +239,7 @@ internal sealed class BoundaryEditorForm : Form
         document.OpeningX = (float)openingX.Value;
         document.OpeningY = (float)openingY.Value;
         document.OpeningWidth = (float)openingWidth.Value;
+        document.SynchronizeOpeningEndpoints();
         canvas.Invalidate();
         MarkDirty();
     }
@@ -233,6 +257,7 @@ internal sealed class BoundaryEditorForm : Form
         openingX.Value = ClampNumber(document.OpeningX);
         openingY.Value = ClampNumber(document.OpeningY);
         openingWidth.Value = ClampNumber(document.OpeningWidth);
+        PopulateWallSelector();
         loading = false;
         canvas.SetSprite(spriteBitmap, document);
         dirty = true;
@@ -277,6 +302,64 @@ internal sealed class BoundaryEditorForm : Form
         status.Text = "Unsaved changes";
     }
 
+    private void OnCanvasDocumentChanged()
+    {
+        if (document.HasOpening && canvas.ActiveWallIndex == 0)
+        {
+            loading = true;
+            openingX.Value = ClampNumber(document.OpeningX);
+            openingY.Value = ClampNumber(document.OpeningY);
+            openingWidth.Value = ClampNumber(document.OpeningWidth);
+            loading = false;
+        }
+
+        MarkDirty();
+    }
+
+    private void AddInnerWall()
+    {
+        if (document == null)
+        {
+            return;
+        }
+
+        document.InnerWalls = document.InnerWalls
+            .Concat(new[] { Array.Empty<BoundaryPoint>() })
+            .ToArray();
+        PopulateWallSelector(document.InnerWalls.Length);
+        canvas.ActiveWallIndex = document.InnerWalls.Length;
+        MarkDirty();
+    }
+
+    private void RemoveSelectedInnerWall()
+    {
+        var selectedIndex = wallSelector.SelectedIndex;
+        if (document == null || selectedIndex <= 0)
+        {
+            return;
+        }
+
+        document.InnerWalls = document.InnerWalls
+            .Where((_, index) => index != selectedIndex - 1)
+            .ToArray();
+        PopulateWallSelector(Math.Min(selectedIndex - 1, document.InnerWalls.Length));
+        MarkDirty();
+    }
+
+    private void PopulateWallSelector(int selectedIndex = 0)
+    {
+        wallSelector.BeginUpdate();
+        wallSelector.Items.Clear();
+        wallSelector.Items.Add("Outer wall");
+        for (var index = 0; index < document.InnerWalls.Length; index++)
+        {
+            wallSelector.Items.Add($"Inner wall {index + 1}");
+        }
+
+        wallSelector.SelectedIndex = Math.Max(0, Math.Min(selectedIndex, wallSelector.Items.Count - 1));
+        wallSelector.EndUpdate();
+    }
+
     private void UpdateZoomStatus()
     {
         zoomStatus.Text = $"{canvas.ZoomPercentage}%";
@@ -317,11 +400,25 @@ internal sealed class BoundaryCanvas : Control
     private float zoomFactor = 1f;
     private PointF panOffset;
     private int draggingPoint = -1;
+    private int activeWallIndex;
     private bool isPanning;
     private Point lastPanPosition;
 
     internal event EventHandler DocumentChanged;
     internal event EventHandler ZoomChanged;
+    internal int ActiveWallIndex
+    {
+        get => activeWallIndex;
+        set
+        {
+            activeWallIndex = Math.Max(0, document == null
+                ? 0
+                : Math.Min(value, document.InnerWalls.Length));
+            draggingPoint = -1;
+            Invalidate();
+        }
+    }
+
     internal int ZoomPercentage => (int)Math.Round(zoomFactor * 100f);
 
     internal BoundaryCanvas()
@@ -337,6 +434,7 @@ internal sealed class BoundaryCanvas : Control
     {
         sprite = bitmap;
         document = boundary;
+        activeWallIndex = 0;
         zoomFactor = 1f;
         panOffset = PointF.Empty;
         ZoomChanged?.Invoke(this, EventArgs.Empty);
@@ -405,14 +503,21 @@ internal sealed class BoundaryCanvas : Control
         graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Default;
 
         using var wallPen = new Pen(Color.LimeGreen, 2f);
+        using var innerWallPen = new Pen(Color.Magenta, 2f);
         using var pointBrush = new SolidBrush(Color.OrangeRed);
         using var selectedBrush = new SolidBrush(Color.Yellow);
         using var openingPen = new Pen(Color.DeepSkyBlue, 2f);
-        var points = document.Points ?? Array.Empty<BoundaryPoint>();
-        if (points.Length > 1)
+        DrawWall(graphics, document.Points, wallPen, pointBrush, selectedBrush, false, false);
+        for (var index = 0; index < document.InnerWalls.Length; index++)
         {
-            var screenPoints = points.Select(point => ToScreen(point.X, point.Y)).ToArray();
-            graphics.DrawLines(wallPen, screenPoints);
+            DrawWall(
+                graphics,
+                document.InnerWalls[index],
+                innerWallPen,
+                pointBrush,
+                selectedBrush,
+                activeWallIndex == index + 1,
+                true);
         }
 
         if (document.HasOpening && document.OpeningWidth > 0f)
@@ -426,14 +531,6 @@ internal sealed class BoundaryCanvas : Control
             graphics.DrawLine(openingPen, left, right);
             graphics.FillEllipse(Brushes.DeepSkyBlue, left.X - 4, left.Y - 4, 8, 8);
             graphics.FillEllipse(Brushes.DeepSkyBlue, right.X - 4, right.Y - 4, 8, 8);
-        }
-
-        for (var index = 0; index < points.Length; index++)
-        {
-            var point = ToScreen(points[index].X, points[index].Y);
-            var brush = index == draggingPoint ? selectedBrush : pointBrush;
-            graphics.FillEllipse(brush, point.X - 5, point.Y - 5, 10, 10);
-            graphics.DrawEllipse(Pens.Black, point.X - 5, point.Y - 5, 10, 10);
         }
     }
 
@@ -463,9 +560,15 @@ internal sealed class BoundaryCanvas : Control
             var nearest = FindNearestPoint(e.Location, PointHitRadius + 3f);
             if (nearest >= 0)
             {
-                var points = document.Points.ToList();
+                var points = GetActivePoints().ToList();
+                if (activeWallIndex == 0
+                    && (points.Count <= 2 || (document.HasOpening && (nearest == 0 || nearest == points.Count - 1))))
+                {
+                    return;
+                }
+
                 points.RemoveAt(nearest);
-                document.Points = points.ToArray();
+                SetActivePoints(points.ToArray());
                 DocumentChanged?.Invoke(this, EventArgs.Empty);
                 Invalidate();
             }
@@ -483,7 +586,7 @@ internal sealed class BoundaryCanvas : Control
         {
             var point = ToImage(e.Location);
             var insertion = FindNearestSegment(e.Location, SegmentHitRadius);
-            var points = document.Points.ToList();
+            var points = GetActivePoints().ToList();
             if (insertion >= 0)
             {
                 points.Insert(insertion + 1, new BoundaryPoint { X = point.X, Y = point.Y });
@@ -495,7 +598,8 @@ internal sealed class BoundaryCanvas : Control
                 draggingPoint = points.Count - 1;
             }
 
-            document.Points = points.ToArray();
+            SetActivePoints(points.ToArray());
+            SynchronizeOpeningFromEndpoints();
             DocumentChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -521,8 +625,10 @@ internal sealed class BoundaryCanvas : Control
         }
 
         var point = ToImage(e.Location);
-        document.Points[draggingPoint].X = point.X;
-        document.Points[draggingPoint].Y = point.Y;
+        var points = GetActivePoints();
+        points[draggingPoint].X = point.X;
+        points[draggingPoint].Y = point.Y;
+        SynchronizeOpeningFromEndpoints();
         DocumentChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
@@ -566,13 +672,50 @@ internal sealed class BoundaryCanvas : Control
         }
     }
 
+    private void DrawWall(
+        Graphics graphics,
+        BoundaryPoint[] points,
+        Pen wallPen,
+        Brush pointBrush,
+        Brush selectedBrush,
+        bool isActive,
+        bool isClosed)
+    {
+        if (points == null)
+        {
+            return;
+        }
+
+        var screenPoints = points.Select(point => ToScreen(point.X, point.Y)).ToArray();
+        if (screenPoints.Length > 1)
+        {
+            if (isClosed && screenPoints.Length >= 3)
+            {
+                graphics.DrawPolygon(wallPen, screenPoints);
+            }
+            else
+            {
+                graphics.DrawLines(wallPen, screenPoints);
+            }
+        }
+
+        for (var index = 0; index < screenPoints.Length; index++)
+        {
+            var brush = isActive && index == draggingPoint ? selectedBrush : pointBrush;
+            var point = screenPoints[index];
+            graphics.FillEllipse(brush, point.X - 5, point.Y - 5, 10, 10);
+            graphics.DrawEllipse(Pens.Black, point.X - 5, point.Y - 5, 10, 10);
+        }
+    }
+
     private int FindNearestPoint(Point screenPosition, float maximumDistance)
     {
         var nearest = -1;
         var nearestDistanceSquared = maximumDistance * maximumDistance;
-        for (var index = 0; index < document.Points.Length; index++)
+        var points = GetActivePoints();
+        for (var index = 0; index < points.Length; index++)
         {
-            var point = ToScreen(document.Points[index].X, document.Points[index].Y);
+            var point = ToScreen(points[index].X, points[index].Y);
             var distanceSquared = DistanceSquared(screenPosition, point);
             if (distanceSquared < nearestDistanceSquared)
             {
@@ -588,10 +731,22 @@ internal sealed class BoundaryCanvas : Control
     {
         var nearest = -1;
         var nearestDistanceSquared = maximumDistance * maximumDistance;
-        for (var index = 0; index < document.Points.Length - 1; index++)
+        var points = GetActivePoints();
+        for (var index = 0; index < points.Length; index++)
         {
-            var start = ToScreen(document.Points[index].X, document.Points[index].Y);
-            var end = ToScreen(document.Points[index + 1].X, document.Points[index + 1].Y);
+            var nextIndex = index + 1;
+            if (nextIndex == points.Length)
+            {
+                if (activeWallIndex == 0 || points.Length < 3)
+                {
+                    break;
+                }
+
+                nextIndex = 0;
+            }
+
+            var start = ToScreen(points[index].X, points[index].Y);
+            var end = ToScreen(points[nextIndex].X, points[nextIndex].Y);
             var distanceSquared = DistanceToSegmentSquared(screenPosition, start, end);
             if (distanceSquared < nearestDistanceSquared)
             {
@@ -601,6 +756,33 @@ internal sealed class BoundaryCanvas : Control
         }
 
         return nearest;
+    }
+
+    private BoundaryPoint[] GetActivePoints()
+    {
+        return activeWallIndex == 0
+            ? document.Points
+            : document.InnerWalls[activeWallIndex - 1];
+    }
+
+    private void SetActivePoints(BoundaryPoint[] points)
+    {
+        if (activeWallIndex == 0)
+        {
+            document.Points = points;
+        }
+        else
+        {
+            document.InnerWalls[activeWallIndex - 1] = points;
+        }
+    }
+
+    private void SynchronizeOpeningFromEndpoints()
+    {
+        if (activeWallIndex == 0 && document.HasOpening)
+        {
+            document.UpdateOpeningFromEndpoints();
+        }
     }
 
     private PointF ToScreen(float imageX, float imageY)

@@ -118,7 +118,8 @@ internal static class Program
                 false,
                 Vec2.Zero,
                 0f,
-                Array.Empty<Vec2>());
+                Array.Empty<Vec2>(),
+                Array.Empty<Vec2[]>());
         }
 
         if (!TryFindCenterline(
@@ -135,7 +136,8 @@ internal static class Program
                 true,
                 opening,
                 openingWidth,
-                Array.Empty<Vec2>());
+                Array.Empty<Vec2>(),
+                Array.Empty<Vec2[]>());
         }
 
         return new SpriteBoundary(
@@ -143,7 +145,8 @@ internal static class Program
             true,
             opening,
             openingWidth,
-            centerline);
+            centerline,
+            Array.Empty<Vec2[]>());
     }
 
     private static SpriteBoundary Generate(string path, string definitionDirectory)
@@ -170,13 +173,23 @@ internal static class Program
         var points = definition.Points
             .Select(point => ToLocal(point.X, point.Y, bounds))
             .ToArray();
+        var innerWalls = definition.InnerWalls
+            .Select(wall => wall
+                .Select(point => ToLocal(point.X, point.Y, bounds))
+                .ToArray())
+            .ToArray();
         var opening = ToLocal(definition.OpeningX, definition.OpeningY, bounds);
+        definition.SynchronizeOpeningEndpoints();
+        points = definition.Points
+            .Select(point => ToLocal(point.X, point.Y, bounds))
+            .ToArray();
         return new SpriteBoundary(
             automatic.Name,
             definition.HasOpening,
             opening,
             definition.OpeningWidth,
-            points);
+            points,
+            innerWalls);
     }
 
     internal static BoundaryDocument CreateEditorDocument(string spritePath)
@@ -194,6 +207,9 @@ internal static class Program
             OpeningWidth = boundary.OpeningWidth,
             Points = boundary.Centerline
                 .Select(point => ToImage(point, bounds))
+                .ToArray(),
+            InnerWalls = boundary.InnerWalls
+                .Select(wall => wall.Select(point => ToImage(point, bounds)).ToArray())
                 .ToArray()
         };
     }
@@ -665,6 +681,8 @@ internal static class Program
                 .Append(Format(sprite.OpeningWidth))
                 .Append("f, ")
                 .Append(FormatPoints(sprite.Centerline))
+                .Append(", ")
+                .Append(FormatWallArrays(sprite.InnerWalls))
                 .AppendLine("),");
         }
 
@@ -683,6 +701,13 @@ internal static class Program
         return "new Vector2[] { "
             + string.Join(", ", points.Select(point =>
                 $"new Vector2({Format(point.X)}f, {Format(point.Y)}f)"))
+            + " }";
+    }
+
+    private static string FormatWallArrays(Vec2[][] walls)
+    {
+        return "new Vector2[][] { "
+            + string.Join(", ", walls.Select(FormatPoints))
             + " }";
     }
 
@@ -708,13 +733,15 @@ internal static class Program
             bool hasOpening,
             Vec2 opening,
             float openingWidth,
-            Vec2[] centerline)
+            Vec2[] centerline,
+            Vec2[][] innerWalls)
         {
             Name = name;
             HasOpening = hasOpening;
             Opening = opening;
             OpeningWidth = openingWidth;
             Centerline = centerline;
+            InnerWalls = innerWalls;
         }
 
         internal string Name { get; }
@@ -722,6 +749,7 @@ internal static class Program
         internal Vec2 Opening { get; }
         internal float OpeningWidth { get; }
         internal Vec2[] Centerline { get; }
+        internal Vec2[][] InnerWalls { get; }
     }
 
     private readonly struct AlphaRun

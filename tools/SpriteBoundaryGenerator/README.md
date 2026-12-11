@@ -8,6 +8,12 @@ edits are reopened automatically the next time that sprite is selected.
 - Left-click empty space to add a connected wall point. Click near a wall segment
   to insert a point there.
 - Drag a point to move it; right-click a point to remove it.
+- The outer wall's first and last points are the opening edges. Editing the
+  opening updates those endpoints, and dragging either endpoint updates the
+  opening position and width.
+- Select **Add inner wall** to create a closed polygon outline. Select an inner
+  wall in the list to edit its points; use **Remove wall** to delete it.
+  Authored inner walls are added to the existing sprite-detected interior walls.
 - Use the **Zoom -** / **Zoom +** buttons or mouse wheel to zoom, **Fit** to
   reset the view, and middle-drag to pan.
 - Set the opening toggle, center (`X`, `Y`) and width in source-image pixels.

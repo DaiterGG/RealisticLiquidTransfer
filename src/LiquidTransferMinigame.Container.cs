@@ -196,10 +196,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             openingLeft = openingPosition - new Vector2(openingWidth * 0.5f, 0f);
             openingRight = openingPosition + new Vector2(openingWidth * 0.5f, 0f);
             centerWallPoints = boundary.WallCenterlinePoints;
-            interiorWallPoints = ModSprites.FindInteriorWalls(
+            var generatedInteriorWalls = ModSprites.FindInteriorWalls(
                 sprite,
                 openingPosition,
                 openingWidth);
+            interiorWallPoints = generatedInteriorWalls.Length == 0
+                ? boundary.InnerWallPoints
+                : CombineInteriorWalls(generatedInteriorWalls, boundary.InnerWallPoints);
             if (centerWallPoints.Length < 2)
             {
                 Plugin.LogWarning($"Could not trace the center wall of container sprite '{sprite.name}'.");
@@ -216,6 +219,31 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             interiorWallPoints,
             isSyringe,
             syringeGeometry);
+    }
+
+    private static Vector2[][] CombineInteriorWalls(
+        Vector2[][] generatedWalls,
+        Vector2[][] authoredWalls)
+    {
+        if (authoredWalls == null || authoredWalls.Length == 0)
+        {
+            return generatedWalls;
+        }
+
+        if (generatedWalls == null || generatedWalls.Length == 0)
+        {
+            return authoredWalls;
+        }
+
+        var combined = new Vector2[generatedWalls.Length + authoredWalls.Length][];
+        System.Array.Copy(generatedWalls, combined, generatedWalls.Length);
+        System.Array.Copy(
+            authoredWalls,
+            0,
+            combined,
+            generatedWalls.Length,
+            authoredWalls.Length);
+        return combined;
     }
 
     private void StartDragging(ContainerVisual container, Vector2 handPosition)
