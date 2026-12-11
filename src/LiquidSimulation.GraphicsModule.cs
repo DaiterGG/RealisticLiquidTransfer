@@ -793,7 +793,7 @@ internal sealed partial class LiquidSimulation
             cerealGraphics[i].SetBubbles(
                 cerealPositions,
                 cerealRadii,
-                cerealAlphas,
+                cerealFrontAlphas,
                 start,
                 length,
                 screenCenter,
