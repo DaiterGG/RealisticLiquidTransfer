@@ -18,6 +18,7 @@ internal static class CerealCraftingPatch
     private const string CerealItemId = "cereal";
     private const string MilkLiquidId = "milk";
     private const string CerealBowlItemId = "bowlofcereal";
+    private const float CerealCraftMilkCostMl = 500f;
 
     [HarmonyPrefix]
     private static bool Prefix(PlayerCamera __instance)
@@ -248,7 +249,7 @@ internal static class CerealCraftingPatch
                 StartLiquidTransferPatch.GetContainerCapacity(milkContainer, "cereal craft milk"),
                 StartLiquidTransferPatch.GetContainerComposition(milkContainer, "cereal craft milk"),
                 milkRequirement.specificId,
-                milkRequirement.minimumCondition,
+                CerealCraftMilkCostMl,
                 accepted => OnMinigameCommitted(accepted, ingredients));
             try
             {
@@ -314,9 +315,33 @@ internal static class CerealCraftingPatch
                 return false;
             }
 
-            for (var index = 0; index < ingredients.Count; index++)
+            var milkIndex = GetMilkIngredientIndex(recipe);
+            var cerealIndex = GetCerealIngredientIndex(recipe);
+            if (milkIndex < 0
+                || cerealIndex < 0
+                || !ingredients[milkIndex].TryGetComponent<WaterContainerItem>(out var milkContainer)
+                || GetLiquidAmount(milkContainer, MilkLiquidId) + 0.001f < CerealCraftMilkCostMl)
             {
-                recipe.items[index].UseItem(ingredients[index]);
+                return false;
+            }
+
+            var milkIngredient = recipe.items[milkIndex];
+            var cerealIngredient = recipe.items[cerealIndex];
+            var originalMilkCost = milkIngredient.minimumCondition;
+            var originalCerealDestroySetting = cerealIngredient.destroyItem;
+            milkIngredient.minimumCondition = CerealCraftMilkCostMl;
+            cerealIngredient.destroyItem = true;
+            try
+            {
+                for (var index = 0; index < ingredients.Count; index++)
+                {
+                    recipe.items[index].UseItem(ingredients[index]);
+                }
+            }
+            finally
+            {
+                milkIngredient.minimumCondition = originalMilkCost;
+                cerealIngredient.destroyItem = originalCerealDestroySetting;
             }
 
             recipe.result.SpawnResult(recipe.INT);
@@ -330,6 +355,44 @@ internal static class CerealCraftingPatch
 
             camera.PlayUISound(PlayerCamera.UISoundType.Click);
             return true;
+        }
+
+        private static int GetCerealIngredientIndex(Recipe recipe)
+        {
+            for (var index = 0; index < recipe.items.Count; index++)
+            {
+                var ingredient = recipe.items[index];
+                if (!ingredient.isLiquid
+                    && string.Equals(ingredient.specificId, CerealItemId, StringComparison.Ordinal))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
+        }
+
+        private static float GetLiquidAmount(WaterContainerItem container, string liquidId)
+        {
+            if (!container || container.stack == null)
+            {
+                return 0f;
+            }
+
+            var amount = 0f;
+            foreach (var stack in container.stack)
+            {
+                if (stack != null
+                    && string.Equals(stack.liquidId, liquidId, StringComparison.Ordinal)
+                    && stack.amount > 0f
+                    && !float.IsNaN(stack.amount)
+                    && !float.IsInfinity(stack.amount))
+                {
+                    amount += stack.amount;
+                }
+            }
+
+            return amount;
         }
 
         private bool TryValidateIngredients(List<Item> ingredients)
