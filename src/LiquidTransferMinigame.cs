@@ -124,7 +124,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             cerealParticleContainer = CreateContainer(
                     screenRoot,
                     "CerealParticlesContainer",
-                    ModSprites.GetContainer("milk", cerealParticleAmount),
+                    ModSprites.GetContainer("box", cerealParticleAmount),
                     Vector2.zero,
                     0f,
                     false);
@@ -159,7 +159,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 cerealParticleContainer,
                 cerealParticleAmount,
                 referenceArea,
-                "milk");
+                "box");
         }
         if (drainOnly)
         {

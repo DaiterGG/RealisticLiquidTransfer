@@ -112,6 +112,7 @@ internal static class ContainerMaterialCatalog
             "liquidcentrifuge");
 
         Add(materialById, ContainerMaterial.Cardboard,
+            "box",
             "milk",
             "applejuice");
 

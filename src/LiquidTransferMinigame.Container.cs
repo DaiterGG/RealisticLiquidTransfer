@@ -9,6 +9,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
+    private const float CerealSideContainerHeightOffset = 60f;
     private const float MaximumDragLeashDistance =
         ContainerMovementSystem.DefaultMaximumDragLeashDistance;
     private const float MinimumTemporaryContainerCapacity = 100f;
@@ -174,7 +175,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             + LiquidContainerLayout.ContainerGap;
         side.Transform.anchoredPosition = new Vector2(
             center.Transform.anchoredPosition.x + direction * horizontalOffset,
-            center.Transform.anchoredPosition.y + centerOpeningOffset.y - sideOpeningOffset.y);
+            center.Transform.anchoredPosition.y
+                + centerOpeningOffset.y
+                - sideOpeningOffset.y
+                + CerealSideContainerHeightOffset);
     }
 
     private static ContainerVisual CreateContainer(
@@ -455,7 +459,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         return visual == cerealParticleContainer
-            ? ContainerMaterialCatalog.GetMaterial("milk")
+            ? ContainerMaterialCatalog.GetMaterial("box")
             : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
     }
 

@@ -10,6 +10,7 @@ namespace RealisticLiquidTransfer.TruePreview
 internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
+    private const float ThreeContainerSideHeightOffset = 60f;
     private const string SingleAngledDropScenarioId = "angled-single-container-drop";
     private const string PreviousJunctionScenarioId = "angled-opening-wall-kick-repro";
     private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
@@ -184,7 +185,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         new PreviewScenario(
             "milk-water-bowl",
             "Milk + cereal into bowl",
-            "An empty bowl between two milk cartons: milk on the left and cereal on the right.",
+            "An empty bowl in the middle, with milk on the left and simulated cereal in a box on the right.",
             "bowlofcereal",
             1500f,
             0f,
@@ -193,7 +194,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             1000f,
             1000f,
             Milk,
-            thirdSpriteName: "milk",
+            thirdSpriteName: "box",
             thirdCapacity: 1000f,
             thirdAmount: 1000f,
             thirdLiquid: Cereal,
@@ -1049,7 +1050,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             + LiquidContainerLayout.ContainerGap;
         side.anchoredPosition = new Vector2(
             center.anchoredPosition.x + direction * horizontalOffset,
-            center.anchoredPosition.y + centerOpeningOffset.y - sideOpeningOffset.y);
+            center.anchoredPosition.y
+                + centerOpeningOffset.y
+                - sideOpeningOffset.y
+                + ThreeContainerSideHeightOffset);
     }
 
     private static void CreateSquareFrame(RectTransform parent)
