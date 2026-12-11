@@ -41,29 +41,17 @@ internal static class CerealCraftingPatch
             return true;
         }
 
-        if (!MinigameBase.main)
-        {
-            Plugin.ReportError("Cannot start cereal crafting minigame because MinigameBase is unavailable.");
-            return SuppressOtherCraftPrefixes(__instance);
-        }
-
-        if (MinigameBase.main.currentMinigame)
-        {
-            Plugin.ReportWarning("Cannot start cereal crafting while another minigame is active.");
-            __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return SuppressOtherCraftPrefixes(__instance);
-        }
-
         if (!TryGetIngredients(recipe, out var ingredients))
         {
             return true;
         }
 
-        var session = new CerealCraftingSession(
+        var requestedAmount = GetRequestedAmount(__instance.selectedRecipe);
+        if (!TryStartCerealCraftingMinigame(
             __instance,
             recipe,
-            GetRequestedAmount(__instance.selectedRecipe));
-        if (!session.TryStart(ingredients))
+            requestedAmount,
+            ingredients))
         {
             Plugin.ReportError("Could not start the cereal crafting minigame.");
             __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
@@ -86,6 +74,28 @@ internal static class CerealCraftingPatch
     {
         QolCraftingCompatibility.MarkCerealCraftHandled(camera);
         return false;
+    }
+
+    internal static bool TryStartCerealCraftingMinigame(
+        PlayerCamera camera,
+        Recipe recipe,
+        int requestedAmount,
+        List<Item> ingredients = null)
+    {
+        if (!camera
+            || !MinigameBase.main
+            || MinigameBase.main.currentMinigame
+            || !IsCerealCraftRecipe(recipe))
+        {
+            return false;
+        }
+
+        if (ingredients == null && !TryGetIngredients(recipe, out ingredients))
+        {
+            return false;
+        }
+
+        return new CerealCraftingSession(camera, recipe, requestedAmount).TryStart(ingredients);
     }
 
     internal static bool IsCerealCraftRecipe(Recipe recipe)
@@ -164,7 +174,7 @@ internal static class CerealCraftingPatch
         return -1;
     }
 
-    private static int GetRequestedAmount(int recipeIndex)
+    internal static int GetRequestedAmount(int recipeIndex)
     {
         if (!Chainloader.PluginInfos.ContainsKey(QolPluginGuid))
         {
@@ -345,17 +355,44 @@ internal static class CerealCraftingPatch
     }
 }
 
+[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
+[HarmonyPriority(Priority.First)]
+internal static class QolCerealFinalRecipePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(Recipe __instance)
+    {
+        return !QolCraftingCompatibility.TryInterceptFinalCerealRecipe(__instance);
+    }
+}
+
 internal static class QolCraftingCompatibility
 {
     private const string QolPluginGuid = "org.bepinex.plugins.qol_unknown";
     private const string CraftRunnerTypeName = "QoL_Unknown.CraftRunner";
     private const string CraftRunnerMethodName = "Run";
 
+    private sealed class PendingCerealCraft
+    {
+        internal PendingCerealCraft(PlayerCamera camera, Recipe recipe, int requestedAmount)
+        {
+            Camera = camera;
+            Recipe = recipe;
+            RequestedAmount = requestedAmount;
+        }
+
+        internal PlayerCamera Camera { get; }
+        internal Recipe Recipe { get; }
+        internal int RequestedAmount { get; }
+        internal bool MinigameAttempted { get; set; }
+    }
+
     private static MethodInfo patchedRunner;
     private static MethodInfo failedRunner;
     private static bool warnedMissingRunner;
     private static PlayerCamera markedCamera;
     private static int markedFrame = -1;
+    private static PendingCerealCraft pendingCerealCraft;
 
     internal static void PatchIfAvailable(Harmony harmony)
     {
@@ -388,7 +425,13 @@ internal static class QolCraftingCompatibility
             var guard = typeof(QolCraftingCompatibility).GetMethod(
                 nameof(GuardCraftRunner),
                 BindingFlags.NonPublic | BindingFlags.Static);
-            harmony.Patch(target, prefix: new HarmonyMethod(guard));
+            var cleanup = typeof(QolCraftingCompatibility).GetMethod(
+                nameof(CleanupCraftRunner),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(guard),
+                finalizer: new HarmonyMethod(cleanup));
             patchedRunner = target;
         }
         catch (Exception exception)
@@ -403,6 +446,35 @@ internal static class QolCraftingCompatibility
     {
         markedCamera = camera;
         markedFrame = Time.frameCount;
+    }
+
+    internal static bool TryInterceptFinalCerealRecipe(Recipe recipe)
+    {
+        var pending = pendingCerealCraft;
+        if (pending == null || !ReferenceEquals(recipe, pending.Recipe))
+        {
+            return false;
+        }
+
+        if (!pending.MinigameAttempted)
+        {
+            pending.MinigameAttempted = true;
+            if (!CerealCraftingPatch.TryStartCerealCraftingMinigame(
+                pending.Camera,
+                pending.Recipe,
+                pending.RequestedAmount))
+            {
+                Plugin.ReportWarning(
+                    "QoL's cereal craft plan reached its final recipe, but the minigame could not start; "
+                    + "the cereal craft was skipped.");
+                if (pending.Camera)
+                {
+                    pending.Camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                }
+            }
+        }
+
+        return true;
     }
 
     private static MethodInfo FindCraftRunner()
@@ -431,8 +503,13 @@ internal static class QolCraftingCompatibility
         return null;
     }
 
-    private static bool GuardCraftRunner(PlayerCamera camera, ref bool __result)
+    private static bool GuardCraftRunner(
+        PlayerCamera camera,
+        object plan,
+        ref bool __result,
+        out object __state)
     {
+        __state = null;
         if (camera == markedCamera
             && Time.frameCount == markedFrame
             && CerealCraftingPatch.IsCerealCraftSelected(camera))
@@ -443,6 +520,79 @@ internal static class QolCraftingCompatibility
             return false;
         }
 
+        if (!camera
+            || MultiplayerTransferBridge.GetRoute() != TransferCommitRoute.Local
+            || !CerealCraftingPatch.IsCerealCraftSelected(camera))
+        {
+            return true;
+        }
+
+        var selectedRecipe = Recipes.recipes[camera.selectedRecipe];
+        var finalRecipe = GetPlanRecipe(plan);
+        if (finalRecipe != null && !ReferenceEquals(finalRecipe, selectedRecipe))
+        {
+            return true;
+        }
+
+        var request = new PendingCerealCraft(
+            camera,
+            selectedRecipe,
+            GetPlanRequestedAmount(plan, camera.selectedRecipe));
+        pendingCerealCraft = request;
+        __state = request;
         return true;
+    }
+
+    private static Recipe GetPlanRecipe(object plan)
+    {
+        if (plan == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var finalRecipeField = plan.GetType().GetField(
+                "FinalRecipe",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            return finalRecipeField?.GetValue(plan) as Recipe;
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportWarning($"Could not inspect QoL's final craft recipe: {exception}");
+            return null;
+        }
+    }
+
+    private static int GetPlanRequestedAmount(object plan, int recipeIndex)
+    {
+        try
+        {
+            var amountField = plan?.GetType().GetField(
+                "RequestedAmount",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (amountField?.GetValue(plan) is int amount)
+            {
+                return Mathf.Clamp(amount, 1, 99);
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportWarning($"Could not inspect QoL's planned craft amount: {exception}");
+        }
+
+        return CerealCraftingPatch.GetRequestedAmount(recipeIndex);
+    }
+
+    private static Exception CleanupCraftRunner(
+        Exception __exception,
+        object __state)
+    {
+        if (__state is PendingCerealCraft request && pendingCerealCraft == request)
+        {
+            pendingCerealCraft = null;
+        }
+
+        return __exception;
     }
 }
