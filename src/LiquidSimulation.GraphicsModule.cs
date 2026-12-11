@@ -12,6 +12,7 @@ internal sealed partial class LiquidSimulation
     private const string SpecialBubbleLiquidId = "lumalgae";
     private const float DirtyWaterContainerMotionScale = 0.5f;
     internal const float DefaultMoldRingWidthVariation = 0f;
+    private const float CerealFrontOpacity = 0.45f;
     private const float LumalgaeScatterRadius = 30f;
     private float lumalgaeBubbleOpacity = 0.25f;
     private float lumalgaeShineRadius = 9f;
@@ -42,6 +43,7 @@ internal sealed partial class LiquidSimulation
     private readonly Vector2[] cerealPositions = new Vector2[MaximumDrops];
     private readonly float[] cerealRadii = new float[MaximumDrops];
     private readonly float[] cerealAlphas = new float[MaximumDrops];
+    private readonly float[] cerealFrontAlphas = new float[MaximumDrops];
     private readonly float[] cerealVariations = new float[MaximumDrops];
     private float moldRingWidthVariation = DefaultMoldRingWidthVariation;
     private float moldCircleCoverage = 0.25f;
@@ -760,6 +762,7 @@ internal sealed partial class LiquidSimulation
             if (typeIndex < 0 || !DropContainsLiquidType(drop, typeIndex))
             {
                 cerealAlphas[drop] = 0f;
+                cerealFrontAlphas[drop] = 0f;
                 continue;
             }
 
@@ -767,8 +770,9 @@ internal sealed partial class LiquidSimulation
             cerealPositions[drop] = GetDensitySwapVisualPosition(drop);
             cerealRadii[drop] = dropRadius;
             cerealAlphas[drop] = 1f;
+            cerealFrontAlphas[drop] = CerealFrontOpacity;
             cerealVariations[drop] = HashToUnit(
-                unchecked((uint)dropIds[drop]) ^ 0x87A3C59Du);
+                unchecked((uint)dropIds[drop]) ^ 0x68BC21EBu);
         }
 
         var screenCenter = new Vector2(
