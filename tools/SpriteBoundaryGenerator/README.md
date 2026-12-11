@@ -4,6 +4,8 @@ Run `.\tools\SpriteBoundaryGenerator\Run.ps1` from the repository root on Window
 The editor lists every PNG in `resources\sprites\containers`. Its first view for
 each sprite uses the existing automatic boundary as a starting point; saved
 edits are reopened automatically the next time that sprite is selected.
+Byte-identical sprites are marked in the list and share one boundary definition,
+so editing either duplicate applies the same walls to both in the mod.
 
 - Left-click empty space to add a connected wall point. Click near a wall segment
   to insert a point there.

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Forms;
 
@@ -15,6 +16,12 @@ internal static class Program
     private const float WallWidthScanStep = 0.25f;
     private const float MaximumWallWidthScanDistance = 8f;
     private const float DiagonalCost = 1.41421356f;
+    private static readonly Dictionary<string, string> PreferredBoundaryNames =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["bowlofcereal"] = "soup",
+            ["liquidcentrifuge"] = "makeshiftlrd"
+        };
 
     [STAThread]
     private static int Main(string[] args)
@@ -58,9 +65,12 @@ internal static class Program
 
         try
         {
-            var sprites = Directory.GetFiles(spriteDirectory, "*.png")
+            var spritePaths = Directory.GetFiles(spriteDirectory, "*.png")
                 .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                .Select(path => Generate(path, definitionDirectory))
+                .ToArray();
+            var canonicalSpriteNames = BuildCanonicalSpriteNames(spritePaths);
+            var sprites = spritePaths
+                .Select(path => Generate(path, definitionDirectory, canonicalSpriteNames))
                 .ToArray();
             if (sprites.Length == 0)
             {
@@ -149,10 +159,26 @@ internal static class Program
             Array.Empty<Vec2[]>());
     }
 
-    private static SpriteBoundary Generate(string path, string definitionDirectory)
+    private static SpriteBoundary Generate(
+        string path,
+        string definitionDirectory,
+        IReadOnlyDictionary<string, string> canonicalSpriteNames)
     {
         var automatic = Generate(path);
-        var definitionPath = Path.Combine(definitionDirectory, automatic.Name + ".json");
+        var canonicalName = canonicalSpriteNames[automatic.Name];
+        var definitionPath = Path.Combine(definitionDirectory, canonicalName + ".json");
+        if (!File.Exists(definitionPath))
+        {
+            definitionPath = canonicalSpriteNames
+                .Where(sprite => string.Equals(
+                    sprite.Value,
+                    canonicalName,
+                    StringComparison.OrdinalIgnoreCase))
+                .OrderBy(sprite => sprite.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(sprite => Path.Combine(definitionDirectory, sprite.Key + ".json"))
+                .FirstOrDefault(File.Exists);
+        }
+
         if (!File.Exists(definitionPath))
         {
             return automatic;
@@ -190,6 +216,48 @@ internal static class Program
             definition.OpeningWidth,
             points,
             innerWalls);
+    }
+
+    internal static Dictionary<string, string> BuildCanonicalSpriteNames(string[] spritePaths)
+    {
+        var canonicalNamesByHash = new Dictionary<string, string>(StringComparer.Ordinal);
+        var spriteNamesByHash = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var canonicalNameBySprite = new Dictionary<string, string>(
+            StringComparer.OrdinalIgnoreCase);
+        using var sha256 = SHA256.Create();
+        foreach (var spritePath in spritePaths.OrderBy(
+                     Path.GetFileName,
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            var spriteName = Path.GetFileNameWithoutExtension(spritePath);
+            using var stream = File.OpenRead(spritePath);
+            var hash = Convert.ToBase64String(sha256.ComputeHash(stream));
+            if (!canonicalNamesByHash.TryGetValue(hash, out var canonicalName))
+            {
+                canonicalName = spriteName;
+                canonicalNamesByHash.Add(hash, canonicalName);
+                spriteNamesByHash.Add(hash, new List<string>());
+            }
+
+            spriteNamesByHash[hash].Add(spriteName);
+        }
+
+        foreach (var group in spriteNamesByHash)
+        {
+            var sharedBoundaryName = canonicalNamesByHash[group.Key];
+            if (PreferredBoundaryNames.TryGetValue(sharedBoundaryName, out var preferredName)
+                && group.Value.Contains(preferredName, StringComparer.OrdinalIgnoreCase))
+            {
+                sharedBoundaryName = preferredName;
+            }
+
+            foreach (var spriteName in group.Value)
+            {
+                canonicalNameBySprite.Add(spriteName, sharedBoundaryName);
+            }
+        }
+
+        return canonicalNameBySprite;
     }
 
     internal static BoundaryDocument CreateEditorDocument(string spritePath)

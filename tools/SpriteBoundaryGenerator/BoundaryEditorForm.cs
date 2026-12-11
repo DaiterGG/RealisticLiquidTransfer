@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -19,6 +20,7 @@ internal sealed class BoundaryEditorForm : Form
     private readonly Label status = new Label();
     private readonly Label zoomStatus = new Label();
     private string[] spritePaths = Array.Empty<string>();
+    private Dictionary<string, string> canonicalSpriteNames;
     private BoundaryDocument document;
     private Bitmap spriteBitmap;
     private string activeSpritePath;
@@ -82,9 +84,29 @@ internal sealed class BoundaryEditorForm : Form
         spriteList.Dock = DockStyle.Fill;
         spriteList.IntegralHeight = false;
         spriteList.Font = new Font(Font.FontFamily, 10f);
-        spriteList.Items.AddRange(Directory.GetFiles(spriteDirectory, "*.png")
+        spritePaths = Directory.GetFiles(spriteDirectory, "*.png")
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-            .Select(path => new SpriteEntry(path))
+            .ToArray();
+        canonicalSpriteNames = Program.BuildCanonicalSpriteNames(spritePaths);
+        spriteList.Items.AddRange(spritePaths
+            .Select(path =>
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                var canonicalName = canonicalSpriteNames[name];
+                var sharedNames = canonicalSpriteNames
+                    .Where(sprite => string.Equals(
+                        sprite.Value,
+                        canonicalName,
+                        StringComparison.OrdinalIgnoreCase))
+                    .Select(sprite => sprite.Key)
+                    .Where(sprite => !string.Equals(
+                        sprite,
+                        name,
+                        StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(sprite => sprite, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                return new SpriteEntry(path, sharedNames);
+            })
             .Cast<object>()
             .ToArray());
         split.Panel1.Controls.Add(spriteList);
@@ -94,10 +116,6 @@ internal sealed class BoundaryEditorForm : Form
         Controls.Add(commands);
         split.BringToFront();
         commands.BringToFront();
-
-        spritePaths = Directory.GetFiles(spriteDirectory, "*.png")
-            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
 
         spriteList.SelectedIndexChanged += (_, _) => SelectSprite();
         canvas.DocumentChanged += (_, _) => OnCanvasDocumentChanged();
@@ -182,13 +200,13 @@ internal sealed class BoundaryEditorForm : Form
         activeSpritePath = path;
         spriteBitmap?.Dispose();
         spriteBitmap = new Bitmap(path);
-        var documentPath = GetDefinitionPath(path);
+        var existingDocumentPath = GetExistingDefinitionPath(path);
         try
         {
-            document = File.Exists(documentPath)
-                ? BoundaryDocument.Load(documentPath)
+            document = File.Exists(existingDocumentPath)
+                ? BoundaryDocument.Load(existingDocumentPath)
                 : Program.CreateEditorDocument(path);
-            document.Validate(documentPath);
+            document.Validate(existingDocumentPath);
             if (document.ImageWidth != spriteBitmap.Width
                 || document.ImageHeight != spriteBitmap.Height)
             {
@@ -203,7 +221,7 @@ internal sealed class BoundaryEditorForm : Form
                 dirty = true;
             }
 
-            status.Text = File.Exists(documentPath) ? "Loaded saved boundary" : "Generated preview";
+            status.Text = File.Exists(existingDocumentPath) ? "Loaded saved boundary" : "Generated preview";
         }
         catch (Exception exception)
         {
@@ -225,7 +243,7 @@ internal sealed class BoundaryEditorForm : Form
         PopulateWallSelector();
         loading = false;
         canvas.SetSprite(spriteBitmap, document);
-        dirty = dirty && File.Exists(documentPath);
+        dirty = dirty && File.Exists(existingDocumentPath);
     }
 
     private void UpdateOpeningSettings()
@@ -293,7 +311,28 @@ internal sealed class BoundaryEditorForm : Form
     {
         return Path.Combine(
             definitionDirectory,
-            Path.GetFileNameWithoutExtension(spritePath) + ".json");
+            canonicalSpriteNames[Path.GetFileNameWithoutExtension(spritePath)] + ".json");
+    }
+
+    private string GetExistingDefinitionPath(string spritePath)
+    {
+        var canonicalPath = GetDefinitionPath(spritePath);
+        if (File.Exists(canonicalPath))
+        {
+            return canonicalPath;
+        }
+
+        var canonicalName = canonicalSpriteNames[Path.GetFileNameWithoutExtension(spritePath)];
+        return spritePaths
+            .Where(path => string.Equals(
+                canonicalSpriteNames[Path.GetFileNameWithoutExtension(path)],
+                canonicalName,
+                StringComparison.OrdinalIgnoreCase))
+            .Select(path => Path.Combine(
+                definitionDirectory,
+                Path.GetFileNameWithoutExtension(path) + ".json"))
+            .FirstOrDefault(File.Exists)
+            ?? canonicalPath;
     }
 
     private void MarkDirty()
@@ -377,13 +416,19 @@ internal sealed class BoundaryEditorForm : Form
 
     private sealed class SpriteEntry
     {
-        internal SpriteEntry(string path)
+        private readonly string label;
+
+        internal SpriteEntry(string path, string[] sharedNames)
         {
             Path = path;
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            label = sharedNames.Length == 0
+                ? name
+                : name + " (shared with " + string.Join(", ", sharedNames) + ")";
         }
 
         internal string Path { get; }
-        public override string ToString() => System.IO.Path.GetFileNameWithoutExtension(Path);
+        public override string ToString() => label;
     }
 }
 
