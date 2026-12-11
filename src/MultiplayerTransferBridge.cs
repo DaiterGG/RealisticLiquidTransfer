@@ -321,18 +321,20 @@ internal static class MultiplayerTransferBridge
         }
     }
 
-    internal static bool TrySendClientCerealCraft(PlayerCamera camera)
+    internal static bool TrySubmitNativeCerealCraft(PlayerCamera camera)
     {
         var route = GetRoute();
         var attemptStateBefore = GetNativeCraftAttemptState();
         Plugin.LogDiagnostic(
-            $"Native client cereal craft requested: cameraPresent={camera}, initialized={initialized}, "
+            $"Native {route} cereal craft requested: cameraPresent={camera}, initialized={initialized}, "
             + $"route={route}, method='{DescribeMethod(nativeCerealCraftClick)}', "
             + $"attemptStateBefore={attemptStateBefore}.");
-        if (!camera || !initialized || route != TransferCommitRoute.Client)
+        if (!camera
+            || !initialized
+            || (route != TransferCommitRoute.Client && route != TransferCommitRoute.Host))
         {
             Plugin.LogDiagnostic(
-                $"Native client cereal craft skipped: cameraPresent={camera}, initialized={initialized}, "
+                $"Native {route} cereal craft skipped: cameraPresent={camera}, initialized={initialized}, "
                 + $"route={route}.");
             return false;
         }
@@ -463,16 +465,21 @@ internal static class MultiplayerTransferBridge
                 return LogRoute(TransferCommitRoute.Unavailable, "multiplayer is running but integration is not initialized");
             }
 
-            var isServer = ReadBooleanProperty(type, "IsServer");
+            var isHost = ReadBooleanProperty(type, "IsHost");
             var isClient = ReadBooleanProperty(type, "IsClient");
-            if (isServer)
+            if (isHost)
             {
-                return LogRoute(TransferCommitRoute.Host, $"running=true, server=true, client={isClient}");
+                return LogRoute(TransferCommitRoute.Host, "running=true, host=true");
             }
 
             if (isClient)
             {
                 return LogRoute(TransferCommitRoute.Client, "running=true, server=false, client=true");
+            }
+
+            if (ReadBooleanProperty(type, "IsServer"))
+            {
+                return LogRoute(TransferCommitRoute.Unavailable, "dedicated server has no local player");
             }
 
             return LogRoute(TransferCommitRoute.Unavailable, "running=true, but neither server nor client");
