@@ -38,6 +38,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private bool transferCommitted;
 
+    internal bool HasCustomCraftCommit => customCraftCommit != null;
+
     internal LiquidTransferMinigame(
         WaterContainerItem receivingGameContainer,
         string firstOriginalContainerSpriteName,

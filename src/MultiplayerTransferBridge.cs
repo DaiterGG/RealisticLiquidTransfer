@@ -80,9 +80,15 @@ internal static class MultiplayerTransferBridge
     private static object reliableOrdered;
     private static bool initialized;
     private static Assembly failedAssembly;
+    private static Assembly nativeCerealCraftGuardAttemptedAssembly;
+    private static Assembly nativeCerealCraftGuardAssembly;
+    private static int nativeCerealCraftSubmissionDepth;
     private static Assembly minigameSyncCompatibilityAttemptedAssembly;
     private static string lastDetectionState;
     private static string lastRouteState;
+
+    internal static bool IsNativeCerealCraftGuardInstalled =>
+        nativeCerealCraftGuardAssembly != null;
 
     internal static bool IsMultiplayerSessionRunning
     {
@@ -116,7 +122,13 @@ internal static class MultiplayerTransferBridge
     internal static void PatchMinigameSyncCompatibility(HarmonyLib.Harmony harmony)
     {
         var assembly = FindMultiplayerAssembly();
-        if (assembly == null || assembly == minigameSyncCompatibilityAttemptedAssembly)
+        if (assembly == null)
+        {
+            return;
+        }
+
+        PatchNativeCerealCraftGuard(harmony, assembly);
+        if (assembly == minigameSyncCompatibilityAttemptedAssembly)
         {
             return;
         }
@@ -152,6 +164,75 @@ internal static class MultiplayerTransferBridge
             Plugin.ReportNetworkWarning(
                 $"Could not suppress Together's minigame synchronization for RLT: {exception}");
         }
+    }
+
+    private static void PatchNativeCerealCraftGuard(
+        HarmonyLib.Harmony harmony,
+        Assembly assembly)
+    {
+        if (assembly == nativeCerealCraftGuardAttemptedAssembly)
+        {
+            return;
+        }
+
+        nativeCerealCraftGuardAttemptedAssembly = assembly;
+        try
+        {
+            var craftCommitType = assembly.GetType("Together.CraftCommit", false);
+            var craftClick = craftCommitType == null
+                ? null
+                : FindStaticMethod(
+                    craftCommitType,
+                    "TryClick",
+                    parameters => parameters.Length == 1
+                        && parameters[0].ParameterType == typeof(PlayerCamera));
+            if (craftClick == null)
+            {
+                throw new MissingMethodException(
+                    "Could not find Together.CraftCommit.TryClick(PlayerCamera).");
+            }
+
+            var prefix = typeof(MultiplayerTransferBridge).GetMethod(
+                nameof(PreventPrematureNativeCerealCraft),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            if (prefix == null)
+            {
+                throw new MissingMethodException(
+                    typeof(MultiplayerTransferBridge).FullName,
+                    nameof(PreventPrematureNativeCerealCraft));
+            }
+
+            harmony.Patch(
+                craftClick,
+                prefix: new HarmonyLib.HarmonyMethod(prefix));
+            nativeCerealCraftGuardAssembly = assembly;
+            DebugLog.Write(
+                "Installed guard for Together.CraftCommit.TryClick during cereal minigames.");
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkError(
+                $"Could not guard Together's native cereal craft entry point: {exception}");
+        }
+    }
+
+    private static bool PreventPrematureNativeCerealCraft()
+    {
+        if (nativeCerealCraftSubmissionDepth > 0)
+        {
+            return true;
+        }
+
+        if (!MinigameBase.main
+            || !(MinigameBase.main.currentMinigame is LiquidTransferMinigame minigame)
+            || !minigame.HasCustomCraftCommit)
+        {
+            return true;
+        }
+
+        Plugin.LogDiagnostic(
+            "Blocked premature Together.CraftCommit.TryClick while the cereal minigame is active.");
+        return false;
     }
 
     private static bool ShouldRunTogetherMinigamePatch(Minigame minigame)
@@ -347,7 +428,16 @@ internal static class MultiplayerTransferBridge
 
         try
         {
-            nativeCerealCraftClick.Invoke(null, new object[] { camera });
+            nativeCerealCraftSubmissionDepth++;
+            try
+            {
+                nativeCerealCraftClick.Invoke(null, new object[] { camera });
+            }
+            finally
+            {
+                nativeCerealCraftSubmissionDepth--;
+            }
+
             var attemptStateAfter = GetNativeCraftAttemptState();
             Plugin.LogDiagnostic(
                 $"Together CraftCommit.TryClick returned: attemptStateBefore={attemptStateBefore}, "

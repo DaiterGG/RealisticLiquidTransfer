@@ -74,6 +74,14 @@ internal static class CerealCraftingPatch
             return true;
         }
 
+        if ((route == TransferCommitRoute.Host || route == TransferCommitRoute.Client)
+            && !MultiplayerTransferBridge.IsNativeCerealCraftGuardInstalled)
+        {
+            Plugin.ReportNetworkError(
+                "Together's native cereal craft guard is unavailable; passing the recipe through unchanged.");
+            return true;
+        }
+
         if (!TryGetIngredients(recipe, out var ingredients))
         {
             Plugin.LogDiagnostic(
