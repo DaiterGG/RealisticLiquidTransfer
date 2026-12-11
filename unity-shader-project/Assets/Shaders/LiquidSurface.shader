@@ -595,7 +595,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                             * coverage
                             * lerp(
                                 1.0,
-                                1.0 - smoothstep(0.82, 1.0, radius),
+                                1.0 - smoothstep(0.0, 1.0, radius),
                                 saturate(_CerealEdgeFade)));
 
                     #ifdef UNITY_UI_CLIP_RECT
