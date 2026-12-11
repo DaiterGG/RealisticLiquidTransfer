@@ -11,9 +11,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float ContainerSeparatedGap = 50f;
     private const float MaximumDragLeashDistance =
         ContainerMovementSystem.DefaultMaximumDragLeashDistance;
-    private const float MinimumDisplayContainerCapacity = 100f;
-    private const float MaximumDisplayContainerCapacity = 1000f;
-    private const float DisplayContainerCapacityPadding = 100f;
+    private const float MinimumTemporaryContainerCapacity = 100f;
+    private const float MaximumTemporaryContainerCapacity = 1000f;
+    private const float TemporaryContainerCapacityPadding = 100f;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
@@ -24,17 +24,27 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private ContainerVisual activeRotationContainer;
     private bool rotatingWithRightMouse;
 
-    private static float GetDisplayContainerCapacity(float liquidAmount)
+    private static float GetVisualContainerCapacity(
+        WaterContainerItem gameContainer,
+        float originalCapacity,
+        float liquidAmount)
     {
+        if (!gameContainer
+            || !gameContainer.TryGetComponent<Item>(out var item)
+            || !string.Equals(item.id, "temporarybottle", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return originalCapacity;
+        }
+
         if (float.IsNaN(liquidAmount))
         {
-            return MinimumDisplayContainerCapacity;
+            return MinimumTemporaryContainerCapacity;
         }
 
         return Mathf.Clamp(
-            liquidAmount + DisplayContainerCapacityPadding,
-            MinimumDisplayContainerCapacity,
-            MaximumDisplayContainerCapacity);
+            liquidAmount + TemporaryContainerCapacityPadding,
+            MinimumTemporaryContainerCapacity,
+            MaximumTemporaryContainerCapacity);
     }
 
     private static void ApplyAreaScale(
@@ -46,12 +56,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var spriteArea = EstimateCenterWallArea(container.CenterWallPoints);
         if (!LiquidContainerLayout.TryGetAreaScaledScale(
                 targetCapacity,
-                ReferenceCapacity,
+                referenceCapacity,
                 referenceArea,
                 spriteArea,
                 out var scale))
         {
-            if (targetCapacity <= 0f || ReferenceCapacity <= 0f || referenceArea <= 0d || spriteArea <= 0d)
+            if (targetCapacity <= 0f || referenceCapacity <= 0f || referenceArea <= 0d || spriteArea <= 0d)
             {
                 Plugin.LogWarning(
                     $"Could not area-scale container '{originalSpriteName}': capacity={targetCapacity:F2}, "

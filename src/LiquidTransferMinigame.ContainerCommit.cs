@@ -8,6 +8,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const string ReferenceSpriteName = "coffee";
     private const float ReferenceCapacity = 250f;
     private const float MinimumCommittedLiquidTypeAmount = 1f;
+    private static float referenceCapacity = ReferenceCapacity;
 
     private readonly WaterContainerItem receivingGameContainer;
     private readonly WaterContainerItem sourceGameContainer;
@@ -80,6 +81,24 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceSyncVersion = capturedSourceSyncVersion;
             }
         }
+
+        if (string.Equals(
+                firstOriginalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && firstOriginalContainerCapacity > 0f)
+        {
+            referenceCapacity = firstOriginalContainerCapacity;
+        }
+
+        if (string.Equals(
+                secondOriginalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && secondOriginalContainerCapacity > 0f)
+        {
+            referenceCapacity = secondOriginalContainerCapacity;
+        }
     }
 
     internal LiquidTransferMinigame(
@@ -111,6 +130,15 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             receivingSyncId = capturedSyncId;
             receivingSyncVersion = capturedSyncVersion;
+        }
+
+        if (string.Equals(
+                originalContainerSpriteName,
+                ReferenceSpriteName,
+                System.StringComparison.OrdinalIgnoreCase)
+            && originalContainerCapacity > 0f)
+        {
+            referenceCapacity = originalContainerCapacity;
         }
     }
 
