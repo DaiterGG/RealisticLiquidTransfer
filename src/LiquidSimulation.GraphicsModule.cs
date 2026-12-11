@@ -25,6 +25,9 @@ internal sealed partial class LiquidSimulation
     private readonly List<LiquidBubbleGraphic> moldGraphics = new List<LiquidBubbleGraphic>();
     private readonly List<LiquidBubbleGraphic> cerealBackGraphics = new List<LiquidBubbleGraphic>();
     private readonly List<LiquidBubbleGraphic> cerealGraphics = new List<LiquidBubbleGraphic>();
+    private readonly Vector2[] surfaceDropPositions = new Vector2[MaximumDrops];
+    private readonly byte[] surfaceDropVolumes = new byte[MaximumDrops];
+    private readonly Vector4[] surfaceDropColors = new Vector4[MaximumDrops];
     private readonly Dictionary<int, BubbleMotionState> bubbleMotionStates =
         new Dictionary<int, BubbleMotionState>();
     private readonly HashSet<int> activeBubbleDropIds = new HashSet<int>();
@@ -809,8 +812,17 @@ internal sealed partial class LiquidSimulation
     private void UpdateComputeGraphics()
     {
         BuildDropLiquidFractions();
+        var cerealParticleIndex = GetCerealParticleTypeIndex();
+        var surfaceDropCount = 0;
+        var typeStride = Mathf.Max(1, liquidTypeCount);
         for (var i = 0; i < count; i++)
         {
+            if (cerealParticleIndex >= 0 && DropContainsLiquidType(i, cerealParticleIndex))
+            {
+                continue;
+            }
+
+            var renderIndex = surfaceDropCount++;
             var position = densitySwapVisualPositions[i];
             var velocity = IsDensitySwapActive(i) ? Vector2.zero : velocities[i];
             var flowVelocity = velocity;
@@ -820,30 +832,42 @@ internal sealed partial class LiquidSimulation
                     * (DirtyWaterContainerMotionScale / FixedStep);
             }
 
-            computeDropData[i] = new Vector4(position.x, position.y, velocity.x, velocity.y);
-            computeDropFlowVelocities[i] = flowVelocity;
-            computeDropRadii[i] = dropRadii[i];
-            computeDropOpacities[i] = dropColors[i].w;
+            computeDropData[renderIndex] = new Vector4(position.x, position.y, velocity.x, velocity.y);
+            computeDropFlowVelocities[renderIndex] = flowVelocity;
+            computeDropRadii[renderIndex] = dropRadii[i];
+            computeDropOpacities[renderIndex] = dropColors[i].w;
+
+            var sourceOffset = i * typeStride;
+            var renderOffset = renderIndex * typeStride;
+            if (sourceOffset != renderOffset)
+            {
+                Array.Copy(
+                    dropLiquidFractions,
+                    sourceOffset,
+                    dropLiquidFractions,
+                    renderOffset,
+                    typeStride);
+            }
         }
 
-        if (count > 0)
+        if (surfaceDropCount > 0)
         {
-            computeDropDataBuffer.SetData(computeDropData, 0, 0, count);
-            computeDropFlowVelocityBuffer.SetData(computeDropFlowVelocities, 0, 0, count);
-            computeDropRadiusBuffer.SetData(computeDropRadii, 0, 0, count);
-            computeDropOpacityBuffer.SetData(computeDropOpacities, 0, 0, count);
+            computeDropDataBuffer.SetData(computeDropData, 0, 0, surfaceDropCount);
+            computeDropFlowVelocityBuffer.SetData(computeDropFlowVelocities, 0, 0, surfaceDropCount);
+            computeDropRadiusBuffer.SetData(computeDropRadii, 0, 0, surfaceDropCount);
+            computeDropOpacityBuffer.SetData(computeDropOpacities, 0, 0, surfaceDropCount);
             computeDropLiquidFractionsBuffer.SetData(
                 dropLiquidFractions,
                 0,
                 0,
-                count * Mathf.Max(1, liquidTypeCount));
+                surfaceDropCount * typeStride);
         }
 
-        densityComputeShader.SetInt("_DropCount", count);
+        densityComputeShader.SetInt("_DropCount", surfaceDropCount);
         densityComputeShader.Dispatch(clearAccumulationKernel, (densityComputePixelCount + 255) / 256, 1, 1);
-        if (count > 0)
+        if (surfaceDropCount > 0)
         {
-            densityComputeShader.Dispatch(rasterizeDropsKernel, count, 1, 1);
+            densityComputeShader.Dispatch(rasterizeDropsKernel, surfaceDropCount, 1, 1);
         }
 
         var flowOutputIndex = -1;
@@ -891,9 +915,9 @@ internal sealed partial class LiquidSimulation
                 (densityComputePixelCount + 255) / 256,
                 1,
                 1);
-            if (count > 0)
+            if (surfaceDropCount > 0)
             {
-                densityComputeShader.Dispatch(rasterizeLiquidWeightsKernel, count, 1, 1);
+                densityComputeShader.Dispatch(rasterizeLiquidWeightsKernel, surfaceDropCount, 1, 1);
             }
 
             densityComputeShader.Dispatch(
@@ -943,17 +967,32 @@ internal sealed partial class LiquidSimulation
 
     private void UpdateIndividualDropGraphics()
     {
+        var cerealParticleIndex = GetCerealParticleTypeIndex();
+        var surfaceDropCount = 0;
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (cerealParticleIndex >= 0 && DropContainsLiquidType(drop, cerealParticleIndex))
+            {
+                continue;
+            }
+
+            surfaceDropPositions[surfaceDropCount] = densitySwapVisualPositions[drop];
+            surfaceDropVolumes[surfaceDropCount] = dropVolumes[drop];
+            surfaceDropColors[surfaceDropCount] = dropColors[drop];
+            surfaceDropCount++;
+        }
+
         var screenCenter = new Vector2(
             (minimumScreenX + maximumScreenX) * 0.5f,
             (minimumScreenY + maximumScreenY) * 0.5f);
         for (var i = 0; i < individualDropGraphics.Count; i++)
         {
             var start = i * DropsPerGraphic;
-            var length = Mathf.Clamp(count - start, 0, DropsPerGraphic);
+            var length = Mathf.Clamp(surfaceDropCount - start, 0, DropsPerGraphic);
             individualDropGraphics[i].SetDrops(
-                densitySwapVisualPositions,
-                dropVolumes,
-                dropColors,
+                surfaceDropPositions,
+                surfaceDropVolumes,
+                surfaceDropColors,
                 start,
                 length,
                 dropRadius * 0.88f,
@@ -1119,6 +1158,17 @@ internal sealed partial class LiquidSimulation
         }
 
         return cerealTypeIndex;
+    }
+
+    private int GetCerealParticleTypeIndex()
+    {
+        if (cerealParticleTypeIndex == int.MinValue)
+        {
+            cerealParticleTypeIndex = FindLiquidType(
+                LiquidDensityCatalog.CerealParticleLiquidId);
+        }
+
+        return cerealParticleTypeIndex;
     }
 
     private bool DropContainsLiquidType(int drop, int typeIndex)
