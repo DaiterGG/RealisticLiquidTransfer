@@ -18,6 +18,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
         _OpacityTransitionWidth ("Opacity Transition Width", Float) = 3
         [HideInInspector] _GammaSpaceAlphaBlend ("Gamma Space Alpha Blend", Float) = 0
         _BubbleMode ("Bubble Mode", Float) = 0
+        _CerealEdgeFade ("Cereal Edge Fade", Float) = 0
         _MoldRingWidthVariation ("Mold Ring Width Variation", Float) = 0
         _BubbleOpacity ("Bubble Opacity", Float) = 0.35
         _BubbleRimWidth ("Bubble Rim Width", Float) = 2.5
@@ -105,6 +106,7 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
             float _OpacityTransitionWidth;
             float _GammaSpaceAlphaBlend;
             float _BubbleMode;
+            float _CerealEdgeFade;
             float _SludgeParticleSize;
             float _SludgeParticleOpacity;
             float _SludgeWaveOpacity;
@@ -589,7 +591,12 @@ Shader "RealisticLiquidTransfer/LiquidSurface"
                         + specular * float3(1.0, 0.86, 0.62);
                     float4 ballResult = float4(
                         ballColor,
-                        saturate(input.color.a) * coverage);
+                        saturate(input.color.a)
+                            * coverage
+                            * lerp(
+                                1.0,
+                                1.0 - smoothstep(0.82, 1.0, radius),
+                                saturate(_CerealEdgeFade)));
 
                     #ifdef UNITY_UI_CLIP_RECT
                     ballResult.a *= UnityGet2DClipping(input.worldPosition.xy, _ClipRect);
