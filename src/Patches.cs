@@ -366,6 +366,22 @@ internal static class RestoreLiquidTransferHandPatch
     }
 }
 
+[HarmonyPatch(typeof(PauseHandler), nameof(PauseHandler.TogglePause))]
+internal static class PreventPauseDuringLiquidTransferPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix()
+    {
+        if (!LiquidTransferMinigame.ShouldSuppressPause)
+        {
+            return true;
+        }
+
+        Plugin.LogDiagnostic("Suppressed pause toggle while LiquidTransferMinigame is active.");
+        return false;
+    }
+}
+
 internal static class NoLiquidLossSetting
 {
     internal const string Name = "realliquidtransfer.noliquidloss";

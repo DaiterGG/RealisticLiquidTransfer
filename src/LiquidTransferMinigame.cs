@@ -461,6 +461,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (Input.GetKeyDown(KeyCode.Escape))
         {
+            escapeHandledFrame = Time.frameCount;
             Plugin.LogDiagnostic(
                 $"Minigame Update detected Escape: active={MinigameBase.main && MinigameBase.main.currentMinigame == this}, "
                 + $"simulationReady={liquidSimulation != null}, alreadyCommitted={transferCommitted}.");

@@ -37,8 +37,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float simulatedCerealParticleAmount;
 
     private bool transferCommitted;
+    private static int escapeHandledFrame = -1;
 
     internal bool HasCustomCraftCommit => customCraftCommit != null;
+    internal static bool ShouldSuppressPause =>
+        escapeHandledFrame == Time.frameCount
+        || (MinigameBase.main
+            && MinigameBase.main.currentMinigame is LiquidTransferMinigame);
 
     internal LiquidTransferMinigame(
         WaterContainerItem receivingGameContainer,
