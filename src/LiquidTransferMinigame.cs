@@ -28,6 +28,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float[] currentContainerLiquidAmounts;
     private ContainerVisual[] interactiveContainers;
     private bool warnedMissingSimulation;
+    private bool loggedFirstUpdate;
     private float fitScale;
     private float zoomFactor = 1f;
     private float[] initialSimulatedLiquidAmounts;
@@ -63,6 +64,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     public override void Start()
     {
         var game = Minigame.game;
+        Plugin.LogDiagnostic(
+            $"Minigame Start entered: customCraft={customCraftCommit != null}, "
+            + $"receiver='{firstOriginalContainerSpriteName}' ({firstOriginalContainerAmount:F2} ml), "
+            + $"source='{secondOriginalContainerSpriteName}' ({secondOriginalContainerAmount:F2} ml).");
         screenRoot = new GameObject("RealisticLiquidTransferScreen", typeof(RectTransform))
             .GetComponent<RectTransform>();
         screenRoot.SetParent(game.minigameScreen, false);
@@ -350,6 +355,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 ? $", cereal={liquidSimulation.GetContainerDropCount(2)}"
                 : string.Empty)
             + ").");
+        Plugin.LogDiagnostic(
+            $"Minigame initialized: simulationReady={liquidSimulation != null}, "
+            + $"containers={liquidSimulation.ContainerCount}, drops={liquidSimulation.Count}, "
+            + $"customCraft={customCraftCommit != null}, EscapeHandler=LiquidTransferMinigame.Update.");
 
         handImage.preserveAspect = true;
         handImage.rectTransform.sizeDelta = originalHandSize * (HandScale * fitScale);
@@ -437,8 +446,19 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     public override void Update(List<RaycastResult> uiCasts)
     {
+        if (!loggedFirstUpdate)
+        {
+            loggedFirstUpdate = true;
+            Plugin.LogDiagnostic(
+                $"Minigame first Update: active={MinigameBase.main && MinigameBase.main.currentMinigame == this}, "
+                + $"simulationReady={liquidSimulation != null}, EscapeDown={Input.GetKeyDown(KeyCode.Escape)}.");
+        }
+
         if (Input.GetKeyDown(KeyCode.Escape))
         {
+            Plugin.LogDiagnostic(
+                $"Minigame Update detected Escape: active={MinigameBase.main && MinigameBase.main.currentMinigame == this}, "
+                + $"simulationReady={liquidSimulation != null}, alreadyCommitted={transferCommitted}.");
             FinishOnEscape();
             return;
         }
@@ -556,20 +576,28 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var minigameManager = MinigameBase.main;
         if (!minigameManager || minigameManager.currentMinigame != this)
         {
+            Plugin.LogDiagnostic(
+                $"Escape finish aborted: managerPresent={minigameManager}, "
+                + $"currentMinigameMatches={minigameManager && minigameManager.currentMinigame == this}.");
             return;
         }
 
+        Plugin.LogDiagnostic("Escape finish committing the minigame.");
         try
         {
             CommitTransfer();
+            Plugin.LogDiagnostic("Escape finish commit returned successfully.");
         }
         catch (System.Exception exception)
         {
-            Plugin.LogError($"Could not commit the liquid-transfer minigame: {exception}");
+            Plugin.ReportError($"Could not commit the liquid-transfer minigame: {exception}");
+            Plugin.LogDiagnostic($"Escape finish commit threw: {exception}");
             DebugLog.Write($"Could not commit the liquid-transfer minigame: {exception}");
         }
 
+        Plugin.LogDiagnostic("Escape finish calling MinigameBase.EndMinigame.");
         minigameManager.EndMinigame();
+        Plugin.LogDiagnostic("Escape finish returned from MinigameBase.EndMinigame.");
     }
 
     private void StartLeftInteraction(

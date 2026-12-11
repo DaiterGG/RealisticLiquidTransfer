@@ -205,13 +205,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     internal void CommitTransfer()
     {
+        Plugin.LogDiagnostic(
+            $"CommitTransfer entered: alreadyCommitted={transferCommitted}, "
+            + $"simulationReady={liquidSimulation != null}, customCraft={customCraftCommit != null}.");
         if (transferCommitted)
         {
+            Plugin.LogDiagnostic("CommitTransfer ignored because this minigame was already committed.");
             return;
         }
 
         if (liquidSimulation == null)
         {
+            Plugin.LogDiagnostic("CommitTransfer cannot continue because liquidSimulation is null.");
             LogMissingSimulation();
             throw new System.InvalidOperationException(
                 "The liquid simulation did not initialize; the transfer was not applied.");
@@ -219,6 +224,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (customCraftCommit != null)
         {
+            Plugin.LogDiagnostic(
+                $"CommitTransfer reading cereal state: liquidTypes={liquidSimulation.LiquidTypeCount}, "
+                + $"bufferStride={liquidSimulation.LiquidTypeBufferLength}, "
+                + $"containers={liquidSimulation.ContainerCount}.");
             liquidSimulation.GetInitialSimulatedLiquidAmounts(initialSimulatedLiquidAmounts);
             liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
             var customStride = liquidSimulation.LiquidTypeBufferLength;
@@ -226,6 +235,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             var cerealType = FindLiquidType(customCraftSecondaryLiquidId);
             if (milkType < 0 || cerealType < 0)
             {
+                Plugin.LogDiagnostic(
+                    $"CommitTransfer failed to find ingredient types: milkType={milkType}, cerealType={cerealType}.");
                 throw new System.InvalidOperationException(
                     "The cereal crafting simulation is missing one of its ingredient liquid types.");
             }
@@ -245,8 +256,16 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 || System.Math.Abs(finalCerealBoxAmount - initialCerealBoxAmount) > 0.001f
                 || bowlMilkAmount > 0.001f
                 || bowlCerealAmount > 0.001f;
+            Plugin.LogDiagnostic(
+                $"CommitTransfer calculated bowl milk={bowlMilkAmount:F3} ml, "
+                + $"bowl fake cereal={bowlCerealAmount:F3} ml, source milk="
+                + $"{finalMilkSourceAmount:F3}/{initialMilkSourceAmount:F3} ml, box fake cereal="
+                + $"{finalCerealBoxAmount:F3}/{initialCerealBoxAmount:F3} ml, "
+                + $"craftAttempted={craftAttempted}.");
             transferCommitted = true;
+            Plugin.LogDiagnostic("CommitTransfer invoking cereal callback.");
             customCraftCommit(craftAttempted, bowlMilkAmount, bowlCerealAmount);
+            Plugin.LogDiagnostic("CommitTransfer cereal callback returned.");
             DebugLog.Write(
                 $"Committed cereal crafting minigame: bowl={bowlMilkAmount:F2} ml "
                 + $"{customCraftLiquidId} and {bowlCerealAmount:F2} ml "

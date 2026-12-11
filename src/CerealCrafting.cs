@@ -39,13 +39,19 @@ internal static class CerealCraftingPatch
             return true;
         }
 
-        if (MultiplayerTransferBridge.GetRoute() != TransferCommitRoute.Local)
+        var route = MultiplayerTransferBridge.GetRoute();
+        Plugin.LogDiagnostic(
+            $"TryCraft intercepted cereal recipe: recipeIndex={__instance.selectedRecipe}, "
+            + $"result='{recipe.result.id}', route={route}.");
+        if (route != TransferCommitRoute.Local)
         {
+            Plugin.LogDiagnostic($"Cereal minigame not started because transfer route is {route}, not Local.");
             return true;
         }
 
         if (!TryGetIngredients(recipe, out var ingredients))
         {
+            Plugin.LogDiagnostic("Cereal minigame not started because TryGetIngredients returned false.");
             return true;
         }
 
@@ -240,11 +246,18 @@ internal static class CerealCraftingPatch
                 || milkIndex >= ingredients.Count
                 || !ingredients[milkIndex].TryGetComponent<WaterContainerItem>(out var milkContainer))
             {
+                Plugin.LogDiagnostic(
+                    $"Cereal minigame start rejected: milkIndex={milkIndex}, "
+                    + $"ingredientCount={ingredients?.Count ?? -1}.");
                 Plugin.ReportError("Could not resolve the milk container for the cereal crafting minigame.");
                 return false;
             }
 
             var milkRequirement = recipe.items[milkIndex];
+            Plugin.LogDiagnostic(
+                $"Starting cereal minigame: recipe='{recipe.result.id}', milkItem='{ingredients[milkIndex].id}', "
+                + $"requiredMilk={CerealCraftMilkCostMl:F2} ml, actualMilk="
+                + $"{GetLiquidAmount(milkContainer, MilkLiquidId):F2} ml, remainingBulkCrafts={remainingCrafts}.");
             var minigame = new LiquidTransferMinigame(
                 milkContainer,
                 StartLiquidTransferPatch.GetContainerSpriteName(milkContainer, "cereal craft milk"),
@@ -257,7 +270,11 @@ internal static class CerealCraftingPatch
             try
             {
                 MinigameBase.main.StartMinigame(minigame, null);
-                return MinigameBase.main.currentMinigame == minigame;
+                var started = MinigameBase.main.currentMinigame == minigame;
+                Plugin.LogDiagnostic(
+                    $"Cereal minigame StartMinigame returned: started={started}, "
+                    + $"currentMinigame='{MinigameBase.main.currentMinigame}'.");
+                return started;
             }
             catch (Exception exception)
             {
@@ -266,6 +283,7 @@ internal static class CerealCraftingPatch
                     MinigameBase.main.EndMinigame();
                 }
 
+                Plugin.LogDiagnostic($"Cereal minigame start threw: {exception}");
                 Plugin.ReportError($"Could not initialize the cereal crafting minigame: {exception}");
                 return false;
             }
@@ -277,18 +295,26 @@ internal static class CerealCraftingPatch
             float bowlCerealAmount,
             List<Item> ingredients)
         {
+            Plugin.LogDiagnostic(
+                $"Cereal commit callback: attempted={craftAttempted}, bowlMilk={bowlMilkAmount:F3} ml, "
+                + $"bowlFakeCereal={bowlCerealAmount:F3} ml, ingredients={ingredients?.Count ?? -1}.");
             if (!craftAttempted)
             {
+                Plugin.LogDiagnostic("Cereal commit callback is a no-op; source liquid amounts were unchanged.");
                 return;
             }
 
             if (!TryCraftOne(ingredients, bowlMilkAmount, bowlCerealAmount))
             {
+                Plugin.LogDiagnostic("Cereal commit callback rejected by TryCraftOne; playing deny sound.");
                 camera.PlayUISound(PlayerCamera.UISoundType.Deny);
                 return;
             }
 
             remainingCrafts--;
+            Plugin.LogDiagnostic(
+                $"Cereal craft accepted: remainingBulkCrafts={remainingCrafts}, "
+                + $"outputMl={Mathf.Min(MaximumCerealOutputMl, 3f * Mathf.Min(bowlMilkAmount, bowlCerealAmount)):F3}.");
             if (remainingCrafts > 0)
             {
                 camera.StartCoroutine(StartNextCraft());
@@ -299,11 +325,18 @@ internal static class CerealCraftingPatch
         {
             yield return null;
 
+            var manager = MinigameBase.main;
+            var ingredientsAvailable = TryGetIngredients(recipe, out var ingredients);
             if (!camera
-                || !MinigameBase.main
-                || MinigameBase.main.currentMinigame
-                || !TryGetIngredients(recipe, out var ingredients))
+                || !manager
+                || manager.currentMinigame
+                || !ingredientsAvailable)
             {
+                Plugin.LogDiagnostic(
+                    $"Bulk cereal craft continuation stopped: cameraPresent={camera}, "
+                    + $"managerPresent={manager}, "
+                    + $"currentMinigame={manager?.currentMinigame}, "
+                    + $"ingredientsAvailable={ingredientsAvailable}.");
                 if (camera)
                 {
                     camera.DoAlert("Bulk cereal crafting stopped because the next craft's ingredients are unavailable.");
@@ -324,22 +357,42 @@ internal static class CerealCraftingPatch
         {
             if (!TryValidateIngredients(ingredients))
             {
+                Plugin.LogDiagnostic("TryCraftOne failed: selected ingredients no longer match the recipe.");
                 return false;
             }
 
             var milkIndex = GetMilkIngredientIndex(recipe);
             var cerealIndex = GetCerealIngredientIndex(recipe);
-            if (milkIndex < 0
-                || cerealIndex < 0
-                || !ingredients[milkIndex].TryGetComponent<WaterContainerItem>(out var milkContainer)
-                || GetLiquidAmount(milkContainer, MilkLiquidId) + 0.001f < CerealCraftMilkCostMl)
+            if (milkIndex < 0 || cerealIndex < 0)
             {
+                Plugin.LogDiagnostic(
+                    $"TryCraftOne failed: invalid ingredient indices milk={milkIndex}, cereal={cerealIndex}.");
+                return false;
+            }
+
+            if (!ingredients[milkIndex].TryGetComponent<WaterContainerItem>(out var milkContainer))
+            {
+                Plugin.LogDiagnostic(
+                    $"TryCraftOne failed: milk item '{ingredients[milkIndex].id}' has no WaterContainerItem.");
+                return false;
+            }
+
+            var availableMilk = GetLiquidAmount(milkContainer, MilkLiquidId);
+            if (availableMilk + 0.001f < CerealCraftMilkCostMl)
+            {
+                Plugin.LogDiagnostic(
+                    $"TryCraftOne failed: milk amount {availableMilk:F3} ml is below cost "
+                    + $"{CerealCraftMilkCostMl:F3} ml.");
                 return false;
             }
 
             var outputAmount = Mathf.Min(
                 MaximumCerealOutputMl,
                 3f * Mathf.Min(Mathf.Max(0f, bowlMilkAmount), Mathf.Max(0f, bowlCerealAmount)));
+            Plugin.LogDiagnostic(
+                $"TryCraftOne accounting: milkCost={CerealCraftMilkCostMl:F3} ml, cerealBoxCost=1, "
+                + $"bowlMilk={bowlMilkAmount:F3} ml, bowlFakeCereal={bowlCerealAmount:F3} ml, "
+                + $"calculatedOutput={outputAmount:F3} ml.");
             GameObject cerealBowlPrefab = null;
             if (outputAmount > 0.001f)
             {
@@ -348,6 +401,8 @@ internal static class CerealCraftingPatch
                     || !cerealBowlPrefab.GetComponent<Item>()
                     || !cerealBowlPrefab.TryGetComponent<WaterContainerItem>(out var prefabContainer))
                 {
+                    Plugin.LogDiagnostic(
+                        $"TryCraftOne failed: Resources.Load('{CerealBowlItemId}') or its components are missing.");
                     Plugin.ReportError(
                         $"Could not load a valid '{CerealBowlItemId}' item prefab for cereal crafting.");
                     return false;
@@ -355,6 +410,9 @@ internal static class CerealCraftingPatch
 
                 if (prefabContainer.Capacity + 0.001f < Mathf.Min(CerealBowlCapacityMl, outputAmount))
                 {
+                    Plugin.LogDiagnostic(
+                        $"TryCraftOne failed: bowl capacity={prefabContainer.Capacity:F3} ml, "
+                        + $"needed={Mathf.Min(CerealBowlCapacityMl, outputAmount):F3} ml.");
                     Plugin.ReportError(
                         $"The '{CerealBowlItemId}' container capacity is too small for cereal crafting.");
                     return false;
@@ -367,17 +425,32 @@ internal static class CerealCraftingPatch
             var originalCerealDestroySetting = cerealIngredient.destroyItem;
             milkIngredient.minimumCondition = CerealCraftMilkCostMl;
             cerealIngredient.destroyItem = true;
+            Plugin.LogDiagnostic(
+                $"Consuming recipe ingredients: milkIndex={milkIndex}, milkItem='{ingredients[milkIndex].id}', "
+                + $"milkCost={milkIngredient.minimumCondition:F3} ml, "
+                + $"cerealIndex={cerealIndex}, cerealItem='{ingredients[cerealIndex].id}', "
+                + $"destroyItem={cerealIngredient.destroyItem}.");
             try
             {
                 for (var index = 0; index < ingredients.Count; index++)
                 {
+                    Plugin.LogDiagnostic(
+                        $"Calling RecipeItem.UseItem: index={index}, item='{ingredients[index].id}', "
+                        + $"isLiquid={recipe.items[index].isLiquid}, "
+                        + $"minimumCondition={recipe.items[index].minimumCondition:F3}, "
+                        + $"destroyItem={recipe.items[index].destroyItem}.");
                     recipe.items[index].UseItem(ingredients[index]);
                 }
+
+                Plugin.LogDiagnostic("RecipeItem.UseItem completed for all cereal recipe ingredients.");
             }
             finally
             {
                 milkIngredient.minimumCondition = originalMilkCost;
                 cerealIngredient.destroyItem = originalCerealDestroySetting;
+                Plugin.LogDiagnostic(
+                    $"Restored recipe ingredient settings: milkCost={originalMilkCost:F3}, "
+                    + $"cerealDestroyItem={originalCerealDestroySetting}.");
             }
 
             if (outputAmount > 0.001f)
@@ -387,6 +460,7 @@ internal static class CerealCraftingPatch
                     return false;
                 }
 
+                Plugin.LogDiagnostic($"Spawned cereal output totaling {outputAmount:F3} ml.");
                 Sound.Play("combine", camera.body.transform.position);
                 if (!recipe.hasMadeBefore)
                 {
@@ -396,6 +470,10 @@ internal static class CerealCraftingPatch
                 }
 
                 camera.PlayUISound(PlayerCamera.UISoundType.Click);
+            }
+            else
+            {
+                Plugin.LogDiagnostic("Craft attempt consumed ingredients but bowl liquid produced no cereal output.");
             }
 
             return true;
@@ -414,11 +492,15 @@ internal static class CerealCraftingPatch
                 var position = slotIndex >= 0
                     ? body.transform.position
                     : body.transform.position + Vector3.up * (1f + outputIndex * 0.6f);
+                Plugin.LogDiagnostic(
+                    $"Spawning cereal bowl {outputIndex + 1}: fill={fillAmount:F3} ml, "
+                    + $"inventorySlot={slotIndex}, position={position}.");
                 var instance = UnityEngine.Object.Instantiate(prefab, position, Quaternion.identity);
                 var item = instance.GetComponent<Item>();
                 if (!item || !instance.TryGetComponent<WaterContainerItem>(out var container))
                 {
                     UnityEngine.Object.Destroy(instance);
+                    Plugin.LogDiagnostic("Cereal bowl spawn failed: spawned item is missing required components.");
                     Plugin.ReportError(
                         $"Spawned '{CerealBowlItemId}' item is missing its item or liquid-container component.");
                     return false;
@@ -429,6 +511,8 @@ internal static class CerealCraftingPatch
                 if (Mathf.Abs(addedAmount - fillAmount) > 0.001f)
                 {
                     UnityEngine.Object.Destroy(instance);
+                    Plugin.LogDiagnostic(
+                        $"Cereal bowl liquid fill failed: accepted={addedAmount:F3} ml, requested={fillAmount:F3} ml.");
                     Plugin.ReportError(
                         $"The '{CerealBowlItemId}' container accepted {addedAmount:F3} of "
                         + $"{fillAmount:F3} ml of cereal.");
@@ -441,15 +525,23 @@ internal static class CerealCraftingPatch
                     if (body.GetItem(slotIndex) != item)
                     {
                         UnityEngine.Object.Destroy(instance);
+                        Plugin.LogDiagnostic(
+                            $"Cereal bowl inventory placement failed: slot={slotIndex}, "
+                            + $"actualItem='{body.GetItem(slotIndex)}'.");
                         Plugin.ReportError($"Could not place a crafted '{CerealBowlItemId}' in the inventory.");
                         return false;
                     }
                 }
 
+                Plugin.LogDiagnostic(
+                    $"Cereal bowl spawned successfully: item='{item.id}', contents={container.CurrentTotal:F3} ml, "
+                    + $"slot={slotIndex}.");
                 remainingAmount -= fillAmount;
                 outputIndex++;
             }
 
+            Plugin.LogDiagnostic(
+                $"Cereal bowl spawn complete: count={outputIndex}, requestedOutput={outputAmount:F3} ml.");
             return true;
         }
 
@@ -511,6 +603,10 @@ internal static class CerealCraftingPatch
                 || ingredients == null
                 || ingredients.Count != currentIngredients.Count)
             {
+                Plugin.LogDiagnostic(
+                    $"TryValidateIngredients failed to re-resolve recipe items: "
+                    + $"suppliedCount={ingredients?.Count ?? -1}, "
+                    + $"currentCount={currentIngredients?.Count ?? -1}.");
                 return false;
             }
 
@@ -518,10 +614,16 @@ internal static class CerealCraftingPatch
             {
                 if (ingredients[index] != currentIngredients[index])
                 {
+                    Plugin.LogDiagnostic(
+                        $"TryValidateIngredients mismatch at index={index}: "
+                        + $"supplied='{ingredients[index]}', current='{currentIngredients[index]}'.");
                     return false;
                 }
             }
 
+            Plugin.LogDiagnostic(
+                $"TryValidateIngredients succeeded for {ingredients.Count} selected items: "
+                + $"{string.Join(", ", ingredients.ConvertAll(item => item ? item.id : "<null>"))}.");
             return true;
         }
     }
@@ -628,13 +730,18 @@ internal static class QolCraftingCompatibility
             return false;
         }
 
+        Plugin.LogDiagnostic(
+            $"QoL final cereal recipe intercepted: recipe='{recipe?.result?.id}', "
+            + $"requestedAmount={pending.RequestedAmount}, minigameAttempted={pending.MinigameAttempted}.");
         if (!pending.MinigameAttempted)
         {
             pending.MinigameAttempted = true;
-            if (!CerealCraftingPatch.TryStartCerealCraftingMinigame(
+            var started = CerealCraftingPatch.TryStartCerealCraftingMinigame(
                 pending.Camera,
                 pending.Recipe,
-                pending.RequestedAmount))
+                pending.RequestedAmount);
+            Plugin.LogDiagnostic($"QoL final cereal recipe minigame start result: started={started}.");
+            if (!started)
             {
                 Plugin.ReportWarning(
                     "QoL's cereal craft plan reached its final recipe, but the minigame could not start; "
@@ -682,10 +789,16 @@ internal static class QolCraftingCompatibility
         out object __state)
     {
         __state = null;
+        var cerealCraftSelected = CerealCraftingPatch.IsCerealCraftSelected(camera);
+        Plugin.LogDiagnostic(
+            $"QoL craft runner entered: cameraPresent={camera}, selectedCereal={cerealCraftSelected}, "
+            + $"route={MultiplayerTransferBridge.GetRoute()}, alreadyMarked="
+            + $"{camera == markedCamera && Time.frameCount == markedFrame}.");
         if (camera == markedCamera
             && Time.frameCount == markedFrame
-            && CerealCraftingPatch.IsCerealCraftSelected(camera))
+            && cerealCraftSelected)
         {
+            Plugin.LogDiagnostic("QoL craft runner skipped because vanilla prefix already handled the craft.");
             markedCamera = null;
             markedFrame = -1;
             __result = true;
@@ -694,8 +807,9 @@ internal static class QolCraftingCompatibility
 
         if (!camera
             || MultiplayerTransferBridge.GetRoute() != TransferCommitRoute.Local
-            || !CerealCraftingPatch.IsCerealCraftSelected(camera))
+            || !cerealCraftSelected)
         {
+            Plugin.LogDiagnostic("QoL craft runner left unmodified (not local cereal crafting).");
             return true;
         }
 
@@ -703,6 +817,9 @@ internal static class QolCraftingCompatibility
         var finalRecipe = GetPlanRecipe(plan);
         if (finalRecipe != null && !ReferenceEquals(finalRecipe, selectedRecipe))
         {
+            Plugin.LogDiagnostic(
+                $"QoL craft runner left unmodified: final recipe '{finalRecipe?.result?.id}' "
+                + $"does not match selected recipe '{selectedRecipe.result.id}'.");
             return true;
         }
 
@@ -712,6 +829,9 @@ internal static class QolCraftingCompatibility
             GetPlanRequestedAmount(plan, camera.selectedRecipe));
         pendingCerealCraft = request;
         __state = request;
+        Plugin.LogDiagnostic(
+            $"QoL cereal craft plan captured: recipe='{selectedRecipe.result.id}', "
+            + $"requestedAmount={request.RequestedAmount}.");
         return true;
     }
 

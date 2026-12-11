@@ -359,7 +359,9 @@ internal static class RestoreLiquidTransferHandPatch
     {
         if (__instance.currentMinigame is LiquidTransferMinigame minigame)
         {
+            Plugin.LogDiagnostic("EndMinigame Harmony prefix entered for LiquidTransferMinigame.");
             minigame.RestoreHand();
+            Plugin.LogDiagnostic("EndMinigame Harmony prefix restored the original hand.");
         }
     }
 }
