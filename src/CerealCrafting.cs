@@ -20,7 +20,19 @@ internal static class CerealCraftingPatch
     private const string CerealBowlItemId = "bowlofcereal";
     private const float CerealCraftMilkCostMl = 500f;
     private const float CerealBowlCapacityMl = 500f;
+    private const float MinimumFullCerealOutputMl = 1490f;
     private const float MaximumCerealOutputMl = 1500f;
+
+    private static float GetCerealOutputAmount(float bowlMilkAmount, float bowlCerealAmount)
+    {
+        var pairedIngredientAmount = Mathf.Min(
+            Mathf.Max(0f, bowlMilkAmount),
+            Mathf.Max(0f, bowlCerealAmount));
+        var calculatedOutput = 3f * pairedIngredientAmount;
+        return calculatedOutput >= MinimumFullCerealOutputMl
+            ? MaximumCerealOutputMl
+            : calculatedOutput;
+    }
 
     [HarmonyPrefix]
     private static bool Prefix(PlayerCamera __instance)
@@ -314,7 +326,7 @@ internal static class CerealCraftingPatch
             remainingCrafts--;
             Plugin.LogDiagnostic(
                 $"Cereal craft accepted: remainingBulkCrafts={remainingCrafts}, "
-                + $"outputMl={Mathf.Min(MaximumCerealOutputMl, 3f * Mathf.Min(bowlMilkAmount, bowlCerealAmount)):F3}.");
+                + $"outputMl={GetCerealOutputAmount(bowlMilkAmount, bowlCerealAmount):F3}.");
             if (remainingCrafts > 0)
             {
                 camera.StartCoroutine(StartNextCraft());
@@ -386,9 +398,7 @@ internal static class CerealCraftingPatch
                 return false;
             }
 
-            var outputAmount = Mathf.Min(
-                MaximumCerealOutputMl,
-                3f * Mathf.Min(Mathf.Max(0f, bowlMilkAmount), Mathf.Max(0f, bowlCerealAmount)));
+            var outputAmount = GetCerealOutputAmount(bowlMilkAmount, bowlCerealAmount);
             Plugin.LogDiagnostic(
                 $"TryCraftOne accounting: milkCost={CerealCraftMilkCostMl:F3} ml, cerealBoxCost=1, "
                 + $"bowlMilk={bowlMilkAmount:F3} ml, bowlFakeCereal={bowlCerealAmount:F3} ml, "
