@@ -63,6 +63,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     public override void Start()
     {
+        LiquidTransferSettingsPatch.EnsureCurrentSettingsRegistered();
         var game = Minigame.game;
         Plugin.LogDiagnostic(
             $"Minigame Start entered: customCraft={customCraftCommit != null}, "

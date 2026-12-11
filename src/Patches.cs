@@ -470,9 +470,25 @@ internal static class LiquidTransferSettingsPatch
             throw new InvalidOperationException("The game returned no default settings list.");
         }
 
-        if (!__result.Exists(setting => setting != null && setting.name == NoLiquidLossSetting.Name))
+        AddLiquidTransferSettings(__result);
+    }
+
+    internal static void EnsureCurrentSettingsRegistered()
+    {
+        Settings.EnsureLoaded();
+        if (Settings.settings == null)
         {
-            __result.Add(new SettingBool
+            throw new InvalidOperationException("The game returned no loaded settings list.");
+        }
+
+        AddLiquidTransferSettings(Settings.settings);
+    }
+
+    private static void AddLiquidTransferSettings(List<Setting> settings)
+    {
+        if (!settings.Exists(setting => setting != null && setting.name == NoLiquidLossSetting.Name))
+        {
+            settings.Add(new SettingBool
             {
                 name = NoLiquidLossSetting.Name,
                 value = false,
@@ -480,10 +496,10 @@ internal static class LiquidTransferSettingsPatch
             });
         }
 
-        if (!__result.Exists(
+        if (!settings.Exists(
                 setting => setting != null && setting.name == UnlockQuickLiquidTransferSetting.Name))
         {
-            __result.Add(new SettingBool
+            settings.Add(new SettingBool
             {
                 name = UnlockQuickLiquidTransferSetting.Name,
                 value = false,
@@ -491,11 +507,11 @@ internal static class LiquidTransferSettingsPatch
             });
         }
 
-        if (!__result.Exists(
+        if (!settings.Exists(
                 setting => setting != null
                     && setting.name == NeverMixLiquidsWithSameDensitySetting.Name))
         {
-            __result.Add(new SettingBool
+            settings.Add(new SettingBool
             {
                 name = NeverMixLiquidsWithSameDensitySetting.Name,
                 value = LiquidSimulation.DefaultNeverMixLiquidsWithSameDensity,
@@ -504,11 +520,11 @@ internal static class LiquidTransferSettingsPatch
         }
 
         AddSoundVolumeSetting(
-            __result,
+            settings,
             LiquidSoundsVolumeSetting.Name,
             LiquidSoundsVolumeSetting.MaximumValue);
         AddSoundVolumeSetting(
-            __result,
+            settings,
             ContainerCollisionSoundsVolumeSetting.Name,
             ContainerCollisionSoundsVolumeSetting.MaximumValue);
     }
