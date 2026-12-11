@@ -120,7 +120,9 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static void LogDiagnostic(string message)
     {
-        instance?.Logger.LogInfo($"[LiquidTransfer Debug] {message}");
+        var diagnostic = $"[LiquidTransfer Debug] {message}";
+        instance?.Logger.LogInfo(diagnostic);
+        DebugLog.Write(diagnostic);
     }
 
     [Conditional("LIQUID_TRANSFER_DEBUG_LOGGING")]

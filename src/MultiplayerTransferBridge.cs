@@ -323,8 +323,17 @@ internal static class MultiplayerTransferBridge
 
     internal static bool TrySendClientCerealCraft(PlayerCamera camera)
     {
-        if (!camera || !initialized || GetRoute() != TransferCommitRoute.Client)
+        var route = GetRoute();
+        var attemptStateBefore = GetNativeCraftAttemptState();
+        Plugin.LogDiagnostic(
+            $"Native client cereal craft requested: cameraPresent={camera}, initialized={initialized}, "
+            + $"route={route}, method='{DescribeMethod(nativeCerealCraftClick)}', "
+            + $"attemptStateBefore={attemptStateBefore}.");
+        if (!camera || !initialized || route != TransferCommitRoute.Client)
         {
+            Plugin.LogDiagnostic(
+                $"Native client cereal craft skipped: cameraPresent={camera}, initialized={initialized}, "
+                + $"route={route}.");
             return false;
         }
 
@@ -337,7 +346,10 @@ internal static class MultiplayerTransferBridge
         try
         {
             nativeCerealCraftClick.Invoke(null, new object[] { camera });
-            Plugin.LogDiagnostic("Submitted cereal crafting through Together's native craft operation.");
+            var attemptStateAfter = GetNativeCraftAttemptState();
+            Plugin.LogDiagnostic(
+                $"Together CraftCommit.TryClick returned: attemptStateBefore={attemptStateBefore}, "
+                + $"attemptStateAfter={attemptStateAfter}.");
             return true;
         }
         catch (Exception exception)
@@ -349,8 +361,15 @@ internal static class MultiplayerTransferBridge
 
     internal static bool TrySendClientContainerDrain(WaterContainerItem container, float amount)
     {
+        var route = GetRoute();
+        Plugin.LogDiagnostic(
+            $"Native client container drain requested: containerPresent={container}, "
+            + $"containerName='{(container ? container.name : "<missing>")}', amount={amount:F3} ml, "
+            + $"route={route}, initialized={initialized}, messageId={drainWaterContainerMessageId}, "
+            + $"sender='{DescribeMethod(clientSendSimpleMessageToServer)}'.");
         if (amount <= 0.001f)
         {
+            Plugin.LogDiagnostic("Native client container drain skipped because amount is negligible.");
             return true;
         }
 
@@ -358,8 +377,12 @@ internal static class MultiplayerTransferBridge
             || float.IsNaN(amount)
             || float.IsInfinity(amount)
             || !initialized
-            || GetRoute() != TransferCommitRoute.Client)
+            || route != TransferCommitRoute.Client)
         {
+            Plugin.LogDiagnostic(
+                $"Native client container drain rejected: containerPresent={container}, "
+                + $"amountFinite={!float.IsNaN(amount) && !float.IsInfinity(amount)}, "
+                + $"initialized={initialized}, route={route}.");
             return false;
         }
 
@@ -371,16 +394,24 @@ internal static class MultiplayerTransferBridge
 
         if (!TryCaptureClientSyncIdentity(container, out var syncId, out _))
         {
+            Plugin.LogDiagnostic(
+                $"Native client container drain rejected because sync identity could not be captured: "
+                + $"container='{container.name}'.");
             return false;
         }
 
         try
         {
+            Plugin.LogDiagnostic(
+                $"Invoking Together.Client_SendSimpleMessageToServer: messageId="
+                + $"{drainWaterContainerMessageId}, syncId={syncId}, amount={amount:F3} ml, reliable=true, "
+                + $"containerTotal={container.CurrentTotal:F3} ml.");
             clientSendSimpleMessageToServer.Invoke(
                 null,
                 new object[] { drainWaterContainerMessageId, syncId, amount, true });
             Plugin.LogDiagnostic(
-                $"Submitted native multiplayer drain: syncId={syncId}, amount={amount:F3} ml.");
+                $"Together drain sender returned: syncId={syncId}, amount={amount:F3} ml, "
+                + $"localContainerTotalAfterSend={container.CurrentTotal:F3} ml.");
             return true;
         }
         catch (Exception exception)
@@ -389,6 +420,20 @@ internal static class MultiplayerTransferBridge
                 $"Could not submit native multiplayer container drain for syncId={syncId}: {exception}");
             return false;
         }
+    }
+
+    private static string GetNativeCraftAttemptState()
+    {
+        var type = nativeCerealCraftClick?.DeclaringType;
+        if (type == null)
+        {
+            return "<craft API unavailable>";
+        }
+
+        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        var session = type.GetField("_session", flags)?.GetValue(null);
+        var next = type.GetField("_next", flags)?.GetValue(null);
+        return $"session={session ?? "<missing>"}, next={next ?? "<missing>"}";
     }
 
     internal static TransferCommitRoute GetRoute()
