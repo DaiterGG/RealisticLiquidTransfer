@@ -54,6 +54,7 @@
     <Compile Include="src\FunnelItem.cs" />
     <Compile Include="src\MultiplayerTransferBridge.cs" />
     <Compile Include="src\Patches.cs" />
+    <Compile Include="src\CerealCrafting.cs" />
     <Compile Include="src\DebugLaunchSetup.cs" />
     <Compile Include="src\TogetherCompatibility.cs" />
   </ItemGroup>

@@ -26,6 +26,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly byte receivingSyncVersion;
     private readonly ushort sourceSyncId;
     private readonly byte sourceSyncVersion;
+    private readonly System.Action<bool> customCraftCommit;
+    private readonly string customCraftLiquidId;
+    private readonly float customCraftLiquidAmount;
 
     private bool transferCommitted;
 
@@ -111,6 +114,35 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
     }
 
+    internal LiquidTransferMinigame(
+        WaterContainerItem sourceGameContainer,
+        string sourceSpriteName,
+        float sourceCapacity,
+        float sourceAmount,
+        LiquidProfileEntry[] sourceComposition,
+        string requiredLiquidId,
+        float requiredLiquidAmount,
+        System.Action<bool> customCraftCommit)
+    {
+        receivingGameContainer = null;
+        this.sourceGameContainer = sourceGameContainer;
+        receivingDrainPlan = CreateDrainPlan(null);
+        sourceDrainPlan = CreateDrainPlan(sourceGameContainer);
+        firstOriginalContainerSpriteName = "bowlofcereal";
+        secondOriginalContainerSpriteName = sourceSpriteName;
+        firstOriginalContainerCapacity = requiredLiquidAmount;
+        secondOriginalContainerCapacity = sourceCapacity;
+        firstOriginalContainerAmount = 0f;
+        secondOriginalContainerAmount = sourceAmount;
+        firstOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
+        secondOriginalLiquidComposition = sourceComposition
+            ?? System.Array.Empty<LiquidProfileEntry>();
+        customCraftLiquidId = requiredLiquidId;
+        customCraftLiquidAmount = requiredLiquidAmount;
+        this.customCraftCommit = customCraftCommit
+            ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
+    }
+
     internal void CommitTransfer()
     {
         if (transferCommitted)
@@ -123,6 +155,34 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             LogMissingSimulation();
             throw new System.InvalidOperationException(
                 "The liquid simulation did not initialize; the transfer was not applied.");
+        }
+
+        if (customCraftCommit != null)
+        {
+            liquidSimulation.GetInitialSimulatedLiquidAmounts(initialSimulatedLiquidAmounts);
+            liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
+            var customTypeCount = liquidSimulation.LiquidTypeCount;
+            var receivedAmount = 0f;
+            for (var type = 0; type < customTypeCount; type++)
+            {
+                if (string.Equals(
+                        liquidSimulation.GetLiquidId(type),
+                        customCraftLiquidId,
+                        System.StringComparison.Ordinal))
+                {
+                    receivedAmount += finalSimulatedLiquidAmounts[type]
+                        - initialSimulatedLiquidAmounts[type];
+                }
+            }
+
+            var craftAccepted = receivedAmount + 0.001f >= customCraftLiquidAmount;
+            transferCommitted = true;
+            customCraftCommit(craftAccepted);
+            DebugLog.Write(
+                $"Committed cereal crafting minigame: received={receivedAmount:F2} ml "
+                + $"{customCraftLiquidId}, required={customCraftLiquidAmount:F2} ml, "
+                + $"accepted={craftAccepted}.");
+            return;
         }
 
         var route = MultiplayerTransferBridge.GetRoute();

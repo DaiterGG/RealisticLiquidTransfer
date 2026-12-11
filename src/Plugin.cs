@@ -9,6 +9,7 @@ namespace RealisticLiquidTransfer;
 
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 [BepInDependency("CasualtiesMP", BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency("org.bepinex.plugins.qol_unknown", BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string PluginGuid = "com.liquidtransfer.mod";
@@ -102,6 +103,16 @@ public sealed class Plugin : BaseUnityPlugin
     internal static void ReportNetworkError(string message)
     {
         DebugLog.Write($"Network error: {message}");
+        instance?.Logger.LogError(message);
+    }
+
+    internal static void ReportWarning(string message)
+    {
+        instance?.Logger.LogWarning(message);
+    }
+
+    internal static void ReportError(string message)
+    {
         instance?.Logger.LogError(message);
     }
 
