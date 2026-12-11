@@ -481,7 +481,10 @@ internal sealed partial class LiquidSimulation
 
                         var relativeVelocity = velocities[second] - velocities[first];
                         var approachSpeed = Vector2.Dot(relativeVelocity, normal);
-                        if (reportSplashCollisions && approachSpeed < 0f)
+                        if (reportSplashCollisions
+                            && approachSpeed < 0f
+                            && !IsFakeCerealDrop(first)
+                            && !IsFakeCerealDrop(second))
                         {
                             HighSpeedDropCollisionDetected?.Invoke(-approachSpeed);
                         }
@@ -599,6 +602,12 @@ internal sealed partial class LiquidSimulation
         return cerealParticleTypeIndex >= 0
             && DropContainsLiquidType(first, cerealParticleTypeIndex)
                 != DropContainsLiquidType(second, cerealParticleTypeIndex);
+    }
+
+    private bool IsFakeCerealDrop(int drop)
+    {
+        var typeIndex = GetCerealParticleTypeIndex();
+        return typeIndex >= 0 && DropContainsLiquidType(drop, typeIndex);
     }
 
     private bool CanDropsCollideAcrossAssignments(int first, int second)
