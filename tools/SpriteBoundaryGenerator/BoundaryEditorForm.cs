@@ -84,6 +84,8 @@ internal sealed class BoundaryEditorForm : Form
         spriteList.Dock = DockStyle.Fill;
         spriteList.IntegralHeight = false;
         spriteList.Font = new Font(Font.FontFamily, 10f);
+        spriteList.ItemHeight = spriteList.Font.Height + 4;
+        spriteList.HorizontalScrollbar = true;
         spritePaths = Directory.GetFiles(spriteDirectory, "*.png")
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -112,10 +114,20 @@ internal sealed class BoundaryEditorForm : Form
         split.Panel1.Controls.Add(spriteList);
         canvas.Dock = DockStyle.Fill;
         split.Panel2.Controls.Add(canvas);
-        Controls.Add(split);
-        Controls.Add(commands);
-        split.BringToFront();
-        commands.BringToFront();
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, commands.Height));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        layout.Controls.Add(commands, 0, 0);
+        layout.Controls.Add(split, 0, 1);
+        Controls.Add(layout);
 
         spriteList.SelectedIndexChanged += (_, _) => SelectSprite();
         canvas.DocumentChanged += (_, _) => OnCanvasDocumentChanged();
