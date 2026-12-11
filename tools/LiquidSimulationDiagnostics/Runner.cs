@@ -90,6 +90,8 @@ public static class LiquidSimulationDiagnosticsRunner
         "water-bottle-self-drain";
     private const string AngledCupOpeningDwellScenario =
         "angled-cup-opening-dwell";
+    private const string SidewaysMilkOpeningVelocityScenario =
+        "milk-container-sideways-opening-velocity";
     private const string ThreeContainerThirdOwnershipScenario =
         "three-container-third-ownership-physics";
     private const string ThreeContainerOwnerAccountingScenario =
@@ -196,6 +198,12 @@ public static class LiquidSimulationDiagnosticsRunner
             if (scenario == AngledCupOpeningDwellScenario)
             {
                 RunContainerTraceScenario(angledBottle: true);
+                return;
+            }
+
+            if (scenario == SidewaysMilkOpeningVelocityScenario)
+            {
+                RunContainerTraceScenario(sidewaysMilk: true);
                 return;
             }
 
@@ -7434,10 +7442,13 @@ public static class LiquidSimulationDiagnosticsRunner
             EditorApplication.Exit(exitCode);
         }
     }
-    private static void RunContainerTraceScenario(bool angledBottle = false)
+    private static void RunContainerTraceScenario(
+        bool angledBottle = false,
+        bool sidewaysMilk = false)
     {
         GameObject screenObject = null;
         var exitCode = 0;
+        var singleVisibleContainer = angledBottle || sidewaysMilk;
         var selfDrainSeedAmount = angledBottle ? 20f : WaterBottleCapacity * 0.5f;
         try
         {
@@ -7448,7 +7459,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
             }
 
-            var sourceBoundaryName = angledBottle ? "coffee" : "waterbottle";
+            var sourceBoundaryName = angledBottle
+                ? "coffee"
+                : sidewaysMilk ? "milk" : "waterbottle";
             if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet(sourceBoundaryName, out var bottleBoundary)
                 || !receiverBoundary.HasOpening
@@ -7465,9 +7478,13 @@ public static class LiquidSimulationDiagnosticsRunner
             };
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
+            var scenarioName = angledBottle
+                ? AngledCupOpeningDwellScenario
+                : sidewaysMilk
+                    ? SidewaysMilkOpeningVelocityScenario
+                    : WaterBottleSelfDrainScenario;
             WriteLine(
-                $"Scenario '{(angledBottle ? AngledCupOpeningDwellScenario : WaterBottleSelfDrainScenario)}' "
-                + $"started at {DateTime.Now:O}.");
+                $"Scenario '{scenarioName}' started at {DateTime.Now:O}.");
 
             var screenPixelSize = new Vector2(Screen.width, Screen.height);
             var uiScale = screenPixelSize.y / 1080f;
@@ -7479,18 +7496,18 @@ public static class LiquidSimulationDiagnosticsRunner
 
             var viewportSize = screenPixelSize / uiScale;
             screenObject = new GameObject(
-                "WaterBottleSelfDrainDiagnosticsCanvas",
+                "ContainerTraceDiagnosticsCanvas",
                 typeof(RectTransform));
             var canvasRoot = screenObject.GetComponent<RectTransform>();
             ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
             canvasRoot.localScale = Vector3.one * uiScale;
             var screen = new GameObject(
-                "WaterBottleSelfDrainDiagnosticsScreen",
+                "ContainerTraceDiagnosticsScreen",
                 typeof(RectTransform))
                 .GetComponent<RectTransform>();
             ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
             var root = new GameObject(
-                "WaterBottleSelfDrainDiagnosticsRoot",
+                "ContainerTraceDiagnosticsRoot",
                 typeof(RectTransform))
                 .GetComponent<RectTransform>();
             ConfigureRect(root, screen, viewportSize, Vector2.zero);
@@ -7508,14 +7525,16 @@ public static class LiquidSimulationDiagnosticsRunner
                     "resources",
                     "sprites",
                     "containers",
-                    angledBottle ? "coffee.png" : "waterbottle.png"));
+                    angledBottle ? "coffee.png" : sidewaysMilk ? "milk.png" : "waterbottle.png"));
             var receiver = CreateContainer(
                 root,
-                angledBottle ? "UnusedContainerSlot" : "SelfDrainReceiver",
+                singleVisibleContainer ? "UnusedContainerSlot" : "SelfDrainReceiver",
                 receiverSpriteSize);
             var bottle = CreateContainer(
                 root,
-                angledBottle ? "AngledSingleDropCup" : "HalfFullInvertedSelfDrainBottle",
+                angledBottle
+                    ? "AngledSingleDropCup"
+                    : sidewaysMilk ? "SidewaysMilkContainer" : "HalfFullInvertedSelfDrainBottle",
                 bottleSpriteSize);
             var referenceArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
             var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);
@@ -7546,15 +7565,17 @@ public static class LiquidSimulationDiagnosticsRunner
                         ? "Could not calculate the cup scale."
                         : "Could not calculate the water-bottle scale.");
             receiver.localScale = Vector3.one * receiverScale;
-            bottle.localRotation = Quaternion.Euler(0f, 0f, angledBottle ? -90f : 180f);
+            bottle.localRotation = Quaternion.Euler(
+                0f,
+                0f,
+                angledBottle || sidewaysMilk ? -90f : 180f);
             bottle.localScale = Vector3.one * bottleScale;
 
             var bottleOutletDirection = ((Vector2)bottle.TransformVector(Vector2.up)).normalized;
             var outletGap = LiquidSimulation.DefaultDropRadius * 2f;
             Vector2 bottleWallContactPoint;
-            if (angledBottle)
+            if (singleVisibleContainer)
             {
-                // LiquidSimulation requires two slots; keep the unused slot off-screen.
                 receiver.anchoredPosition = new Vector2(10000f, 10000f);
                 bottleWallContactPoint = Vector2.zero;
             }
@@ -7570,7 +7591,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottleWallContactPoint = Vector2.zero;
             }
 
-            var fitScale = angledBottle
+            var fitScale = singleVisibleContainer
                 ? LiquidContainerLayout.GetFitScale(screen, root, bottle)
                 : LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
             root.localScale = Vector3.one * fitScale;
@@ -7582,17 +7603,21 @@ public static class LiquidSimulationDiagnosticsRunner
                 bottle.TransformPoint(
                     bottleBoundary.WallCenterlinePoints[
                         bottleBoundary.WallCenterlinePoints.Length - 1]));
-            if (angledBottle)
+            if (angledBottle || sidewaysMilk)
             {
                 bottleWallContactPoint = rightOpeningJunction;
             }
             var bottleOpeningHalfWidth = bottleBoundary.OpeningWidth * bottleScale * 0.5f;
+            var liquidId = sidewaysMilk ? "milk" : "water";
+            var liquidColor = sidewaysMilk
+                ? new Color(0.94f, 0.93f, 0.82f)
+                : new Color(0.16f, 0.5f, 0.95f);
             var sourceLiquids = new[]
             {
                 new LiquidProfileEntry(
-                    "water",
+                    liquidId,
                     selfDrainSeedAmount,
-                    new Color(0.16f, 0.5f, 0.95f))
+                    liquidColor)
             };
             var simulation = new LiquidSimulation(
                 root,
@@ -7646,8 +7671,15 @@ public static class LiquidSimulationDiagnosticsRunner
             var openingDwellFramesByDrop = new Dictionary<int, int>();
             var removedDropIds = new HashSet<int>();
             var initialOffsets = new Dictionary<int, Vector2>();
+            var previousInsideSourceByDrop = new Dictionary<int, bool>();
+            var sourceExitSpeedsByDrop = new Dictionary<int, float>();
             var maximumOpeningDwellFrames = 0;
             var maximumOpeningDwellDropId = -1;
+            var maximumOpeningSpeed = 0f;
+            var maximumOpeningSpeedDropId = -1;
+            var maximumOpeningSpeedFrame = -1;
+            var maximumOpeningSpeedWasInsideSource = false;
+            var maximumOpeningVelocity = Vector2.zero;
             foreach (var drop in initialDrops)
             {
                 previousPositions[drop.Id] = drop.Position;
@@ -7655,6 +7687,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 var sourceLocalPosition = GetSourceLocalPosition(root, bottle, drop.Position);
                 previousSourceLocalPositions[drop.Id] = sourceLocalPosition;
                 initialOffsets[drop.Id] = sourceLocalPosition;
+                previousInsideSourceByDrop[drop.Id] = simulation.ContainsContainer(
+                    1,
+                    drop.Position);
             }
             var maximumBoundaryUpwardVelocityChange = 0f;
             var boundaryUpwardVelocityChangeCount = 0;
@@ -7662,9 +7697,10 @@ public static class LiquidSimulationDiagnosticsRunner
             var junctionUpwardVelocityChangeCount = 0;
             var sourceRimDirection = (rightOpeningJunction - leftOpeningJunction).normalized;
             WriteLine(
-                $"Fixture: visibleContainers={(angledBottle ? 1 : 2)}, "
-                + $"containerAngle={(angledBottle ? -90f : 180f):F1}deg, "
-                + (angledBottle
+                $"Fixture: visibleContainers={(singleVisibleContainer ? 1 : 2)}, "
+                + $"sourceContainer={sourceBoundaryName}, "
+                + $"containerAngle={(angledBottle || sidewaysMilk ? -90f : 180f):F1}deg, "
+                + (singleVisibleContainer
                     ? $"containerPosition=({bottle.anchoredPosition.x:F3},"
                         + $"{bottle.anchoredPosition.y:F3}), "
                         + $"unusedContainerSlot=offscreen, "
@@ -7694,6 +7730,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 {
                     liveUnits += drop.Volume;
                     var insideSource = simulation.ContainsContainer(1, drop.Position);
+                    var wasInsideSource = previousInsideSourceByDrop.TryGetValue(
+                        drop.Id,
+                        out var previousInsideSource)
+                        && previousInsideSource;
                     if (!insideSource)
                     {
                         dropsOutsideSource += drop.Volume;
@@ -7759,6 +7799,32 @@ public static class LiquidSimulationDiagnosticsRunner
                             Vector2.Distance(drop.Position, rightOpeningJunction));
                     var nearOpening = openingSegmentDistance
                         <= LiquidSimulation.DefaultDropRadius;
+                    var speed = drop.Velocity.magnitude;
+                    if (nearOpening && speed > maximumOpeningSpeed)
+                    {
+                        maximumOpeningSpeed = speed;
+                        maximumOpeningSpeedDropId = drop.Id;
+                        maximumOpeningSpeedFrame = frame;
+                        maximumOpeningSpeedWasInsideSource = insideSource;
+                        maximumOpeningVelocity = drop.Velocity;
+                    }
+                    if (wasInsideSource && !insideSource)
+                    {
+                        if (!sourceExitSpeedsByDrop.TryGetValue(drop.Id, out var previousExitSpeed)
+                            || speed > previousExitSpeed)
+                        {
+                            sourceExitSpeedsByDrop[drop.Id] = speed;
+                        }
+
+                        WriteLine(
+                            $"SOURCE-EXIT frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                            + $"id={drop.Id} speed={speed:F3}px/s "
+                            + $"nearOpening={nearOpening} "
+                            + $"openingSegmentDistance={openingSegmentDistance:F3} "
+                            + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                            + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}).");
+                    }
+                    previousInsideSourceByDrop[drop.Id] = insideSource;
                     var openingDwellFrames = 0;
                     if (angledBottle && nearOpening && insideSource)
                     {
@@ -7819,6 +7885,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             + $"dwellSeconds={Mathf.Max(0, openingDwellFrames - 1) * UpdateDeltaTime:F3} "
                             + $"openingSegmentDistance={openingSegmentDistance:F3} "
                             + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                            + $"speed={speed:F3} "
                             + $"frameMove={frameMovement:F3} owner={drop.ContainerAssignment}.");
                     }
                     previousPositions[drop.Id] = drop.Position;
@@ -7828,12 +7895,15 @@ public static class LiquidSimulationDiagnosticsRunner
                     WriteLine(
                         $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
                         + $"id={drop.Id} volume={drop.Volume} "
-                        + (angledBottle
+                        + (singleVisibleContainer
                             ? $"insideContainer={insideSource} "
                             : $"insideReceiver={simulation.ContainsContainer(0, drop.Position)} "
                                 + $"insideSource={insideSource} ")
-                        + (angledBottle
-                            ? $"nearOpening={nearOpening} openingDwellFrames={openingDwellFrames} "
+                        + (singleVisibleContainer
+                            ? $"nearOpening={nearOpening} "
+                                + (angledBottle
+                                    ? $"openingDwellFrames={openingDwellFrames} "
+                                    : string.Empty)
                             : string.Empty)
                         + $"owner={drop.ContainerAssignment} "
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
@@ -7872,7 +7942,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         WriteLine(
                             $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
                             + $"id={id} volume=0 "
-                            + (angledBottle
+                            + (singleVisibleContainer
                                 ? "insideContainer=false "
                                 : "insideReceiver=false insideSource=false ")
                             + "owner=removed "
@@ -7930,8 +8000,26 @@ public static class LiquidSimulationDiagnosticsRunner
                 }
             }
 
+            var maximumOtherExitSpeed = 0f;
+            var otherExitSpeedTotal = 0f;
+            var otherExitDropCount = 0;
+            foreach (var exitSpeed in sourceExitSpeedsByDrop)
+            {
+                if (exitSpeed.Key == maximumOpeningSpeedDropId)
+                {
+                    continue;
+                }
+
+                maximumOtherExitSpeed = Mathf.Max(maximumOtherExitSpeed, exitSpeed.Value);
+                otherExitSpeedTotal += exitSpeed.Value;
+                otherExitDropCount++;
+            }
+
+            var observationLabel = angledBottle
+                ? "Cup-opening dwell"
+                : sidewaysMilk ? "Sideways milk opening velocity" : "Self-drain";
             WriteLine(
-                $"{(angledBottle ? "Cup-opening dwell" : "Self-drain")} observations: "
+                $"{observationLabel} observations: "
                 + $"initialSource={selfDrainSeedAmount:F0}ml, "
                 + $"finalSource={finalSourceAmount:F3}ml, "
                 + $"finalSourceDropUnits={finalSourceDrops}ml, "
@@ -7941,6 +8029,16 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumFrameMovement={maximumFrameMovement:F3}px, "
                 + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"maximumVelocity={maximumVelocity:F3}px/s, "
+                + $"maximumOpeningSpeedDropId={maximumOpeningSpeedDropId}, "
+                + $"maximumOpeningSpeed={maximumOpeningSpeed:F3}px/s "
+                + $"atFrame={maximumOpeningSpeedFrame}, "
+                + $"insideSourceAtMaximum={maximumOpeningSpeedWasInsideSource}, "
+                + $"velocityAtMaximumOpeningSpeed=({maximumOpeningVelocity.x:F3},"
+                + $"{maximumOpeningVelocity.y:F3})px/s, "
+                + $"maximumOtherSourceExitSpeed={maximumOtherExitSpeed:F3}px/s, "
+                + $"meanOtherSourceExitSpeed="
+                + $"{(otherExitDropCount > 0 ? otherExitSpeedTotal / otherExitDropCount : 0f):F3}px/s "
+                + $"acrossOtherExitDrops={otherExitDropCount}, "
                 + $"boundaryUpwardVelocityChangeCount={boundaryUpwardVelocityChangeCount}, "
                 + $"maximumBoundaryUpwardVelocityChange={maximumBoundaryUpwardVelocityChange:F3}px/s, "
                 + $"junctionUpwardVelocityChangeCount={junctionUpwardVelocityChangeCount}, "
@@ -7954,7 +8052,7 @@ public static class LiquidSimulationDiagnosticsRunner
                 + $"maximumDropsOutsideSource={maximumDropsOutsideSource}ml, "
                 + $"duration={SimulationDurationSeconds:F1}s.");
 
-            if (!angledBottle && (finalSourceAmount > 0.001f || finalSourceDrops > 0))
+            if (!singleVisibleContainer && (finalSourceAmount > 0.001f || finalSourceDrops > 0))
             {
                 throw new InvalidOperationException(
                     $"Source container still contains liquid at the end: "
@@ -7964,7 +8062,9 @@ public static class LiquidSimulationDiagnosticsRunner
 
             WriteLine(angledBottle
                 ? "PASS: traced 20ml in a horizontal cup and recorded drop dwell at the opening; no velocity threshold applied."
-                : "PASS: bottle drained completely; no drops remain in the bottle.");
+                : sidewaysMilk
+                    ? "PASS: traced milk in a sideways container and compared the fastest opening drop with other source exits; no velocity threshold applied."
+                    : "PASS: bottle drained completely; no drops remain in the bottle.");
         }
         catch (Exception exception)
         {
