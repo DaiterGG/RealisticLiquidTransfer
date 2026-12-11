@@ -1,6 +1,4 @@
 #if LIQUID_TRANSFER_DEBUG_LOGGING
-using System;
-using System.Collections.Generic;
 using HarmonyLib;
 using Object = UnityEngine.Object;
 using UnityEngine;
@@ -59,51 +57,6 @@ internal static class DebugLaunchTutorialPatch
 {
     private static int overflowItemCount;
     private static float overflowItemNextX;
-    private static readonly string[] ContainerSpriteNames =
-    {
-        "alcohol",
-        "applejuice",
-        "bleach",
-        "bowlofcereal",
-        "canteen",
-        "chocolatemilk",
-        "coffee",
-        "default",
-        "default0-150",
-        "default151-350",
-        "default2001-5000",
-        "default351-750",
-        "default5001-999999",
-        "default751-2000",
-        "disinfectant",
-        "emptyjar",
-        "energydrink",
-        "funnel",
-        "icetea",
-        "ketchup",
-        "liquidcentrifuge",
-        "lrd",
-        "makeshiftlrd",
-        "milk",
-        "minibarreltop",
-        "sodacan",
-        "soup",
-        "spraybottle",
-        "syringe",
-        "syringehandle",
-        "waterbottle",
-        "waterjug",
-        "waterpouch"
-    };
-    private static readonly ContainerMaterial[] ContainerMaterials =
-    {
-        ContainerMaterial.Plastic,
-        ContainerMaterial.Glass,
-        ContainerMaterial.Metal,
-        ContainerMaterial.Cardboard,
-        ContainerMaterial.Ceramic,
-        ContainerMaterial.Aluminium
-    };
 
     [HarmonyPostfix]
     private static void AfterStart(TutorialHandler __instance)
@@ -176,237 +129,69 @@ internal static class DebugLaunchTutorialPatch
         overflowItemCount = 0;
         overflowItemNextX = float.NaN;
         var spawnedCount = 0;
-        var coveredSpriteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var coveredMaterials = new HashSet<ContainerMaterial>();
-        if (GiveFunnel(body))
+        if (GiveContainer(body, "milk", new[] { new LiquidMix("milk", 1f) }))
         {
             spawnedCount++;
-            coveredSpriteNames.Add("funnel");
         }
 
-        if (GiveContainer(body, "syringe", Array.Empty<LiquidMix>()))
+        if (GiveItem(body, "cereal"))
         {
             spawnedCount++;
-            RecordContainerCoverage(
-                "syringe",
-                "syringehandle",
-                "syringe",
-                coveredSpriteNames,
-                coveredMaterials);
         }
 
-        if (GiveContainer(body, "waterjug", new[] { new LiquidMix("water", 1f) }))
+        if (GiveContainer(body, "waterbottle", new[] { new LiquidMix("powderedmilk", 1f) }))
         {
             spawnedCount++;
-            RecordContainerCoverage(
-                "waterjug",
-                null,
-                "waterjug",
-                coveredSpriteNames,
-                coveredMaterials);
         }
 
-        if (GiveContainer(body, "waterbottle", Array.Empty<LiquidMix>()))
+        if (GiveContainer(body, "waterbottle", new[] { new LiquidMix("water", 1f) }))
         {
             spawnedCount++;
-            RecordContainerCoverage(
-                "waterbottle",
-                null,
-                "waterbottle",
-                coveredSpriteNames,
-                coveredMaterials);
         }
-
-        if (GiveContainer(body, "minibarrel", new[] { new LiquidMix("lumalgae", 1f) }))
-        {
-            spawnedCount++;
-            RecordContainerCoverage(
-                "minibarreltop",
-                null,
-                "minibarrel",
-                coveredSpriteNames,
-                coveredMaterials);
-        }
-
-        if (GiveContainer(body, "minibarrel", new[] { new LiquidMix("mercury", 1f) }))
-        {
-            spawnedCount++;
-            RecordContainerCoverage(
-                "minibarreltop",
-                null,
-                "minibarrel",
-                coveredSpriteNames,
-                coveredMaterials);
-        }
-
-        foreach (var mixture in TestLiquidMixtures)
-        {
-            if (GiveContainer(body, "waterbottle", mixture))
-            {
-                spawnedCount++;
-                RecordContainerCoverage(
-                    "waterbottle",
-                    null,
-                    "waterbottle",
-                    coveredSpriteNames,
-                    coveredMaterials);
-            }
-        }
-
-        var previewCount = SpawnContainerPreviews(body, coveredSpriteNames, coveredMaterials);
-        spawnedCount += previewCount;
 
         Plugin.LogInfo(
-            $"Debug startup: spawned {spawnedCount} game items, including {previewCount} additional "
-            + $"actual-container previews ({spawnedCount - overflowItemCount} equipped, "
+            $"Debug startup: spawned {spawnedCount} requested game items "
+            + $"({spawnedCount - overflowItemCount} equipped, "
             + $"{overflowItemCount} placed above the player in a horizontal line).");
     }
 
-    private static void RecordContainerCoverage(
-        string spriteName,
-        string additionalSpriteName,
-        string itemId,
-        HashSet<string> coveredSpriteNames,
-        HashSet<ContainerMaterial> coveredMaterials)
+    private static bool GiveItem(Body body, string itemId)
     {
-        coveredSpriteNames.Add(spriteName);
-        if (!string.IsNullOrWhiteSpace(additionalSpriteName))
+        var prefab = Resources.Load<GameObject>(itemId);
+        if (!prefab)
         {
-            coveredSpriteNames.Add(additionalSpriteName);
+            Plugin.LogError($"Debug startup: item prefab '{itemId}' was not found.");
+            return false;
         }
 
-        var material = ContainerMaterialCatalog.GetMaterial(itemId);
-        if (material != ContainerMaterial.Unknown)
+        var instance = Object.Instantiate(prefab, body.transform.position, Quaternion.identity);
+        var item = instance.GetComponent<Item>();
+        if (!item)
         {
-            coveredMaterials.Add(material);
+            Object.Destroy(instance);
+            Plugin.LogError($"Debug startup: '{itemId}' is missing its item component.");
+            return false;
         }
+
+        var slotIndex = FindEmptySlot(body, item.Stats.onlyHoldInHands);
+        if (slotIndex < 0)
+        {
+            PlaceOverflowItem(body, instance);
+            Plugin.LogWarning($"Debug startup: inventory is full; spawned '{itemId}' above the player.");
+            return true;
+        }
+
+        body.PickUpItem(item, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != item)
+        {
+            Object.Destroy(instance);
+            Plugin.LogError($"Debug startup: could not equip '{itemId}'.");
+            return false;
+        }
+
+        Plugin.LogInfo($"Debug startup: equipped '{itemId}' in slot {slotIndex}.");
+        return true;
     }
-
-    private static int SpawnContainerPreviews(
-        Body body,
-        HashSet<string> coveredSpriteNames,
-        HashSet<ContainerMaterial> coveredMaterials)
-    {
-        if (Item.GlobalItems == null)
-        {
-            Plugin.LogError("Debug startup: item definitions are unavailable; cannot discover containers.");
-            return 0;
-        }
-
-        var expectedSpriteNames = new HashSet<string>(
-            ContainerSpriteNames,
-            StringComparer.OrdinalIgnoreCase);
-        var itemIds = new List<string>(Item.GlobalItems.Keys);
-        itemIds.Sort(StringComparer.OrdinalIgnoreCase);
-        var spawnedCount = 0;
-        foreach (var itemId in itemIds)
-        {
-            var prefab = Resources.Load<GameObject>(itemId);
-            if (!prefab)
-            {
-                continue;
-            }
-
-            var item = prefab.GetComponent<Item>();
-            var container = prefab.GetComponent<WaterContainerItem>();
-            var spriteRenderer = prefab.GetComponent<SpriteRenderer>();
-            if (!spriteRenderer)
-            {
-                spriteRenderer = prefab.GetComponentInChildren<SpriteRenderer>();
-            }
-
-            if (!item || !container || !spriteRenderer || !spriteRenderer.sprite)
-            {
-                continue;
-            }
-
-            if (!(item.Stats is LiquidItemInfo liquidItemInfo))
-            {
-                continue;
-            }
-
-            var originalSpriteName =
-                StartLiquidTransferPatch.GetContainerSpriteName(container, $"debug item '{itemId}'");
-            var minigameSpriteName =
-                ModSprites.ResolveContainerSprite(originalSpriteName, liquidItemInfo.capacity).name;
-            if (!expectedSpriteNames.Contains(minigameSpriteName))
-            {
-                continue;
-            }
-
-            var material = ContainerMaterialCatalog.GetMaterial(container);
-            var needsSprite = !coveredSpriteNames.Contains(minigameSpriteName);
-            var needsMaterial = material != ContainerMaterial.Unknown
-                && !coveredMaterials.Contains(material);
-            if (!needsSprite && !needsMaterial)
-            {
-                continue;
-            }
-
-            if (!GiveContainer(body, itemId, Array.Empty<LiquidMix>()))
-            {
-                continue;
-            }
-
-            spawnedCount++;
-            coveredSpriteNames.Add(minigameSpriteName);
-            if (material != ContainerMaterial.Unknown)
-            {
-                coveredMaterials.Add(material);
-            }
-            Plugin.LogInfo(
-                $"Debug startup: added game container '{itemId}' for sprite '{minigameSpriteName}' "
-                + $"and material '{material}'.");
-        }
-
-        foreach (var spriteName in ContainerSpriteNames)
-        {
-            if (!coveredSpriteNames.Contains(spriteName))
-            {
-                Plugin.LogWarning(
-                    $"Debug startup: no game container was found for minigame sprite '{spriteName}'.");
-            }
-        }
-
-        foreach (var material in ContainerMaterials)
-        {
-            if (!coveredMaterials.Contains(material))
-            {
-                Plugin.LogWarning(
-                    $"Debug startup: no game container was found for material '{material}'.");
-            }
-        }
-
-        return spawnedCount;
-    }
-
-    private static readonly LiquidMix[][] TestLiquidMixtures =
-    {
-        new[]
-        {
-            new LiquidMix("Clean water", 0.34f),
-            new LiquidMix("Coffee", 0.33f),
-            new LiquidMix("Dirty water", 0.33f)
-        },
-        new[]
-        {
-            new LiquidMix("Alcohol", 0.30f),
-            new LiquidMix("Oil", 0.30f),
-            new LiquidMix("Clean water", 0.40f)
-        },
-        new[]
-        {
-            new LiquidMix("Coffee", 0.35f),
-            new LiquidMix("Milk", 0.35f),
-            new LiquidMix("Red blood", 0.30f)
-        },
-        new[]
-        {
-            new LiquidMix("lumalgae", 0.60f),
-            new LiquidMix("Red sludge", 0.20f),
-            new LiquidMix("Mercury", 0.20f)
-        }
-    };
 
     private static bool GiveContainer(Body body, string itemId, LiquidMix[] mixture)
     {
@@ -471,38 +256,6 @@ internal static class DebugLaunchTutorialPatch
 
         Plugin.LogInfo(
             $"Debug startup: equipped '{itemId}' in slot {slotIndex} with {container.CurrentTotal:0} mL.");
-        return true;
-    }
-
-    private static bool GiveFunnel(Body body)
-    {
-        var instance = FunnelItem.Create(body.transform.position, 0f);
-        var item = instance.GetComponent<Item>();
-        if (!item)
-        {
-            Object.Destroy(instance);
-            Plugin.LogError("Debug startup: the funnel is missing its item component.");
-            return false;
-        }
-
-        var slotIndex = FindEmptySlot(body, item.Stats.onlyHoldInHands);
-        if (slotIndex < 0)
-        {
-            PlaceOverflowItem(body, instance);
-            Plugin.LogWarning(
-                "Debug startup: inventory is full; spawned the funnel above the player.");
-            return true;
-        }
-
-        body.PickUpItem(item, slotIndex, force: true);
-        if (body.GetItem(slotIndex) != item)
-        {
-            Object.Destroy(instance);
-            Plugin.LogError("Debug startup: could not equip the funnel.");
-            return false;
-        }
-
-        Plugin.LogInfo($"Debug startup: equipped '{FunnelItem.Id}' in slot {slotIndex}.");
         return true;
     }
 
