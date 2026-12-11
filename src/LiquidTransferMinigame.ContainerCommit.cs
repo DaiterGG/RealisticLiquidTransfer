@@ -149,7 +149,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         WaterContainerItem sourceGameContainer,
         string sourceSpriteName,
         float sourceCapacity,
-        float sourceAmount,
         LiquidProfileEntry[] sourceComposition,
         string requiredLiquidId,
         float requiredLiquidAmount,
@@ -165,10 +164,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         firstOriginalContainerCapacity = requiredLiquidAmount + cerealParticleAmount;
         secondOriginalContainerCapacity = sourceCapacity;
         firstOriginalContainerAmount = 0f;
-        secondOriginalContainerAmount = sourceAmount;
+        secondOriginalContainerAmount = requiredLiquidAmount;
         firstOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
-        secondOriginalLiquidComposition = sourceComposition
-            ?? System.Array.Empty<LiquidProfileEntry>();
+        secondOriginalLiquidComposition = CreateRequiredLiquidProfile(
+            requiredLiquidId,
+            requiredLiquidAmount,
+            sourceComposition);
         customCraftLiquidId = requiredLiquidId;
         customCraftLiquidAmount = requiredLiquidAmount;
         customCraftSecondaryLiquidId = LiquidDensityCatalog.CerealParticleLiquidId;
@@ -176,6 +177,27 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         this.cerealParticleAmount = cerealParticleAmount;
         this.customCraftCommit = customCraftCommit
             ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
+    }
+
+    private static LiquidProfileEntry[] CreateRequiredLiquidProfile(
+        string liquidId,
+        float amount,
+        LiquidProfileEntry[] sourceComposition)
+    {
+        var color = Color.white;
+        if (sourceComposition != null)
+        {
+            foreach (var entry in sourceComposition)
+            {
+                if (string.Equals(entry.LiquidId, liquidId, System.StringComparison.Ordinal))
+                {
+                    color = entry.Color;
+                    break;
+                }
+            }
+        }
+
+        return new[] { new LiquidProfileEntry(liquidId, amount, color) };
     }
 
     internal void CommitTransfer()

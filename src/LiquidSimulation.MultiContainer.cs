@@ -44,7 +44,8 @@ internal sealed partial class LiquidSimulation
         bool headless = false,
         Vector2[] funnelWallPoints = null,
         float funnelWallHalfWidth = 0f,
-        bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity)
+        bool neverMixLiquidsWithSameDensity = DefaultNeverMixLiquidsWithSameDensity,
+        float dropRadiusMultiplier = 1f)
     {
         if (containerSetups == null
             || containerSetups.Length < 2
@@ -165,8 +166,13 @@ internal sealed partial class LiquidSimulation
             maximumScreenY = Mathf.Max(maximumScreenY, localCorner.y);
         }
 
+        var safeDropRadiusMultiplier = float.IsNaN(dropRadiusMultiplier)
+            || float.IsInfinity(dropRadiusMultiplier)
+            || dropRadiusMultiplier <= 0f
+                ? 1f
+                : dropRadiusMultiplier;
         dropRadius = Mathf.Clamp(
-            DefaultDropRadiusTenths / 10f,
+            DefaultDropRadiusTenths / 10f * safeDropRadiusMultiplier,
             MinimumDropRadiusTenths / 10f,
             MaximumDropRadiusTenths / 10f);
         this.initialPacking = Mathf.Clamp(

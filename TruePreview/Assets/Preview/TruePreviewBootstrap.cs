@@ -192,13 +192,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Milk,
             "milk",
             1000f,
-            1000f,
+            500f,
             Milk,
             thirdSpriteName: "box",
             thirdCapacity: 1000f,
             thirdAmount: 1000f,
             thirdLiquid: Cereal,
-            placement: ScenarioPlacement.ThreeContainersAroundReceiver),
+            placement: ScenarioPlacement.ThreeContainersAroundReceiver,
+            receiverScaleMultiplier: 0.7f,
+            dropRadiusMultiplier: 0.5f),
         new PreviewScenario(
             SingleAngledDropScenarioId,
             "Horizontal cup, 20ml water",
@@ -707,6 +709,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceTransform.localScale = Vector3.one * scenario.SourceScaleOverride;
         }
 
+        receiverTransform.localScale *= scenario.ReceiverScaleMultiplier;
+
         if (isSingleAngledContainer)
         {
             var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
@@ -914,7 +918,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 funnelWallPoints: funnelWallPoints,
                 funnelWallHalfWidth: funnelWallHalfWidth,
-                neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
+                neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity,
+                dropRadiusMultiplier: scenario.DropRadiusMultiplier);
         }
         else
         {
@@ -2585,7 +2590,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             string thirdSpriteName = null,
             float thirdCapacity = 0f,
             float thirdAmount = 0f,
-            LiquidPreset thirdLiquid = default(LiquidPreset))
+            LiquidPreset thirdLiquid = default(LiquidPreset),
+            float receiverScaleMultiplier = 1f,
+            float dropRadiusMultiplier = 1f)
         {
             Id = id;
             Name = name;
@@ -2616,6 +2623,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ThirdCapacity = thirdCapacity;
             ThirdAmount = thirdAmount;
             ThirdLiquid = thirdLiquid;
+            ReceiverScaleMultiplier = receiverScaleMultiplier;
+            DropRadiusMultiplier = dropRadiusMultiplier;
         }
 
         internal string Id { get; }
@@ -2647,6 +2656,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal float ThirdCapacity { get; }
         internal float ThirdAmount { get; }
         internal LiquidPreset ThirdLiquid { get; }
+        internal float ReceiverScaleMultiplier { get; }
+        internal float DropRadiusMultiplier { get; }
     }
 
     private enum ScenarioPlacement

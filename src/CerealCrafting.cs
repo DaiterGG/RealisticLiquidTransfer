@@ -246,7 +246,6 @@ internal static class CerealCraftingPatch
                 milkContainer,
                 StartLiquidTransferPatch.GetContainerSpriteName(milkContainer, "cereal craft milk"),
                 StartLiquidTransferPatch.GetContainerCapacity(milkContainer, "cereal craft milk"),
-                StartLiquidTransferPatch.GetContainerAmount(milkContainer, "cereal craft milk"),
                 StartLiquidTransferPatch.GetContainerComposition(milkContainer, "cereal craft milk"),
                 milkRequirement.specificId,
                 milkRequirement.minimumCondition,

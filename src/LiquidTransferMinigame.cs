@@ -11,6 +11,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
+    private const float CerealCraftBowlScale = 0.7f;
     private Image handImage;
     private Text controlsText;
     partial void InitializeDebugOptions();
@@ -160,6 +161,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 cerealParticleAmount,
                 referenceArea,
                 "box");
+            receivingContainer.Transform.localScale *= CerealCraftBowlScale;
         }
         if (drainOnly)
         {
@@ -270,7 +272,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 funnelWallPoints: funnelWallPoints,
                 funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
                 neverMixLiquidsWithSameDensity:
-                    NeverMixLiquidsWithSameDensitySetting.IsEnabled);
+                    NeverMixLiquidsWithSameDensitySetting.IsEnabled,
+                dropRadiusMultiplier: 0.5f);
         }
         else
         {
