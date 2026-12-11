@@ -27,6 +27,7 @@ internal sealed partial class LiquidSimulation
     private readonly int[] dropCollisionGridNext = new int[MaximumDrops];
     private readonly int[] dropCollisionGridCellByDrop = new int[MaximumDrops];
     private readonly int[] dropCollisionCandidates = new int[MaximumDrops];
+    private int cerealParticleTypeIndex = int.MinValue;
     private bool[] wallProximityCellFlags = Array.Empty<bool>();
     private int[] wallProximityCellIndices = Array.Empty<int>();
     private int wallProximityCellCount;
@@ -577,18 +578,34 @@ internal sealed partial class LiquidSimulation
                     candidate >= 0;
                     candidate = dropCollisionGridNext[candidate])
                 {
-                    if (candidate > previousSecond
-                        && (dropCollisionGroupByDrop[candidate] == group
-                            || (allowOpeningCrossAssignment
-                                && CanDropsCollideAcrossAssignments(first, candidate))))
+                    if (candidate <= previousSecond
+                        || (dropCollisionGroupByDrop[candidate] != group
+                            && (!allowOpeningCrossAssignment
+                                || !CanDropsCollideAcrossAssignments(first, candidate)))
+                        || HaveDifferentCerealParticleCollisionTypes(first, candidate))
                     {
-                        dropCollisionCandidates[candidateCount++] = candidate;
+                        continue;
                     }
+
+                    dropCollisionCandidates[candidateCount++] = candidate;
                 }
             }
         }
 
         return candidateCount;
+    }
+
+    private bool HaveDifferentCerealParticleCollisionTypes(int first, int second)
+    {
+        if (cerealParticleTypeIndex == int.MinValue)
+        {
+            cerealParticleTypeIndex = FindLiquidType(
+                LiquidDensityCatalog.CerealParticleLiquidId);
+        }
+
+        return cerealParticleTypeIndex >= 0
+            && DropContainsLiquidType(first, cerealParticleTypeIndex)
+                != DropContainsLiquidType(second, cerealParticleTypeIndex);
     }
 
     private bool CanDropsCollideAcrossAssignments(int first, int second)

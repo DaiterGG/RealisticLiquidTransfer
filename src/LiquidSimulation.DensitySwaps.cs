@@ -523,6 +523,11 @@ internal sealed partial class LiquidSimulation
                         continue;
                     }
 
+                    if (HaveDifferentCerealParticleCollisionTypes(drop, neighbor))
+                    {
+                        continue;
+                    }
+
                     var difference = positions[neighbor] - positions[drop];
                     if ((difference - above).sqrMagnitude > maximumOffsetSquared
                         && (difference - aboveLeft).sqrMagnitude > maximumOffsetSquared
