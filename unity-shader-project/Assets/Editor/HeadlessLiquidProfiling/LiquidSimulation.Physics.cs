@@ -593,9 +593,7 @@ internal sealed partial class LiquidSimulation
     {
         var firstAssignment = dropCollisionGroupByDrop[first];
         var secondAssignment = dropCollisionGroupByDrop[second];
-        if (firstAssignment == 0
-            || secondAssignment == 0
-            || firstAssignment == secondAssignment)
+        if (firstAssignment == secondAssignment)
         {
             return false;
         }
