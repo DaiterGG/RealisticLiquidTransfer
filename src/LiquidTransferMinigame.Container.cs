@@ -18,6 +18,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
     private ContainerVisual sourceContainer;
+    private ContainerVisual cerealParticleContainer;
     private RectTransform heldContainer;
     private ContainerVisual heldVisual;
     private Vector2 heldOffset;
@@ -116,11 +117,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         var pointerPosition = Minigame.game.handPos / EffectiveScale;
         var priorityContainerIndex = liquidSimulation.GetContainerIndexAtPoint(pointerPosition);
-        var priorityContainer = priorityContainerIndex == 0
-            ? receivingContainer
-            : priorityContainerIndex == 1
-                ? sourceContainer
-                : null;
+        var priorityContainer = (uint)priorityContainerIndex < interactiveContainers.Length
+            ? interactiveContainers[priorityContainerIndex]
+            : null;
 
         if (priorityContainer != null
             && !priorityContainer.IsSyringe
@@ -135,24 +134,47 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             }
         }
 
-        foreach (var uiCast in uiCasts)
+        foreach (var container in interactiveContainers)
         {
-            if (uiCast.gameObject == receivingContainer.Transform.gameObject
-                && !receivingContainer.IsSyringe
-                && liquidSimulation.ContainsContainer(0, pointerPosition))
+            if (container.IsSyringe || !container.Transform.gameObject.activeInHierarchy)
             {
-                return receivingContainer;
+                continue;
             }
 
-            if (uiCast.gameObject == sourceContainer.Transform.gameObject
-                && !sourceContainer.IsSyringe
-                && liquidSimulation.ContainsContainer(1, pointerPosition))
+            foreach (var uiCast in uiCasts)
             {
-                return sourceContainer;
+                if (uiCast.gameObject == container.Transform.gameObject
+                    && liquidSimulation.ContainsContainer(
+                        System.Array.IndexOf(interactiveContainers, container),
+                        pointerPosition))
+                {
+                    return container;
+                }
             }
         }
 
         return null;
+    }
+
+    private static void PositionContainerBeside(
+        ContainerVisual center,
+        ContainerVisual side,
+        bool placeLeft)
+    {
+        var centerOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
+            center.Transform,
+            center.OpeningCenterPoint);
+        var sideOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
+            side.Transform,
+            side.OpeningCenterPoint);
+        var direction = placeLeft ? -1f : 1f;
+        var horizontalOffset = (
+            center.Transform.rect.width * Mathf.Abs(center.Transform.localScale.x)
+            + side.Transform.rect.width * Mathf.Abs(side.Transform.localScale.x)) * 0.5f
+            + LiquidContainerLayout.ContainerGap;
+        side.Transform.anchoredPosition = new Vector2(
+            center.Transform.anchoredPosition.x + direction * horizontalOffset,
+            center.Transform.anchoredPosition.y + centerOpeningOffset.y - sideOpeningOffset.y);
     }
 
     private static ContainerVisual CreateContainer(
@@ -283,6 +305,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var visual = activeRotationContainer;
         var blockedByContainer = false;
         var blockedByFunnel = false;
+        ContainerVisual overlappingContainer = null;
         var arcDistance = rotationController.Rotate(
             handPosition / EffectiveScale,
             () =>
@@ -293,33 +316,25 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 }
 
                 blockedByContainer = WouldOverlapOtherContainer(visual);
+                if (blockedByContainer)
+                {
+                    overlappingContainer = GetOverlappingOtherContainer(visual);
+                }
+
                 blockedByFunnel = WouldOverlapFunnel(visual);
                 return true;
             });
-
         if (blockedByContainer)
         {
-            var other = visual == receivingContainer ? sourceContainer : receivingContainer;
-            var movingMaterial = visual == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
-            var otherMaterial = other == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
-            liquidTransferAudio.PlayContainerImpact(
-                movingMaterial,
-                otherMaterial,
-                visual.IsSyringe,
-                other.IsSyringe,
+            PlayContainerImpact(
+                visual,
+                overlappingContainer,
                 arcDistance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
-            var movingMaterial = visual == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
             liquidTransferAudio.PlayFunnelImpact(
-                movingMaterial,
+                GetContainerMaterial(visual),
                 arcDistance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
                 visual.IsSyringe);
         }
@@ -343,6 +358,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var distance = Vector2.Distance(startPosition, targetPosition);
         var blockedByContainer = false;
         var blockedByFunnel = false;
+        ContainerVisual overlappingContainer = null;
         var encounteredOverlap = ContainerMovementSystem.TryMove(
             transform,
             targetPosition,
@@ -354,6 +370,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             transform.anchoredPosition = firstOverlappingPosition;
             blockedByContainer = WouldOverlapOtherContainer(visual);
+            if (blockedByContainer)
+            {
+                overlappingContainer = GetOverlappingOtherContainer(visual);
+            }
+
             blockedByFunnel = WouldOverlapFunnel(visual);
             transform.anchoredPosition = lastNonOverlappingPosition;
         }
@@ -362,27 +383,15 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (blockedByContainer)
         {
-            var other = visual == receivingContainer ? sourceContainer : receivingContainer;
-            var movingMaterial = visual == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
-            var otherMaterial = other == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
-            liquidTransferAudio.PlayContainerImpact(
-                movingMaterial,
-                otherMaterial,
-                visual.IsSyringe,
-                other.IsSyringe,
+            PlayContainerImpact(
+                visual,
+                overlappingContainer,
                 distance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f));
         }
         if (blockedByFunnel)
         {
-            var movingMaterial = visual == receivingContainer
-                ? ContainerMaterialCatalog.GetMaterial(receivingGameContainer)
-                : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
             liquidTransferAudio.PlayFunnelImpact(
-                movingMaterial,
+                GetContainerMaterial(visual),
                 distance * EffectiveScale / Mathf.Max(Time.unscaledDeltaTime, 0.001f),
                 visual.IsSyringe);
         }
@@ -405,20 +414,67 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private bool WouldOverlapOtherContainer(ContainerVisual moving)
     {
-        var other = moving == receivingContainer ? sourceContainer : receivingContainer;
+        return GetOverlappingOtherContainer(moving) != null;
+    }
+
+    private ContainerVisual GetOverlappingOtherContainer(ContainerVisual moving)
+    {
         var movingTransform = moving.Transform;
-        var otherTransform = other.Transform;
-        return ContainerShapeCollision.ContainerWallsIntersect(
-            moving.CenterWallPoints,
-            movingTransform.anchoredPosition,
-            movingTransform.localScale.x,
-            movingTransform.localEulerAngles.z,
-            GetOpeningWidth(moving),
-            other.CenterWallPoints,
-            otherTransform.anchoredPosition,
-            otherTransform.localScale.x,
-            otherTransform.localEulerAngles.z,
-            GetOpeningWidth(other));
+        foreach (var other in interactiveContainers)
+        {
+            if (other == moving)
+            {
+                continue;
+            }
+
+            var otherTransform = other.Transform;
+            if (ContainerShapeCollision.ContainerWallsIntersect(
+                    moving.CenterWallPoints,
+                    movingTransform.anchoredPosition,
+                    movingTransform.localScale.x,
+                    movingTransform.localEulerAngles.z,
+                    GetOpeningWidth(moving),
+                    other.CenterWallPoints,
+                    otherTransform.anchoredPosition,
+                    otherTransform.localScale.x,
+                    otherTransform.localEulerAngles.z,
+                    GetOpeningWidth(other)))
+            {
+                return other;
+            }
+        }
+
+        return null;
+    }
+
+    private ContainerMaterial GetContainerMaterial(ContainerVisual visual)
+    {
+        if (visual == receivingContainer)
+        {
+            return ContainerMaterialCatalog.GetMaterial("bowlofcereal");
+        }
+
+        return visual == cerealParticleContainer
+            ? ContainerMaterialCatalog.GetMaterial("milk")
+            : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+    }
+
+    private void PlayContainerImpact(
+        ContainerVisual moving,
+        ContainerVisual other,
+        float speed)
+    {
+        if (other == null)
+        {
+            return;
+        }
+
+        liquidTransferAudio.PlayContainerImpact(
+            GetContainerMaterial(moving),
+            GetContainerMaterial(other),
+            moving.IsSyringe,
+            other.IsSyringe,
+            speed);
     }
 
     private static float GetOpeningWidth(ContainerVisual container)
@@ -442,22 +498,34 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private bool IsSeparated(ContainerVisual moving)
     {
-        var other = moving == receivingContainer ? sourceContainer : receivingContainer;
         var movingTransform = moving.Transform;
-        var otherTransform = other.Transform;
-        var movingIsSub = IsSubContainer(moving, other);
-        return !ContainerShapeCollision.CenterWallsAreNear(
-            moving.CenterWallPoints,
-            movingTransform.anchoredPosition,
-            movingTransform.localScale.x,
-            movingTransform.localEulerAngles.z,
-            movingIsSub,
-            other.CenterWallPoints,
-            otherTransform.anchoredPosition,
-            otherTransform.localScale.x,
-            otherTransform.localEulerAngles.z,
-            !movingIsSub,
-            ContainerSeparatedGap);
+        foreach (var other in interactiveContainers)
+        {
+            if (other == moving)
+            {
+                continue;
+            }
+
+            var otherTransform = other.Transform;
+            var movingIsSub = IsSubContainer(moving, other);
+            if (ContainerShapeCollision.CenterWallsAreNear(
+                    moving.CenterWallPoints,
+                    movingTransform.anchoredPosition,
+                    movingTransform.localScale.x,
+                    movingTransform.localEulerAngles.z,
+                    movingIsSub,
+                    other.CenterWallPoints,
+                    otherTransform.anchoredPosition,
+                    otherTransform.localScale.x,
+                    otherTransform.localEulerAngles.z,
+                    !movingIsSub,
+                    ContainerSeparatedGap))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
     private sealed class ContainerVisual
     {

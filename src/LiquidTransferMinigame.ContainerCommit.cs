@@ -30,6 +30,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly System.Action<bool> customCraftCommit;
     private readonly string customCraftLiquidId;
     private readonly float customCraftLiquidAmount;
+    private readonly string customCraftSecondaryLiquidId;
+    private readonly float customCraftSecondaryLiquidAmount;
+    private float cerealParticleAmount;
 
     private bool transferCommitted;
 
@@ -150,7 +153,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         LiquidProfileEntry[] sourceComposition,
         string requiredLiquidId,
         float requiredLiquidAmount,
-        System.Action<bool> customCraftCommit)
+        System.Action<bool> customCraftCommit,
+        float cerealParticleAmount = 1000f)
     {
         receivingGameContainer = null;
         this.sourceGameContainer = sourceGameContainer;
@@ -158,7 +162,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         sourceDrainPlan = CreateDrainPlan(sourceGameContainer);
         firstOriginalContainerSpriteName = "bowlofcereal";
         secondOriginalContainerSpriteName = sourceSpriteName;
-        firstOriginalContainerCapacity = requiredLiquidAmount;
+        firstOriginalContainerCapacity = requiredLiquidAmount + cerealParticleAmount;
         secondOriginalContainerCapacity = sourceCapacity;
         firstOriginalContainerAmount = 0f;
         secondOriginalContainerAmount = sourceAmount;
@@ -167,6 +171,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             ?? System.Array.Empty<LiquidProfileEntry>();
         customCraftLiquidId = requiredLiquidId;
         customCraftLiquidAmount = requiredLiquidAmount;
+        customCraftSecondaryLiquidId = LiquidDensityCatalog.CerealParticleLiquidId;
+        customCraftSecondaryLiquidAmount = cerealParticleAmount;
+        this.cerealParticleAmount = cerealParticleAmount;
         this.customCraftCommit = customCraftCommit
             ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
     }
@@ -191,6 +198,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
             var customTypeCount = liquidSimulation.LiquidTypeCount;
             var receivedAmount = 0f;
+            var receivedSecondaryAmount = 0f;
             for (var type = 0; type < customTypeCount; type++)
             {
                 if (string.Equals(
@@ -201,14 +209,26 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     receivedAmount += finalSimulatedLiquidAmounts[type]
                         - initialSimulatedLiquidAmounts[type];
                 }
+
+                if (string.Equals(
+                        liquidSimulation.GetLiquidId(type),
+                        customCraftSecondaryLiquidId,
+                        System.StringComparison.Ordinal))
+                {
+                    receivedSecondaryAmount += finalSimulatedLiquidAmounts[type]
+                        - initialSimulatedLiquidAmounts[type];
+                }
             }
 
-            var craftAccepted = receivedAmount + 0.001f >= customCraftLiquidAmount;
+            var craftAccepted = receivedAmount + 0.001f >= customCraftLiquidAmount
+                && receivedSecondaryAmount + 0.001f >= customCraftSecondaryLiquidAmount;
             transferCommitted = true;
             customCraftCommit(craftAccepted);
             DebugLog.Write(
                 $"Committed cereal crafting minigame: received={receivedAmount:F2} ml "
-                + $"{customCraftLiquidId}, required={customCraftLiquidAmount:F2} ml, "
+                + $"{customCraftLiquidId} and {receivedSecondaryAmount:F2} ml "
+                + $"{customCraftSecondaryLiquidId}, required={customCraftLiquidAmount:F2} ml "
+                + $"and {customCraftSecondaryLiquidAmount:F2} ml, "
                 + $"accepted={craftAccepted}.");
             return;
         }

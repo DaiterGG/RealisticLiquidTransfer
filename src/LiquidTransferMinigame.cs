@@ -23,8 +23,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private Vector2 originalHandSize;
     private bool originalPreserveAspect;
     private LiquidTransferAudioController liquidTransferAudio;
-    private readonly float[] currentContainerInflowAmounts = new float[2];
-    private readonly float[] currentContainerLiquidAmounts = new float[2];
+    private float[] currentContainerInflowAmounts;
+    private float[] currentContainerLiquidAmounts;
+    private ContainerVisual[] interactiveContainers;
     private bool warnedMissingSimulation;
     private float fitScale;
     private float zoomFactor = 1f;
@@ -75,7 +76,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             receivingGameContainer,
             sourceGameContainer,
             firstOriginalContainerCapacity,
-            secondOriginalContainerCapacity);
+            secondOriginalContainerCapacity,
+            customCraftCommit != null ? cerealParticleAmount : 0f);
         liquidTransferAudio.SetSoundVolumes(
             LiquidSoundsVolumeSetting.Value,
             ContainerCollisionSoundsVolumeSetting.Value);
@@ -117,6 +119,16 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
+        if (customCraftCommit != null)
+        {
+            cerealParticleContainer = CreateContainer(
+                    screenRoot,
+                    "CerealParticlesContainer",
+                    ModSprites.GetContainer("milk", cerealParticleAmount),
+                    Vector2.zero,
+                    0f,
+                    false);
+        }
         var referenceArea = EstimateSpriteArea(ModSprites.GetContainer(ReferenceSpriteName));
         if (!receivingContainer.IsSyringe)
         {
@@ -141,6 +153,14 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 referenceArea,
                 secondOriginalContainerSpriteName);
         }
+        if (cerealParticleContainer != null)
+        {
+            ApplyAreaScale(
+                cerealParticleContainer,
+                cerealParticleAmount,
+                referenceArea,
+                "milk");
+        }
         if (drainOnly)
         {
             receivingContainer.Transform.anchoredPosition = -LiquidContainerLayout.TransformOpeningPoint(
@@ -151,12 +171,24 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else
         {
-            LiquidContainerLayout.PositionContainersSideBySide(
-                receivingContainer.Transform,
-                receivingContainer.OpeningCenterPoint,
-                sourceContainer.Transform,
-                sourceContainer.OpeningCenterPoint);
+            if (cerealParticleContainer != null)
+            {
+                receivingContainer.Transform.anchoredPosition = Vector2.zero;
+                PositionContainerBeside(receivingContainer, sourceContainer, true);
+                PositionContainerBeside(receivingContainer, cerealParticleContainer, false);
+            }
+            else
+            {
+                LiquidContainerLayout.PositionContainersSideBySide(
+                    receivingContainer.Transform,
+                    receivingContainer.OpeningCenterPoint,
+                    sourceContainer.Transform,
+                    sourceContainer.OpeningCenterPoint);
+            }
         }
+        interactiveContainers = cerealParticleContainer != null
+            ? new[] { receivingContainer, sourceContainer, cerealParticleContainer }
+            : new[] { receivingContainer, sourceContainer };
 
         handImage = game.handTransform.GetComponent<Image>();
         originalHandSize = handImage.rectTransform.sizeDelta;
@@ -184,6 +216,15 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceContainer.Transform,
                 funnelDragSurface.rectTransform);
         }
+        else if (cerealParticleContainer != null)
+        {
+            fitScale = LiquidContainerLayout.GetFitScale(
+                game.minigameScreen,
+                screenRoot,
+                receivingContainer.Transform,
+                sourceContainer.Transform,
+                cerealParticleContainer.Transform);
+        }
         else
         {
             fitScale = LiquidContainerLayout.GetFitScale(
@@ -200,35 +241,69 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             UpdateFunnelGeometry();
         }
 
-        liquidSimulation = new LiquidSimulation(
-            screenRoot,
-            receivingContainer.Transform,
-            receivingContainer.CenterWallPoints,
-            firstOriginalContainerCapacity,
-            sourceContainer.Transform,
-            sourceContainer.CenterWallPoints,
-            secondOriginalContainerCapacity,
-            firstOriginalContainerAmount,
-            secondOriginalContainerAmount,
-            firstOriginalLiquidComposition,
-            secondOriginalLiquidComposition,
-            LiquidSimulation.DefaultPackingTenths / 100f,
-            funnelWallPoints: funnelWallPoints,
-            funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
-            firstOpeningWidth: Vector2.Distance(
-                receivingContainer.LeftOpeningPoint,
-                receivingContainer.RightOpeningPoint),
-            secondOpeningWidth: Vector2.Distance(
-                sourceContainer.LeftOpeningPoint,
-                sourceContainer.RightOpeningPoint),
-            firstOpeningLeft: receivingContainer.LeftOpeningPoint,
-            firstOpeningRight: receivingContainer.RightOpeningPoint,
-            secondOpeningLeft: sourceContainer.LeftOpeningPoint,
-            secondOpeningRight: sourceContainer.RightOpeningPoint,
-            neverMixLiquidsWithSameDensity:
-                NeverMixLiquidsWithSameDensitySetting.IsEnabled,
-            firstInteriorWalls: receivingContainer.InteriorWallPoints,
-            secondInteriorWalls: sourceContainer.InteriorWallPoints);
+        if (cerealParticleContainer != null)
+        {
+            liquidSimulation = new LiquidSimulation(
+                screenRoot,
+                new[]
+                {
+                    CreateSimulationContainerSetup(
+                        receivingContainer,
+                        firstOriginalContainerCapacity,
+                        firstOriginalLiquidComposition),
+                    CreateSimulationContainerSetup(
+                        sourceContainer,
+                        secondOriginalContainerCapacity,
+                        secondOriginalLiquidComposition),
+                    CreateSimulationContainerSetup(
+                        cerealParticleContainer,
+                        cerealParticleAmount,
+                        new[]
+                        {
+                            new LiquidProfileEntry(
+                                LiquidDensityCatalog.CerealParticleLiquidId,
+                                cerealParticleAmount,
+                                new Color32(255, 219, 156, 255))
+                        })
+                },
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                funnelWallPoints: funnelWallPoints,
+                funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
+                neverMixLiquidsWithSameDensity:
+                    NeverMixLiquidsWithSameDensitySetting.IsEnabled);
+        }
+        else
+        {
+            liquidSimulation = new LiquidSimulation(
+                screenRoot,
+                receivingContainer.Transform,
+                receivingContainer.CenterWallPoints,
+                firstOriginalContainerCapacity,
+                sourceContainer.Transform,
+                sourceContainer.CenterWallPoints,
+                secondOriginalContainerCapacity,
+                firstOriginalContainerAmount,
+                secondOriginalContainerAmount,
+                firstOriginalLiquidComposition,
+                secondOriginalLiquidComposition,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                funnelWallPoints: funnelWallPoints,
+                funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
+                firstOpeningWidth: Vector2.Distance(
+                    receivingContainer.LeftOpeningPoint,
+                    receivingContainer.RightOpeningPoint),
+                secondOpeningWidth: Vector2.Distance(
+                    sourceContainer.LeftOpeningPoint,
+                    sourceContainer.RightOpeningPoint),
+                firstOpeningLeft: receivingContainer.LeftOpeningPoint,
+                firstOpeningRight: receivingContainer.RightOpeningPoint,
+                secondOpeningLeft: sourceContainer.LeftOpeningPoint,
+                secondOpeningRight: sourceContainer.RightOpeningPoint,
+                neverMixLiquidsWithSameDensity:
+                    NeverMixLiquidsWithSameDensitySetting.IsEnabled,
+                firstInteriorWalls: receivingContainer.InteriorWallPoints,
+                secondInteriorWalls: sourceContainer.InteriorWallPoints);
+        }
         liquidSimulation.HighSpeedDropCollisionDetected +=
             liquidTransferAudio.PlaySplashOnDropCollision;
         if (leftFunnelSide)
@@ -236,10 +311,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             leftFunnelSide.transform.SetAsLastSibling();
             rightFunnelSide.transform.SetAsLastSibling();
         }
-        var amountBufferLength = liquidSimulation.LiquidTypeBufferLength * 2;
+        var amountBufferLength =
+            liquidSimulation.LiquidTypeBufferLength * liquidSimulation.ContainerCount;
         initialSimulatedLiquidAmounts = new float[amountBufferLength];
         finalSimulatedLiquidAmounts = new float[amountBufferLength];
         targetLiquidAmounts = new float[amountBufferLength];
+        currentContainerInflowAmounts = new float[liquidSimulation.ContainerCount];
+        currentContainerLiquidAmounts = new float[liquidSimulation.ContainerCount];
         if (receivingContainer.IsSyringe)
         {
             receivingSyringe = CreateSyringeVisual(
@@ -261,10 +339,15 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         InitializeDebugOptions();
         DebugLog.Write(
             $"Minigame started: receiver center-wall points={receivingContainer.CenterWallPoints.Length}, "
-            + $"source center-wall points={sourceContainer.CenterWallPoints.Length}, fitScale={fitScale:F3}, "
+            + $"source center-wall points={sourceContainer.CenterWallPoints.Length}, "
+            + $"container count={liquidSimulation.ContainerCount}, fitScale={fitScale:F3}, "
             + $"initial drops={liquidSimulation.Count} "
             + $"(receiver={liquidSimulation.GetContainerDropCount(0)}, "
-            + $"source={liquidSimulation.GetContainerDropCount(1)}).");
+            + $"source={liquidSimulation.GetContainerDropCount(1)}"
+            + (cerealParticleContainer != null
+                ? $", cereal={liquidSimulation.GetContainerDropCount(2)}"
+                : string.Empty)
+            + ").");
 
         handImage.preserveAspect = true;
         handImage.rectTransform.sizeDelta = originalHandSize * (HandScale * fitScale);
@@ -332,6 +415,22 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         controls.color = Color.white;
         controls.raycastTarget = false;
         return controls;
+    }
+
+    private static LiquidSimulationContainerSetup CreateSimulationContainerSetup(
+        ContainerVisual visual,
+        float capacity,
+        LiquidProfileEntry[] composition)
+    {
+        return new LiquidSimulationContainerSetup(
+            visual.Transform,
+            visual.CenterWallPoints,
+            capacity,
+            composition,
+            Vector2.Distance(visual.LeftOpeningPoint, visual.RightOpeningPoint),
+            visual.LeftOpeningPoint,
+            visual.RightOpeningPoint,
+            visual.InteriorWallPoints);
     }
 
     public override void Update(List<RaycastResult> uiCasts)

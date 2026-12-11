@@ -86,12 +86,15 @@ internal sealed class LiquidTransferAudioController
         WaterContainerItem receivingContainer,
         WaterContainerItem sourceContainer,
         float receivingCapacity,
-        float sourceCapacity)
+        float sourceCapacity,
+        float thirdCapacity = 0f)
     {
         this.parent = parent;
         this.receivingContainer = receivingContainer;
         this.sourceContainer = sourceContainer;
-        capacities = new[] { receivingCapacity, sourceCapacity };
+        capacities = thirdCapacity > 0f
+            ? new[] { receivingCapacity, sourceCapacity, thirdCapacity }
+            : new[] { receivingCapacity, sourceCapacity };
 
         impactAudioSource = parent.gameObject.AddComponent<AudioSource>();
         impactAudioSource.playOnAwake = false;
@@ -347,7 +350,9 @@ internal sealed class LiquidTransferAudioController
     {
         var container = containerIndex == 0
             ? receivingContainer
-            : sourceContainer;
+            : containerIndex == 1
+                ? sourceContainer
+                : null;
         return container
             && container.TryGetComponent<Item>(out var item)
             && string.Equals(
