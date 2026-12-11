@@ -89,7 +89,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             ContainerCollisionSoundsVolumeSetting.Value);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
-        if (drainOnly)
+        if (customCraftCommit != null)
+        {
+            controlsText.text = "Pour milk and cereal into the bowl | Esc: craft";
+        }
+        else if (drainOnly)
         {
             controlsText.text = "Drag the container to pour | Right-click and drag to rotate | Esc: finish";
         }

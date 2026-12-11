@@ -399,22 +399,12 @@ internal static class CerealCraftingPatch
                 cerealBowlPrefab = Resources.Load<GameObject>(CerealBowlItemId);
                 if (!cerealBowlPrefab
                     || !cerealBowlPrefab.GetComponent<Item>()
-                    || !cerealBowlPrefab.TryGetComponent<WaterContainerItem>(out var prefabContainer))
+                    || !cerealBowlPrefab.GetComponent<WaterContainerItem>())
                 {
                     Plugin.LogDiagnostic(
                         $"TryCraftOne failed: Resources.Load('{CerealBowlItemId}') or its components are missing.");
                     Plugin.ReportError(
                         $"Could not load a valid '{CerealBowlItemId}' item prefab for cereal crafting.");
-                    return false;
-                }
-
-                if (prefabContainer.Capacity + 0.001f < Mathf.Min(CerealBowlCapacityMl, outputAmount))
-                {
-                    Plugin.LogDiagnostic(
-                        $"TryCraftOne failed: bowl capacity={prefabContainer.Capacity:F3} ml, "
-                        + $"needed={Mathf.Min(CerealBowlCapacityMl, outputAmount):F3} ml.");
-                    Plugin.ReportError(
-                        $"The '{CerealBowlItemId}' container capacity is too small for cereal crafting.");
                     return false;
                 }
             }
