@@ -78,7 +78,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             sourceGameContainer,
             firstOriginalContainerCapacity,
             secondOriginalContainerCapacity,
-            customCraftCommit != null ? cerealParticleAmount : 0f);
+            customCraftCommit != null ? CerealParticleContainerCapacity : 0f);
         liquidTransferAudio.SetSoundVolumes(
             LiquidSoundsVolumeSetting.Value,
             ContainerCollisionSoundsVolumeSetting.Value);
@@ -125,7 +125,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             cerealParticleContainer = CreateContainer(
                     screenRoot,
                     "CerealParticlesContainer",
-                    ModSprites.GetContainer("box", cerealParticleAmount),
+                    ModSprites.GetContainer("box", CerealParticleContainerCapacity),
                     Vector2.zero,
                     0f,
                     false);
@@ -158,7 +158,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 cerealParticleContainer,
-                cerealParticleAmount,
+                CerealParticleContainerCapacity,
                 referenceArea,
                 "box");
             receivingContainer.Transform.localScale *= CerealCraftBowlScale;
@@ -259,7 +259,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                         secondOriginalLiquidComposition),
                     CreateSimulationContainerSetup(
                         cerealParticleContainer,
-                        cerealParticleAmount,
+                        CerealParticleContainerCapacity,
                         new[]
                         {
                             new LiquidProfileEntry(
@@ -272,8 +272,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 funnelWallPoints: funnelWallPoints,
                 funnelWallHalfWidth: FunnelGeometry.WallCollisionHalfWidth * funnelSpriteScale,
                 neverMixLiquidsWithSameDensity:
-                    NeverMixLiquidsWithSameDensitySetting.IsEnabled,
-                dropRadiusMultiplier: 0.5f);
+                    NeverMixLiquidsWithSameDensitySetting.IsEnabled);
         }
         else
         {

@@ -195,12 +195,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             500f,
             Milk,
             thirdSpriteName: "box",
-            thirdCapacity: 1000f,
+            thirdCapacity: 2000f,
             thirdAmount: 1000f,
             thirdLiquid: Cereal,
             placement: ScenarioPlacement.ThreeContainersAroundReceiver,
-            receiverScaleMultiplier: 0.7f,
-            dropRadiusMultiplier: 0.5f),
+            receiverScaleMultiplier: 0.7f),
         new PreviewScenario(
             SingleAngledDropScenarioId,
             "Horizontal cup, 20ml water",
@@ -918,8 +917,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 funnelWallPoints: funnelWallPoints,
                 funnelWallHalfWidth: funnelWallHalfWidth,
-                neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity,
-                dropRadiusMultiplier: scenario.DropRadiusMultiplier);
+                neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
         }
         else
         {
@@ -2591,8 +2589,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             float thirdCapacity = 0f,
             float thirdAmount = 0f,
             LiquidPreset thirdLiquid = default(LiquidPreset),
-            float receiverScaleMultiplier = 1f,
-            float dropRadiusMultiplier = 1f)
+            float receiverScaleMultiplier = 1f)
         {
             Id = id;
             Name = name;
@@ -2624,7 +2621,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ThirdAmount = thirdAmount;
             ThirdLiquid = thirdLiquid;
             ReceiverScaleMultiplier = receiverScaleMultiplier;
-            DropRadiusMultiplier = dropRadiusMultiplier;
         }
 
         internal string Id { get; }
@@ -2657,7 +2653,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal float ThirdAmount { get; }
         internal LiquidPreset ThirdLiquid { get; }
         internal float ReceiverScaleMultiplier { get; }
-        internal float DropRadiusMultiplier { get; }
     }
 
     private enum ScenarioPlacement

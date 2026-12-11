@@ -7,6 +7,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const string ReferenceSpriteName = "coffee";
     private const float ReferenceCapacity = 250f;
+    private const float CerealParticleContainerCapacity = 2000f;
     private const float MinimumCommittedLiquidTypeAmount = 1f;
     private static float referenceCapacity = ReferenceCapacity;
 
