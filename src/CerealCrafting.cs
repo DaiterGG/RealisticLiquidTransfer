@@ -10,6 +10,7 @@ namespace RealisticLiquidTransfer;
 
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.TryCraft))]
 [HarmonyBefore("org.bepinex.plugins.qol.bulkcrafting")]
+[HarmonyPriority(Priority.First)]
 internal static class CerealCraftingPatch
 {
     private const string QolPluginGuid = "org.bepinex.plugins.qol_unknown";
@@ -72,7 +73,7 @@ internal static class CerealCraftingPatch
         return false;
     }
 
-    private static bool IsCerealCraftRecipe(Recipe recipe)
+    internal static bool IsCerealCraftRecipe(Recipe recipe)
     {
         if (recipe?.result == null
             || recipe.result.isLiquid
@@ -326,5 +327,24 @@ internal static class CerealCraftingPatch
 
             return true;
         }
+    }
+}
+
+[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
+internal static class BlockCerealCraftDuringLiquidTransferPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(Recipe __instance)
+    {
+        if (MinigameBase.main
+            && MinigameBase.main.currentMinigame is LiquidTransferMinigame
+            && CerealCraftingPatch.IsCerealCraftRecipe(__instance))
+        {
+            Plugin.ReportWarning(
+                "Blocked cereal crafting while the liquid-transfer minigame is active.");
+            return false;
+        }
+
+        return true;
     }
 }
