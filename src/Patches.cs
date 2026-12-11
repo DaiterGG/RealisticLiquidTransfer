@@ -351,34 +351,6 @@ internal static class LiquidDrainReleasePatch
     }
 }
 
-[HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.HandleInput))]
-internal static class LiquidTransferEscapePatch
-{
-    [HarmonyPrefix]
-    private static bool Prefix()
-    {
-        if (Input.GetKeyDown(KeyCode.Escape)
-            && MinigameBase.main
-            && MinigameBase.main.currentMinigame is LiquidTransferMinigame minigame)
-        {
-            try
-            {
-                minigame.CommitTransfer();
-            }
-            catch (Exception exception)
-            {
-                Plugin.LogError($"Could not commit the liquid-transfer minigame: {exception}");
-                DebugLog.Write($"Could not commit the liquid-transfer minigame: {exception}");
-            }
-
-            MinigameBase.main.EndMinigame();
-            return false;
-        }
-
-        return true;
-    }
-}
-
 [HarmonyPatch(typeof(MinigameBase), nameof(MinigameBase.EndMinigame))]
 internal static class RestoreLiquidTransferHandPatch
 {

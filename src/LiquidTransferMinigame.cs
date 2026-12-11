@@ -437,6 +437,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     public override void Update(List<RaycastResult> uiCasts)
     {
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            FinishOnEscape();
+            return;
+        }
+
         if (liquidSimulation == null)
         {
             LogMissingSimulation();
@@ -543,6 +549,27 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         liquidTransferAudio.UpdateFill(
             currentContainerInflowAmounts,
             currentContainerLiquidAmounts);
+    }
+
+    private void FinishOnEscape()
+    {
+        var minigameManager = MinigameBase.main;
+        if (!minigameManager || minigameManager.currentMinigame != this)
+        {
+            return;
+        }
+
+        try
+        {
+            CommitTransfer();
+        }
+        catch (System.Exception exception)
+        {
+            Plugin.LogError($"Could not commit the liquid-transfer minigame: {exception}");
+            DebugLog.Write($"Could not commit the liquid-transfer minigame: {exception}");
+        }
+
+        minigameManager.EndMinigame();
     }
 
     private void StartLeftInteraction(
