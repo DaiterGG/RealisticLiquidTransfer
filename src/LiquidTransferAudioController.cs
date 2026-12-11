@@ -9,9 +9,7 @@ internal sealed class LiquidTransferAudioController
     private const float DefaultMaximumFillAudioSpeed = 100f;
     private const float SplashCollisionSpeedThreshold = 400f;
     private const float SplashPlaybackChance = 0.01f;
-    internal const int MinConcurrentSplashSounds = 1;
-    internal const int MaxConcurrentSplashSounds = 5;
-    private const int DefaultConcurrentSplashSounds = 3;
+    private const int MaxConcurrentSplashSounds = 1;
     private const int SplashAudioClipCount = 8;
     private const string SplashAudioAddressPrefix = "Liquid.Splash";
     private const float FillAudioFadeStartFillPercent = 0.95f;
@@ -65,7 +63,6 @@ internal sealed class LiquidTransferAudioController
     private readonly AudioSource[] splashAudioSources =
         new AudioSource[MaxConcurrentSplashSounds];
 
-    private int maximumConcurrentSplashSounds = DefaultConcurrentSplashSounds;
     private float liquidSoundsVolume = 1f;
     private float containerCollisionSoundsVolume = 1f;
     private float containerImpactThreshold;
@@ -183,25 +180,6 @@ internal sealed class LiquidTransferAudioController
             MaximumFillAudioLowPassCutoff);
     }
 
-    internal int MaximumConcurrentSplashSounds => maximumConcurrentSplashSounds;
-
-    internal void SetMaximumConcurrentSplashSounds(int maximumSounds)
-    {
-        maximumConcurrentSplashSounds = Mathf.Clamp(
-            maximumSounds,
-            MinConcurrentSplashSounds,
-            MaxConcurrentSplashSounds);
-        for (var index = maximumConcurrentSplashSounds;
-            index < splashAudioSources.Length;
-            index++)
-        {
-            if (splashAudioSources[index])
-            {
-                splashAudioSources[index].Stop();
-            }
-        }
-    }
-
     internal void SetSoundVolumes(float liquidVolume, float collisionVolume)
     {
         liquidSoundsVolume = Mathf.Clamp01(liquidVolume);
@@ -252,7 +230,7 @@ internal sealed class LiquidTransferAudioController
         }
 
         AudioSource availableSource = null;
-        for (var index = 0; index < maximumConcurrentSplashSounds; index++)
+        for (var index = 0; index < MaxConcurrentSplashSounds; index++)
         {
             var source = splashAudioSources[index];
             if (source && source.isPlaying)
