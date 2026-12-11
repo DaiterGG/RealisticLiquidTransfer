@@ -44,14 +44,14 @@ internal static class CerealCraftingPatch
         if (!MinigameBase.main)
         {
             Plugin.ReportError("Cannot start cereal crafting minigame because MinigameBase is unavailable.");
-            return false;
+            return SuppressOtherCraftPrefixes(__instance);
         }
 
         if (MinigameBase.main.currentMinigame)
         {
             Plugin.ReportWarning("Cannot start cereal crafting while another minigame is active.");
             __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return false;
+            return SuppressOtherCraftPrefixes(__instance);
         }
 
         if (!TryGetIngredients(recipe, out var ingredients))
@@ -67,9 +67,24 @@ internal static class CerealCraftingPatch
         {
             Plugin.ReportError("Could not start the cereal crafting minigame.");
             __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return false;
+            return SuppressOtherCraftPrefixes(__instance);
         }
 
+        return SuppressOtherCraftPrefixes(__instance);
+    }
+
+    internal static bool IsCerealCraftSelected(PlayerCamera camera)
+    {
+        return camera
+            && Recipes.recipes != null
+            && camera.selectedRecipe >= 0
+            && camera.selectedRecipe < Recipes.recipes.Count
+            && IsCerealCraftRecipe(Recipes.recipes[camera.selectedRecipe]);
+    }
+
+    private static bool SuppressOtherCraftPrefixes(PlayerCamera camera)
+    {
+        QolCraftingCompatibility.MarkCerealCraftHandled(camera);
         return false;
     }
 
@@ -330,18 +345,101 @@ internal static class CerealCraftingPatch
     }
 }
 
-[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
-internal static class BlockCerealCraftDuringLiquidTransferPatch
+internal static class QolCraftingCompatibility
 {
-    [HarmonyPrefix]
-    private static bool Prefix(Recipe __instance)
+    private const string QolPluginGuid = "org.bepinex.plugins.qol_unknown";
+    private const string CraftRunnerTypeName = "QoL_Unknown.CraftRunner";
+    private const string CraftRunnerMethodName = "Run";
+
+    private static MethodInfo patchedRunner;
+    private static MethodInfo failedRunner;
+    private static bool warnedMissingRunner;
+    private static PlayerCamera markedCamera;
+    private static int markedFrame = -1;
+
+    internal static void PatchIfAvailable(Harmony harmony)
     {
-        if (MinigameBase.main
-            && MinigameBase.main.currentMinigame is LiquidTransferMinigame
-            && CerealCraftingPatch.IsCerealCraftRecipe(__instance))
+        if (harmony == null || !Chainloader.PluginInfos.ContainsKey(QolPluginGuid))
         {
-            Plugin.ReportWarning(
-                "Blocked cereal crafting while the liquid-transfer minigame is active.");
+            return;
+        }
+
+        var target = FindCraftRunner();
+        if (target == null)
+        {
+            if (!warnedMissingRunner)
+            {
+                warnedMissingRunner = true;
+                Plugin.ReportWarning(
+                    "QoL Unknown is loaded, but its craft runner could not be located; "
+                    + "cereal crafting compatibility may be incomplete.");
+            }
+
+            return;
+        }
+
+        if (target == patchedRunner || target == failedRunner)
+        {
+            return;
+        }
+
+        try
+        {
+            var guard = typeof(QolCraftingCompatibility).GetMethod(
+                nameof(GuardCraftRunner),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            harmony.Patch(target, prefix: new HarmonyMethod(guard));
+            patchedRunner = target;
+        }
+        catch (Exception exception)
+        {
+            failedRunner = target;
+            Plugin.ReportError(
+                $"Could not install QoL Unknown cereal-crafting compatibility: {exception}");
+        }
+    }
+
+    internal static void MarkCerealCraftHandled(PlayerCamera camera)
+    {
+        markedCamera = camera;
+        markedFrame = Time.frameCount;
+    }
+
+    private static MethodInfo FindCraftRunner()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var runnerType = assembly.GetType(CraftRunnerTypeName, false);
+            var planType = assembly.GetType("QoL_Unknown.CraftPlan", false);
+            if (runnerType == null || planType == null)
+            {
+                continue;
+            }
+
+            var method = runnerType.GetMethod(
+                CraftRunnerMethodName,
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                null,
+                new[] { typeof(PlayerCamera), planType },
+                null);
+            if (method != null)
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool GuardCraftRunner(PlayerCamera camera, ref bool __result)
+    {
+        if (camera == markedCamera
+            && Time.frameCount == markedFrame
+            && CerealCraftingPatch.IsCerealCraftSelected(camera))
+        {
+            markedCamera = null;
+            markedFrame = -1;
+            __result = true;
             return false;
         }
 

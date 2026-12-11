@@ -51,6 +51,7 @@ public sealed class Plugin : BaseUnityPlugin
 
         _harmony = new Harmony(PluginGuid);
         _harmony.PatchAll();
+        QolCraftingCompatibility.PatchIfAvailable(_harmony);
         DebugLog.Write($"Harmony patches applied for {PluginGuid}.");
         MultiplayerTransferBridge.InitializeIfAvailable();
         MultiplayerTransferBridge.PatchMinigameSyncCompatibility(_harmony);
@@ -71,6 +72,7 @@ public sealed class Plugin : BaseUnityPlugin
 #else
         MultiplayerTransferBridge.InitializeIfAvailable();
 #endif
+        QolCraftingCompatibility.PatchIfAvailable(_harmony);
         MultiplayerTransferBridge.PatchMinigameSyncCompatibility(_harmony);
     }
 
