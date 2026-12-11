@@ -29,7 +29,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly byte receivingSyncVersion;
     private readonly ushort sourceSyncId;
     private readonly byte sourceSyncVersion;
-    private readonly System.Action<bool> customCraftCommit;
+    private readonly System.Action<bool, float, float> customCraftCommit;
     private readonly string customCraftLiquidId;
     private readonly float customCraftLiquidAmount;
     private readonly string customCraftSecondaryLiquidId;
@@ -154,7 +154,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         LiquidProfileEntry[] sourceComposition,
         string requiredLiquidId,
         float requiredLiquidAmount,
-        System.Action<bool> customCraftCommit,
+        System.Action<bool, float, float> customCraftCommit,
         float cerealParticleAmount = 1000f)
     {
         receivingGameContainer = null;
@@ -221,40 +221,39 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             liquidSimulation.GetInitialSimulatedLiquidAmounts(initialSimulatedLiquidAmounts);
             liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
-            var customTypeCount = liquidSimulation.LiquidTypeCount;
-            var receivedAmount = 0f;
-            var receivedSecondaryAmount = 0f;
-            for (var type = 0; type < customTypeCount; type++)
+            var customStride = liquidSimulation.LiquidTypeBufferLength;
+            var milkType = FindLiquidType(customCraftLiquidId);
+            var cerealType = FindLiquidType(customCraftSecondaryLiquidId);
+            if (milkType < 0 || cerealType < 0)
             {
-                if (string.Equals(
-                        liquidSimulation.GetLiquidId(type),
-                        customCraftLiquidId,
-                        System.StringComparison.Ordinal))
-                {
-                    receivedAmount += finalSimulatedLiquidAmounts[type]
-                        - initialSimulatedLiquidAmounts[type];
-                }
-
-                if (string.Equals(
-                        liquidSimulation.GetLiquidId(type),
-                        customCraftSecondaryLiquidId,
-                        System.StringComparison.Ordinal))
-                {
-                    receivedSecondaryAmount += finalSimulatedLiquidAmounts[type]
-                        - initialSimulatedLiquidAmounts[type];
-                }
+                throw new System.InvalidOperationException(
+                    "The cereal crafting simulation is missing one of its ingredient liquid types.");
             }
 
-            var craftAccepted = receivedAmount + 0.001f >= customCraftLiquidAmount
-                && receivedSecondaryAmount + 0.001f >= customCraftSecondaryLiquidAmount;
+            var bowlMilkAmount = GetSimulatedAmount(finalSimulatedLiquidAmounts, 0, milkType, customStride);
+            var bowlCerealAmount = GetSimulatedAmount(finalSimulatedLiquidAmounts, 0, cerealType, customStride);
+            var initialMilkSourceAmount =
+                GetSimulatedAmount(initialSimulatedLiquidAmounts, 1, milkType, customStride);
+            var finalMilkSourceAmount =
+                GetSimulatedAmount(finalSimulatedLiquidAmounts, 1, milkType, customStride);
+            var initialCerealBoxAmount =
+                GetSimulatedAmount(initialSimulatedLiquidAmounts, 2, cerealType, customStride);
+            var finalCerealBoxAmount =
+                GetSimulatedAmount(finalSimulatedLiquidAmounts, 2, cerealType, customStride);
+            var craftAttempted =
+                System.Math.Abs(finalMilkSourceAmount - initialMilkSourceAmount) > 0.001f
+                || System.Math.Abs(finalCerealBoxAmount - initialCerealBoxAmount) > 0.001f
+                || bowlMilkAmount > 0.001f
+                || bowlCerealAmount > 0.001f;
             transferCommitted = true;
-            customCraftCommit(craftAccepted);
+            customCraftCommit(craftAttempted, bowlMilkAmount, bowlCerealAmount);
             DebugLog.Write(
-                $"Committed cereal crafting minigame: received={receivedAmount:F2} ml "
-                + $"{customCraftLiquidId} and {receivedSecondaryAmount:F2} ml "
-                + $"{customCraftSecondaryLiquidId}, required={customCraftLiquidAmount:F2} ml "
-                + $"and {customCraftSecondaryLiquidAmount:F2} ml, "
-                + $"accepted={craftAccepted}.");
+                $"Committed cereal crafting minigame: bowl={bowlMilkAmount:F2} ml "
+                + $"{customCraftLiquidId} and {bowlCerealAmount:F2} ml "
+                + $"{customCraftSecondaryLiquidId}, source milk="
+                + $"{finalMilkSourceAmount:F2}/{initialMilkSourceAmount:F2} ml, cereal box="
+                + $"{finalCerealBoxAmount:F2}/{initialCerealBoxAmount:F2} ml, "
+                + $"attempted={craftAttempted}.");
             return;
         }
 
@@ -644,6 +643,27 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         return amount;
+    }
+
+    private int FindLiquidType(string liquidId)
+    {
+        for (var type = 0; type < liquidSimulation.LiquidTypeCount; type++)
+        {
+            if (string.Equals(
+                    liquidSimulation.GetLiquidId(type),
+                    liquidId,
+                    System.StringComparison.Ordinal))
+            {
+                return type;
+            }
+        }
+
+        return -1;
+    }
+
+    private static float GetSimulatedAmount(float[] amounts, int containerIndex, int typeIndex, int stride)
+    {
+        return amounts[containerIndex * stride + typeIndex];
     }
 
     private static float GetLiquidAmount(LiquidProfileEntry[] composition, string liquidId)

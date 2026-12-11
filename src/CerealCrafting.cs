@@ -19,6 +19,8 @@ internal static class CerealCraftingPatch
     private const string MilkLiquidId = "milk";
     private const string CerealBowlItemId = "bowlofcereal";
     private const float CerealCraftMilkCostMl = 500f;
+    private const float CerealBowlCapacityMl = 500f;
+    private const float MaximumCerealOutputMl = 1500f;
 
     [HarmonyPrefix]
     private static bool Prefix(PlayerCamera __instance)
@@ -250,7 +252,8 @@ internal static class CerealCraftingPatch
                 StartLiquidTransferPatch.GetContainerComposition(milkContainer, "cereal craft milk"),
                 milkRequirement.specificId,
                 CerealCraftMilkCostMl,
-                accepted => OnMinigameCommitted(accepted, ingredients));
+                (craftAttempted, bowlMilkAmount, bowlCerealAmount) =>
+                    OnMinigameCommitted(craftAttempted, bowlMilkAmount, bowlCerealAmount, ingredients));
             try
             {
                 MinigameBase.main.StartMinigame(minigame, null);
@@ -268,9 +271,18 @@ internal static class CerealCraftingPatch
             }
         }
 
-        private void OnMinigameCommitted(bool accepted, List<Item> ingredients)
+        private void OnMinigameCommitted(
+            bool craftAttempted,
+            float bowlMilkAmount,
+            float bowlCerealAmount,
+            List<Item> ingredients)
         {
-            if (!accepted || !TryCraftOne(ingredients))
+            if (!craftAttempted)
+            {
+                return;
+            }
+
+            if (!TryCraftOne(ingredients, bowlMilkAmount, bowlCerealAmount))
             {
                 camera.PlayUISound(PlayerCamera.UISoundType.Deny);
                 return;
@@ -308,7 +320,7 @@ internal static class CerealCraftingPatch
             }
         }
 
-        private bool TryCraftOne(List<Item> ingredients)
+        private bool TryCraftOne(List<Item> ingredients, float bowlMilkAmount, float bowlCerealAmount)
         {
             if (!TryValidateIngredients(ingredients))
             {
@@ -323,6 +335,30 @@ internal static class CerealCraftingPatch
                 || GetLiquidAmount(milkContainer, MilkLiquidId) + 0.001f < CerealCraftMilkCostMl)
             {
                 return false;
+            }
+
+            var outputAmount = Mathf.Min(
+                MaximumCerealOutputMl,
+                3f * Mathf.Min(Mathf.Max(0f, bowlMilkAmount), Mathf.Max(0f, bowlCerealAmount)));
+            GameObject cerealBowlPrefab = null;
+            if (outputAmount > 0.001f)
+            {
+                cerealBowlPrefab = Resources.Load<GameObject>(CerealBowlItemId);
+                if (!cerealBowlPrefab
+                    || !cerealBowlPrefab.GetComponent<Item>()
+                    || !cerealBowlPrefab.TryGetComponent<WaterContainerItem>(out var prefabContainer))
+                {
+                    Plugin.ReportError(
+                        $"Could not load a valid '{CerealBowlItemId}' item prefab for cereal crafting.");
+                    return false;
+                }
+
+                if (prefabContainer.Capacity + 0.001f < Mathf.Min(CerealBowlCapacityMl, outputAmount))
+                {
+                    Plugin.ReportError(
+                        $"The '{CerealBowlItemId}' container capacity is too small for cereal crafting.");
+                    return false;
+                }
             }
 
             var milkIngredient = recipe.items[milkIndex];
@@ -344,17 +380,91 @@ internal static class CerealCraftingPatch
                 cerealIngredient.destroyItem = originalCerealDestroySetting;
             }
 
-            recipe.result.SpawnResult(recipe.INT);
-            Sound.Play("combine", camera.body.transform.position);
-            if (!recipe.hasMadeBefore)
+            if (outputAmount > 0.001f)
             {
-                recipe.hasMadeBefore = true;
-                camera.body.happiness++;
-                camera.body.skills.AddExp(2, 10f);
+                if (!TrySpawnCerealBowls(cerealBowlPrefab, outputAmount))
+                {
+                    return false;
+                }
+
+                Sound.Play("combine", camera.body.transform.position);
+                if (!recipe.hasMadeBefore)
+                {
+                    recipe.hasMadeBefore = true;
+                    camera.body.happiness++;
+                    camera.body.skills.AddExp(2, 10f);
+                }
+
+                camera.PlayUISound(PlayerCamera.UISoundType.Click);
             }
 
-            camera.PlayUISound(PlayerCamera.UISoundType.Click);
             return true;
+        }
+
+        private bool TrySpawnCerealBowls(GameObject prefab, float outputAmount)
+        {
+            var body = camera.body;
+            var prefabItem = prefab.GetComponent<Item>();
+            var remainingAmount = outputAmount;
+            var outputIndex = 0;
+            while (remainingAmount > 0.001f)
+            {
+                var fillAmount = Mathf.Min(CerealBowlCapacityMl, remainingAmount);
+                var slotIndex = FindEmptySlot(body, prefabItem.Stats.onlyHoldInHands);
+                var position = slotIndex >= 0
+                    ? body.transform.position
+                    : body.transform.position + Vector3.up * (1f + outputIndex * 0.6f);
+                var instance = UnityEngine.Object.Instantiate(prefab, position, Quaternion.identity);
+                var item = instance.GetComponent<Item>();
+                if (!item || !instance.TryGetComponent<WaterContainerItem>(out var container))
+                {
+                    UnityEngine.Object.Destroy(instance);
+                    Plugin.ReportError(
+                        $"Spawned '{CerealBowlItemId}' item is missing its item or liquid-container component.");
+                    return false;
+                }
+
+                container.DrainAll();
+                var addedAmount = container.AddLiquid("cereal", fillAmount);
+                if (Mathf.Abs(addedAmount - fillAmount) > 0.001f)
+                {
+                    UnityEngine.Object.Destroy(instance);
+                    Plugin.ReportError(
+                        $"The '{CerealBowlItemId}' container accepted {addedAmount:F3} of "
+                        + $"{fillAmount:F3} ml of cereal.");
+                    return false;
+                }
+
+                if (slotIndex >= 0)
+                {
+                    body.PickUpItem(item, slotIndex, force: true);
+                    if (body.GetItem(slotIndex) != item)
+                    {
+                        UnityEngine.Object.Destroy(instance);
+                        Plugin.ReportError($"Could not place a crafted '{CerealBowlItemId}' in the inventory.");
+                        return false;
+                    }
+                }
+
+                remainingAmount -= fillAmount;
+                outputIndex++;
+            }
+
+            return true;
+        }
+
+        private static int FindEmptySlot(Body body, bool handsOnly)
+        {
+            for (var index = 0; index < body.slots.Length; index++)
+            {
+                var slot = body.slots[index];
+                if (slot && slot.canPickUp && !body.HoldingItem(index) && (!handsOnly || slot.isHand))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
         }
 
         private static int GetCerealIngredientIndex(Recipe recipe)
