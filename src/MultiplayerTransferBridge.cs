@@ -73,6 +73,9 @@ internal static class MultiplayerTransferBridge
     private static MethodInfo writerPutBytes;
     private static MethodInfo readerGetBytes;
     private static MethodInfo itemReachCheck;
+    private static MethodInfo nativeCerealCraftClick;
+    private static MethodInfo clientSendSimpleMessageToServer;
+    private static byte drainWaterContainerMessageId;
     private static Type deliveryMethodType;
     private static object reliableOrdered;
     private static bool initialized;
@@ -236,6 +239,35 @@ internal static class MultiplayerTransferBridge
                 deliveryMethodType,
                 assembly.GetType("Together.ScavPlayer", true));
             itemReachCheck = FindItemReachCheck(assembly);
+            var craftCommitType = assembly.GetType("Together.CraftCommit", false);
+            nativeCerealCraftClick = craftCommitType == null
+                ? null
+                : FindStaticMethod(
+                    craftCommitType,
+                    "TryClick",
+                    parameters => parameters.Length == 1 && parameters[0].ParameterType == typeof(PlayerCamera));
+            clientSendSimpleMessageToServer = FindStaticMethod(
+                multiplayerType,
+                "Client_SendSimpleMessageToServer",
+                parameters => parameters.Length == 4
+                    && parameters[0].ParameterType == typeof(byte).MakeByRefType()
+                    && parameters[1].ParameterType == typeof(ushort)
+                    && parameters[2].ParameterType == typeof(float)
+                    && parameters[3].ParameterType == typeof(bool));
+            var messageIdType = assembly.GetType("Together.NetmsgId", false);
+            if (messageIdType != null && messageIdType.IsEnum)
+            {
+                try
+                {
+                    drainWaterContainerMessageId = Convert.ToByte(
+                        Enum.Parse(messageIdType, "SERVER_DrainWaterContainer", false));
+                }
+                catch (Exception exception)
+                {
+                    Plugin.ReportNetworkWarning(
+                        $"Could not resolve Together's native container-drain message ID: {exception}");
+                }
+            }
 
             DebugLog.Write(
                 "Multiplayer API discovery: "
@@ -246,7 +278,10 @@ internal static class MultiplayerTransferBridge
                 + $"reader bytes={DescribeMethod(readerGetBytes)}; "
                 + $"client send={DescribeMethod(clientSend)}; "
                 + $"server send-to={DescribeMethod(serverSendTo)}; "
-                + $"item reach check={DescribeMethod(itemReachCheck)}.");
+                + $"item reach check={DescribeMethod(itemReachCheck)}; "
+                + $"native cereal craft={DescribeMethod(nativeCerealCraftClick)}; "
+                + $"native drain send={DescribeMethod(clientSendSimpleMessageToServer)}; "
+                + $"drain message ID={drainWaterContainerMessageId}.");
 
             if (createNamedWriter == null
                 || registerServerReceiver == null
@@ -283,6 +318,76 @@ internal static class MultiplayerTransferBridge
             failedAssembly = assembly;
             initialized = false;
             Plugin.ReportNetworkError($"Could not initialize multiplayer liquid-transfer integration: {exception}");
+        }
+    }
+
+    internal static bool TrySendClientCerealCraft(PlayerCamera camera)
+    {
+        if (!camera || !initialized || GetRoute() != TransferCommitRoute.Client)
+        {
+            return false;
+        }
+
+        if (nativeCerealCraftClick == null)
+        {
+            Plugin.ReportNetworkError("Together's native multiplayer cereal-craft operation is unavailable.");
+            return false;
+        }
+
+        try
+        {
+            nativeCerealCraftClick.Invoke(null, new object[] { camera });
+            Plugin.LogDiagnostic("Submitted cereal crafting through Together's native craft operation.");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkError($"Could not submit native multiplayer cereal crafting: {exception}");
+            return false;
+        }
+    }
+
+    internal static bool TrySendClientContainerDrain(WaterContainerItem container, float amount)
+    {
+        if (amount <= 0.001f)
+        {
+            return true;
+        }
+
+        if (!container
+            || float.IsNaN(amount)
+            || float.IsInfinity(amount)
+            || !initialized
+            || GetRoute() != TransferCommitRoute.Client)
+        {
+            return false;
+        }
+
+        if (clientSendSimpleMessageToServer == null || drainWaterContainerMessageId == 0)
+        {
+            Plugin.ReportNetworkError("Together's native multiplayer container-drain operation is unavailable.");
+            return false;
+        }
+
+        if (!TryCaptureClientSyncIdentity(container, out var syncId, out _))
+        {
+            return false;
+        }
+
+        try
+        {
+            clientSendSimpleMessageToServer.Invoke(
+                null,
+                new object[] { drainWaterContainerMessageId, syncId, amount, true });
+            Plugin.LogDiagnostic(
+                $"Submitted native multiplayer drain: syncId={syncId}, amount={amount:F3} ml.");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkError(
+                $"Could not submit native multiplayer container drain for syncId={syncId}: {exception}");
+            return false;
         }
     }
 

@@ -20,6 +20,8 @@ internal static class CerealCraftingPatch
     private const string CerealBowlItemId = "bowlofcereal";
     private const float CerealCraftMilkCostMl = 500f;
     private const float CerealBowlCapacityMl = 500f;
+    private const int MultiplayerCraftedBowlCount = 3;
+    private const float MultiplayerCraftSyncTimeoutSeconds = 15f;
     private const float MinimumFullCerealOutputMl = 1490f;
     private const float MaximumCerealOutputMl = 1500f;
 
@@ -55,9 +57,10 @@ internal static class CerealCraftingPatch
         Plugin.LogDiagnostic(
             $"TryCraft intercepted cereal recipe: recipeIndex={__instance.selectedRecipe}, "
             + $"result='{recipe.result.id}', route={route}.");
-        if (route != TransferCommitRoute.Local)
+        if (route == TransferCommitRoute.Host || route == TransferCommitRoute.Unavailable)
         {
-            Plugin.LogDiagnostic($"Cereal minigame not started because transfer route is {route}, not Local.");
+            Plugin.LogDiagnostic(
+                $"Cereal minigame not started because route {route} is not a local player client.");
             return true;
         }
 
@@ -316,6 +319,29 @@ internal static class CerealCraftingPatch
                 return;
             }
 
+            var route = MultiplayerTransferBridge.GetRoute();
+            if (route == TransferCommitRoute.Client)
+            {
+                if (!TryStartMultiplayerCerealCraft(
+                        ingredients,
+                        bowlMilkAmount,
+                        bowlCerealAmount))
+                {
+                    Plugin.LogDiagnostic("Multiplayer cereal craft could not be submitted.");
+                    camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                }
+
+                return;
+            }
+
+            if (route != TransferCommitRoute.Local)
+            {
+                Plugin.LogDiagnostic(
+                    $"Cereal craft cannot commit on multiplayer route {route}; no ingredients were consumed.");
+                camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                return;
+            }
+
             if (!TryCraftOne(ingredients, bowlMilkAmount, bowlCerealAmount))
             {
                 Plugin.LogDiagnostic("Cereal commit callback rejected by TryCraftOne; playing deny sound.");
@@ -331,6 +357,183 @@ internal static class CerealCraftingPatch
             {
                 camera.StartCoroutine(StartNextCraft());
             }
+        }
+
+        private bool TryStartMultiplayerCerealCraft(
+            List<Item> ingredients,
+            float bowlMilkAmount,
+            float bowlCerealAmount)
+        {
+            if (!TryValidateIngredients(ingredients))
+            {
+                return false;
+            }
+
+            var milkIndex = GetMilkIngredientIndex(recipe);
+            if (milkIndex < 0
+                || !ingredients[milkIndex].TryGetComponent<WaterContainerItem>(out var milkContainer)
+                || GetLiquidAmount(milkContainer, MilkLiquidId) + 0.001f < CerealCraftMilkCostMl)
+            {
+                Plugin.LogDiagnostic("Multiplayer cereal craft rejected: the selected milk item is unavailable.");
+                return false;
+            }
+
+            var existingBowls = CaptureCerealBowlInstanceIds();
+            var outputAmount = GetCerealOutputAmount(bowlMilkAmount, bowlCerealAmount);
+            if (!MultiplayerTransferBridge.TrySendClientCerealCraft(camera))
+            {
+                return false;
+            }
+
+            Plugin.LogDiagnostic(
+                $"Waiting for native multiplayer cereal craft: output={outputAmount:F3} ml, "
+                + $"preexistingBowls={existingBowls.Count}.");
+            camera.StartCoroutine(CompleteMultiplayerCerealCraft(existingBowls, outputAmount));
+            return true;
+        }
+
+        private IEnumerator CompleteMultiplayerCerealCraft(
+            HashSet<int> existingBowlInstanceIds,
+            float outputAmount)
+        {
+            var deadline = Time.unscaledTime + MultiplayerCraftSyncTimeoutSeconds;
+            List<WaterContainerItem> craftedBowls;
+            float availableAmount;
+            while (true)
+            {
+                craftedBowls = FindNewCerealBowls(existingBowlInstanceIds);
+                availableAmount = SumCerealAmount(craftedBowls);
+                if (craftedBowls.Count >= MultiplayerCraftedBowlCount
+                    && availableAmount + 0.02f >= MaximumCerealOutputMl)
+                {
+                    break;
+                }
+
+                if (Time.unscaledTime >= deadline)
+                {
+                    Plugin.ReportError(
+                        "The host did not synchronize the cereal craft's three full bowls in time.");
+                    camera.DoAlert("The host did not synchronize the cereal craft; no liquid was drained.");
+                    camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            craftedBowls.Sort((left, right) => left.GetInstanceID().CompareTo(right.GetInstanceID()));
+            Plugin.LogDiagnostic(
+                $"Native cereal craft synchronized: bowls={craftedBowls.Count}, "
+                + $"available={availableAmount:F3} ml, requested={outputAmount:F3} ml.");
+            if (availableAmount + 0.02f < outputAmount)
+            {
+                Plugin.ReportError(
+                    $"The host crafted only {availableAmount:F3} ml of cereal, below the requested "
+                    + $"{outputAmount:F3} ml.");
+                camera.DoAlert("The host's cereal output was below the minigame result.");
+                camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                yield break;
+            }
+
+            var amountToDrain = Mathf.Max(0f, availableAmount - outputAmount);
+            for (var index = craftedBowls.Count - 1; index >= 0 && amountToDrain > 0.001f; index--)
+            {
+                var bowlAmount = GetLiquidAmount(craftedBowls[index], "cereal");
+                var drainAmount = Mathf.Min(bowlAmount, amountToDrain);
+                if (drainAmount <= 0.001f)
+                {
+                    continue;
+                }
+
+                if (!MultiplayerTransferBridge.TrySendClientContainerDrain(
+                        craftedBowls[index],
+                        drainAmount))
+                {
+                    Plugin.ReportError(
+                        $"Could not send the host a cereal-bowl drain request for {drainAmount:F3} ml.");
+                    camera.DoAlert("The host could not apply the requested cereal-bowl drain.");
+                    camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                    yield break;
+                }
+
+                amountToDrain -= drainAmount;
+            }
+
+            if (amountToDrain > 0.02f)
+            {
+                Plugin.ReportError(
+                    $"The synchronized cereal bowls could not supply the required drain of "
+                    + $"{amountToDrain:F3} ml.");
+                camera.DoAlert("The synchronized cereal bowls could not reach the minigame result.");
+                camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                yield break;
+            }
+
+            deadline = Time.unscaledTime + MultiplayerCraftSyncTimeoutSeconds;
+            while (Mathf.Abs(SumCerealAmount(craftedBowls) - outputAmount) > 0.05f)
+            {
+                if (Time.unscaledTime >= deadline)
+                {
+                    Plugin.ReportError(
+                        $"The host did not confirm the requested cereal amount of {outputAmount:F3} ml.");
+                    camera.DoAlert("The host did not confirm the cereal-bowl amounts.");
+                    camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            remainingCrafts--;
+            Plugin.LogDiagnostic(
+                $"Multiplayer cereal craft completed: output={outputAmount:F3} ml, "
+                + $"remainingBulkCrafts={remainingCrafts}.");
+            if (remainingCrafts > 0)
+            {
+                camera.StartCoroutine(StartNextCraft());
+            }
+        }
+
+        private static HashSet<int> CaptureCerealBowlInstanceIds()
+        {
+            var instanceIds = new HashSet<int>();
+            foreach (var item in UnityEngine.Object.FindObjectsOfType<Item>())
+            {
+                if (item && string.Equals(item.id, CerealBowlItemId, StringComparison.Ordinal))
+                {
+                    instanceIds.Add(item.GetInstanceID());
+                }
+            }
+
+            return instanceIds;
+        }
+
+        private static List<WaterContainerItem> FindNewCerealBowls(HashSet<int> existingBowlInstanceIds)
+        {
+            var bowls = new List<WaterContainerItem>();
+            foreach (var item in UnityEngine.Object.FindObjectsOfType<Item>())
+            {
+                if (item
+                    && string.Equals(item.id, CerealBowlItemId, StringComparison.Ordinal)
+                    && !existingBowlInstanceIds.Contains(item.GetInstanceID())
+                    && item.TryGetComponent<WaterContainerItem>(out var container))
+                {
+                    bowls.Add(container);
+                }
+            }
+
+            return bowls;
+        }
+
+        private static float SumCerealAmount(List<WaterContainerItem> bowls)
+        {
+            var amount = 0f;
+            foreach (var bowl in bowls)
+            {
+                amount += GetLiquidAmount(bowl, "cereal");
+            }
+
+            return amount;
         }
 
         private IEnumerator StartNextCraft()
@@ -805,8 +1008,9 @@ internal static class QolCraftingCompatibility
             return false;
         }
 
+        var route = MultiplayerTransferBridge.GetRoute();
         if (!camera
-            || MultiplayerTransferBridge.GetRoute() != TransferCommitRoute.Local
+            || (route != TransferCommitRoute.Local && route != TransferCommitRoute.Client)
             || !cerealCraftSelected)
         {
             Plugin.LogDiagnostic("QoL craft runner left unmodified (not local cereal crafting).");
