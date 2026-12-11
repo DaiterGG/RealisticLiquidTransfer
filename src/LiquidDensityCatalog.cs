@@ -7,6 +7,7 @@ namespace RealisticLiquidTransfer;
 internal static class LiquidDensityCatalog
 {
     internal const float DefaultDensity = 1f;
+    internal const string CerealParticleLiquidId = "realliquidtransfer.cerealdrops";
 
     private static readonly Dictionary<string, float> DensityByLiquidName = CreateDensityMap();
 
@@ -87,7 +88,7 @@ internal static class LiquidDensityCatalog
             ("Antiserum", 1.03f),
             ("Antivenom", 1.03f),
             ("Ceftriaxone", 1.00f),
-            ("Cereal", 1.10f),
+            (CerealParticleLiquidId, 1.10f),
             ("Epinephrine", 1.00f),
             ("Heroin", 1.00f),
             ("Keratin-booster", 1.02f),
@@ -198,6 +199,7 @@ internal static class LiquidOpacityCatalog
             ("soup", 0.92f),
             ("chocolatemilk", 0.96f),
             ("cereal", 1.00f),
+            (LiquidDensityCatalog.CerealParticleLiquidId, 1.00f),
             ("energydrink", 0.40f),
             ("sportsdrink", 0.36f),
             ("oliveoil", 0.28f),

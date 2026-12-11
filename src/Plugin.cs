@@ -34,6 +34,7 @@ public sealed class Plugin : BaseUnityPlugin
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         TogetherCompatibility.LogSetupStatus();
 #endif
+        CustomLiquidCatalog.Register();
         ModSprites.Load();
         DebugLog.Write("Container sprites loaded.");
         try

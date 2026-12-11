@@ -114,7 +114,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
     private static readonly LiquidPreset Milk = GetGameRegistryLiquid("milk", "Milk");
-    private static readonly LiquidPreset Cereal = GetGameRegistryLiquid("cereal", "Cereal");
+    private static readonly LiquidPreset Cereal = new LiquidPreset(
+        LiquidDensityCatalog.CerealParticleLiquidId,
+        "Cereal particles",
+        new Color32(255, 219, 156, 255));
     private static readonly LiquidPreset Coffee = GetGameRegistryLiquid("coffee", "Coffee");
     private static readonly LiquidPreset Lumalgae =
         GetGameRegistryLiquid("lumalgae", "Lumalgae");

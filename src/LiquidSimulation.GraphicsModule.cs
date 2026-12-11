@@ -440,9 +440,13 @@ internal sealed partial class LiquidSimulation
         for (var type = 0; type < liquidTypeCount; type++)
         {
             var isCereal = string.Equals(
-                liquidIds[type],
-                "cereal",
-                StringComparison.OrdinalIgnoreCase);
+                    liquidIds[type],
+                    "cereal",
+                    StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    liquidIds[type],
+                    LiquidDensityCatalog.CerealParticleLiquidId,
+                    StringComparison.OrdinalIgnoreCase);
             palettePixels[type] = new Color(
                 liquidTypeColors[type].x,
                 liquidTypeColors[type].y,
@@ -1054,9 +1058,13 @@ internal sealed partial class LiquidSimulation
         for (var type = 0; type < liquidTypeCount; type++)
         {
             if (string.Equals(
-                liquidIds[type],
-                "cereal",
-                StringComparison.OrdinalIgnoreCase))
+                    liquidIds[type],
+                    "cereal",
+                    StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    liquidIds[type],
+                    LiquidDensityCatalog.CerealParticleLiquidId,
+                    StringComparison.OrdinalIgnoreCase))
             {
                 cerealTypeIndex = type;
                 break;
