@@ -16,6 +16,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string OpacityTransitionWidthPreference =
         "RealisticLiquidTransfer.TruePreview.OpacityTransitionWidthSlider";
     private const float OpacityTransitionWidthSliderMaximum = 1000f;
+    private const string PreviewScalePreference =
+        "RealisticLiquidTransfer.TruePreview.PreviewScaleSlider";
+    private const float PreviewScaleSliderMaximum = 1000f;
     private const string MoldRingVariationPreference =
         "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
@@ -24,7 +27,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MoldSliderMaximum = 1000f;
     private const float DefaultMoldRingVariationSliderValue = 0f;
     private const float DefaultMoldCircleCoverageSliderValue = 250f;
-    private const float MinimumZoomFactor = 0.5f;
+    private const float MinimumZoomFactor = 0.1f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private static readonly LiquidPreset[] GameRegistryLiquids =
@@ -424,6 +427,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text scenarioDescriptionText;
     private Text controlsHelpText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
+    private UnityEngine.UI.Slider previewScaleSlider;
+    private Text previewScaleValueText;
     private Text opacityTransitionWidthValueText;
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
@@ -889,7 +894,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 contentRoot,
                 simulationRoot,
                 visibleContainers.ToArray());
-        zoomFactor = 1f;
         simulationRoot.localScale = Vector3.one * EffectiveScale;
 
         var funnelWallHalfWidth = 0f;
@@ -1641,6 +1645,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             MinimumZoomFactor,
             MaximumZoomFactor);
         simulationRoot.localScale = Vector3.one * EffectiveScale;
+        UpdatePreviewScaleControls();
+        PlayerPrefs.SetFloat(
+            PreviewScalePreference,
+            PreviewScaleToSliderValue(zoomFactor));
     }
 
     private bool WouldOverlapOtherContainer(int movingIndex)
@@ -2046,6 +2054,29 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             - minimumExponent)
             / (maximumExponent - minimumExponent);
         return normalizedValue * OpacityTransitionWidthSliderMaximum;
+    }
+
+    private static float PreviewScaleFromSliderValue(float sliderValue)
+    {
+        var normalizedValue = Mathf.Clamp01(
+            sliderValue / PreviewScaleSliderMaximum);
+        return Mathf.Pow(
+            10f,
+            Mathf.Lerp(
+                Mathf.Log10(MinimumZoomFactor),
+                Mathf.Log10(MaximumZoomFactor),
+                normalizedValue));
+    }
+
+    private static float PreviewScaleToSliderValue(float scale)
+    {
+        var minimumExponent = Mathf.Log10(MinimumZoomFactor);
+        var maximumExponent = Mathf.Log10(MaximumZoomFactor);
+        var normalizedValue = (
+            Mathf.Log10(Mathf.Clamp(scale, MinimumZoomFactor, MaximumZoomFactor))
+            - minimumExponent)
+            / (maximumExponent - minimumExponent);
+        return normalizedValue * PreviewScaleSliderMaximum;
     }
 
     private static Sprite LoadContainerSprite(string spriteName)
@@ -2529,6 +2560,86 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateOpacityTransitionWidthSlider(panel);
         CreateMoldRingVariationSlider(panel);
         CreateMoldCircleCoverageSlider(panel);
+        CreatePreviewScaleSlider(panel);
+    }
+
+    private void CreatePreviewScaleSlider(RectTransform parent)
+    {
+        const float groupCenter = -45f;
+        CreateText(
+            parent,
+            "PreviewScaleLabel",
+            "Minigame scale",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        previewScaleValueText = CreateText(
+            parent,
+            "PreviewScaleValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            PreviewScalePreference,
+            PreviewScaleToSliderValue(1f));
+        previewScaleSlider = CreateSliderControl(
+            parent,
+            "PreviewScaleSlider",
+            groupCenter - 20f,
+            PreviewScaleSliderMaximum,
+            savedValue,
+            OnPreviewScaleSliderChanged);
+        SetPreviewScaleSliderValue(previewScaleSlider.value, false);
+        CreateText(
+            parent,
+            "PreviewScaleRange",
+            "10%  -  400%",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void OnPreviewScaleSliderChanged(float sliderValue)
+    {
+        SetPreviewScaleSliderValue(sliderValue, true);
+    }
+
+    private void SetPreviewScaleSliderValue(float sliderValue, bool savePreference)
+    {
+        zoomFactor = PreviewScaleFromSliderValue(sliderValue);
+        if (simulationRoot)
+        {
+            simulationRoot.localScale = Vector3.one * EffectiveScale;
+        }
+
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(PreviewScalePreference, sliderValue);
+        }
+
+        UpdatePreviewScaleControls();
+    }
+
+    private void UpdatePreviewScaleControls()
+    {
+        if (previewScaleSlider)
+        {
+            previewScaleSlider.SetValueWithoutNotify(
+                PreviewScaleToSliderValue(zoomFactor));
+        }
+
+        if (previewScaleValueText)
+        {
+            previewScaleValueText.text = $"{zoomFactor * 100f:F0}%";
+        }
     }
 
     private void CreateMoldRingVariationSlider(RectTransform parent)
