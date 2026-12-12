@@ -870,7 +870,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 glowfruitSources,
                 1,
                 additionalSourceTransforms.Length);
-            PositionGlowfruitSourcesInCircle(
+            PositionGlowfruitSourcesInCluster(
                 receiverTransform,
                 glowfruitSources,
                 CreateScenarioLayoutRandom());
@@ -1231,7 +1231,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return new System.Random(seed);
     }
 
-    private static void PositionGlowfruitSourcesInCircle(
+    private static void PositionGlowfruitSourcesInCluster(
         RectTransform receiver,
         RectTransform[] sources,
         System.Random random)
@@ -1244,7 +1244,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         InitializeGlowfruitOrientations(sources, random);
         var sourceWidths = new float[sources.Length];
         var sourceHeights = new float[sources.Length];
-        var sourceHalfHeight = 0f;
         for (var index = 0; index < sources.Length; index++)
         {
             var rotation = sources[index].localEulerAngles.z * Mathf.Deg2Rad;
@@ -1256,48 +1255,53 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceHeights[index] =
                 Mathf.Abs(Mathf.Sin(rotation)) * width
                 + Mathf.Abs(Mathf.Cos(rotation)) * height;
-            sourceHalfHeight = Mathf.Max(sourceHalfHeight, sourceHeights[index] * 0.5f);
         }
 
-        var phase = (float)random.NextDouble() * Mathf.PI * 2f;
-        var angles = new float[sources.Length];
-        for (var index = 0; index < sources.Length; index++)
+        var lowerRowCount = sources.Length <= 2
+            ? sources.Length
+            : (sources.Length + 1) / 2;
+        var upperRowCount = sources.Length - lowerRowCount;
+        var lowerRowHeight = 0f;
+        var upperRowHeight = 0f;
+        for (var index = 0; index < lowerRowCount; index++)
         {
-            angles[index] = phase + Mathf.PI * 2f * index / sources.Length;
+            lowerRowHeight = Mathf.Max(lowerRowHeight, sourceHeights[index]);
         }
 
-        var circleRadius = 0f;
-        for (var first = 0; first < sources.Length; first++)
+        for (var index = lowerRowCount; index < sources.Length; index++)
         {
-            for (var second = first + 1; second < sources.Length; second++)
-            {
-                var horizontalDelta = Mathf.Abs(
-                    Mathf.Cos(angles[second]) - Mathf.Cos(angles[first]));
-                var verticalDelta = Mathf.Abs(
-                    Mathf.Sin(angles[second]) - Mathf.Sin(angles[first]));
-                var horizontalRadius = horizontalDelta > Mathf.Epsilon
-                    ? ((sourceWidths[first] + sourceWidths[second]) * 0.5f + 1f)
-                        / horizontalDelta
-                    : float.PositiveInfinity;
-                var verticalRadius = verticalDelta > Mathf.Epsilon
-                    ? ((sourceHeights[first] + sourceHeights[second]) * 0.5f + 1f)
-                        / verticalDelta
-                    : float.PositiveInfinity;
-                circleRadius = Mathf.Max(
-                    circleRadius,
-                    Mathf.Min(horizontalRadius, verticalRadius));
-            }
+            upperRowHeight = Mathf.Max(upperRowHeight, sourceHeights[index]);
         }
 
-        var circleCenterY = receiverTop
+        var clusterGap = Mathf.Max(1f, LiquidContainerLayout.ContainerGap * 0.03f);
+        var positionJitter = clusterGap * 0.4f;
+        var lowerRowCenterY = receiverTop
             + LiquidContainerLayout.ContainerGap
-            + circleRadius
-            + sourceHalfHeight;
-        for (var index = 0; index < sources.Length; index++)
+            + lowerRowHeight * 0.5f;
+        var upperRowCenterY = lowerRowCenterY
+            + lowerRowHeight * 0.5f
+            + clusterGap
+            + upperRowHeight * 0.5f;
+        for (var row = 0; row < 2; row++)
         {
-            sources[index].anchoredPosition = new Vector2(
-                Mathf.Cos(angles[index]) * circleRadius,
-                circleCenterY + Mathf.Sin(angles[index]) * circleRadius);
+            var firstIndex = row == 0 ? 0 : lowerRowCount;
+            var rowCount = row == 0 ? lowerRowCount : upperRowCount;
+            var rowWidth = clusterGap * Mathf.Max(0, rowCount - 1);
+            for (var index = firstIndex; index < firstIndex + rowCount; index++)
+            {
+                rowWidth += sourceWidths[index];
+            }
+
+            var x = -rowWidth * 0.5f;
+            var rowCenterY = row == 0 ? lowerRowCenterY : upperRowCenterY;
+            for (var index = firstIndex; index < firstIndex + rowCount; index++)
+            {
+                x += sourceWidths[index] * 0.5f;
+                var jitterX = ((float)random.NextDouble() * 2f - 1f) * positionJitter;
+                var jitterY = ((float)random.NextDouble() * 2f - 1f) * positionJitter;
+                sources[index].anchoredPosition = new Vector2(x + jitterX, rowCenterY + jitterY);
+                x += sourceWidths[index] * 0.5f + clusterGap;
+            }
         }
     }
 
