@@ -59,7 +59,6 @@ internal static class GlowfruitCraftingPatch
                 __instance,
                 recipe,
                 session,
-                outputContainer,
                 usedSources));
         try
         {
@@ -242,7 +241,6 @@ internal static class GlowfruitCraftingPatch
         PlayerCamera camera,
         Recipe recipe,
         Item[] shownGlowfruits,
-        WaterContainerItem outputContainer,
         bool[] usedSources)
     {
         if (!camera || !IsGlowfruitRecipe(recipe))
@@ -296,37 +294,9 @@ internal static class GlowfruitCraftingPatch
             }
         }
 
-        var craftedAmounts = new List<float>(usedGlowfruits.Count);
         for (var index = 0; index < usedGlowfruits.Count; index++)
         {
-            var amount = GetGlowfruitCraftResultAmount(camera.body, recipe);
-            if (amount > 0f)
-            {
-                craftedAmounts.Add(amount);
-            }
-        }
-
-        var outputAmount = 0f;
-        foreach (var amount in craftedAmounts)
-        {
-            outputAmount += amount;
-        }
-
-        var usedOutputContainer = false;
-        if (outputAmount > 0f)
-        {
-            if (CanReceiveGlowfruitOutput(outputContainer, outputAmount))
-            {
-                AddGlowfruitOutput(outputContainer, outputAmount);
-                usedOutputContainer = true;
-            }
-            else
-            {
-                foreach (var amount in craftedAmounts)
-                {
-                    SpawnGlowfruitFallbackBottle(camera.body, recipe, amount);
-                }
-            }
+            recipe.result.SpawnResult(recipe.INT);
         }
 
         Sound.Play("combine", camera.body.transform.position);
@@ -338,100 +308,8 @@ internal static class GlowfruitCraftingPatch
         }
 
         camera.PlayUISound(PlayerCamera.UISoundType.Click);
-        var destination = outputAmount <= 0f
-            ? "none"
-            : usedOutputContainer
-                ? "matched container"
-                : "crafting bottle";
         Plugin.LogDiagnostic(
-            $"Glowfruit crafting completed: used={usedGlowfruits.Count}, "
-            + $"output={outputAmount:F2} ml {BiochemLiquidId}, "
-            + $"destination={destination}.");
-    }
-
-    private static float GetGlowfruitCraftResultAmount(Body body, Recipe recipe)
-    {
-        var skillDifference = body.skills.INT - recipe.INT;
-        var amountMultiplier = 1f;
-        if (skillDifference < 0 && UnityEngine.Random.value < 0.5f)
-        {
-            if (skillDifference == -1)
-            {
-                amountMultiplier = UnityEngine.Random.Range(0.2f, 0.9f);
-            }
-            else if (skillDifference == -3)
-            {
-                body.DoGoreSound();
-                for (var limbIndex = 5; limbIndex <= 8; limbIndex += 3)
-                {
-                    body.limbs[limbIndex].pain += 40f;
-                    body.limbs[limbIndex].skinHealth -= 15f;
-                    body.limbs[limbIndex].bleedAmount += UnityEngine.Random.Range(2f, 5f);
-                }
-
-                return 0f;
-            }
-            else
-            {
-                return 0f;
-            }
-        }
-
-        return recipe.result.resultCondition * amountMultiplier;
-    }
-
-    private static bool CanReceiveGlowfruitOutput(WaterContainerItem container, float amount)
-    {
-        return container
-            && container.stack != null
-            && container.stack.Count == 1
-            && container.stack[0] != null
-            && string.Equals(container.stack[0].liquidId, BiochemLiquidId, StringComparison.Ordinal)
-            && container.stack[0].amount > 0f
-            && !float.IsNaN(container.stack[0].amount)
-            && !float.IsInfinity(container.stack[0].amount)
-            && container.SpaceLeft + 0.001f >= amount;
-    }
-
-    private static void AddGlowfruitOutput(WaterContainerItem container, float amount)
-    {
-        var addedAmount = container.AddLiquid(BiochemLiquidId, amount);
-        if (Mathf.Abs(addedAmount - amount) > 0.001f)
-        {
-            throw new InvalidOperationException(
-                $"The selected biochem container accepted {addedAmount:F3} of {amount:F3} ml.");
-        }
-    }
-
-    private static void SpawnGlowfruitFallbackBottle(Body body, Recipe recipe, float amount)
-    {
-        var bottle = Utils.Create("craftingbottle", body.transform.position, 0f);
-        if (!bottle
-            || !bottle.TryGetComponent<Item>(out var item)
-            || !bottle.TryGetComponent<WaterContainerItem>(out var container))
-        {
-            if (bottle)
-            {
-                UnityEngine.Object.Destroy(bottle);
-            }
-
-            Plugin.ReportError("Could not create a valid crafting bottle for the Glowfruit liquid result.");
-            throw new InvalidOperationException(
-                "Could not create a valid crafting bottle for the Glowfruit liquid result.");
-        }
-
-        item.condition = recipe.result.resultCondition;
-        body.AutoPickUpItem(item);
-        var addedAmount = container.AddLiquid(BiochemLiquidId, amount);
-        if (Mathf.Abs(addedAmount - amount) > 0.001f)
-        {
-            UnityEngine.Object.Destroy(bottle);
-            Plugin.ReportError(
-                $"The crafting bottle accepted {addedAmount:F3} of {amount:F3} ml of biochem.");
-            throw new InvalidOperationException(
-                $"The crafting bottle accepted {addedAmount:F3} of {amount:F3} ml of biochem.");
-        }
-
-        UnityEngine.Object.Destroy(bottle, 300f);
+            $"Glowfruit crafting completed: used={usedGlowfruits.Count}; "
+            + $"vanilla SpawnResult calls={usedGlowfruits.Count}.");
     }
 }
