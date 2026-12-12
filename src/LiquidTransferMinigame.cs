@@ -485,7 +485,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             + $"customCraft={HasCustomCraftCommit}, EscapeHandler=LiquidTransferMinigame.Update.");
 
         handImage.preserveAspect = true;
-        handImage.rectTransform.sizeDelta = originalHandSize * (HandScale * fitScale);
+        handImage.rectTransform.sizeDelta = originalHandSize
+            * (HandScale * fitScale * LiquidContainerLayout.ContainerScaleMultiplier);
         handAlphaGradient = handImage.gameObject.AddComponent<HandAlphaGradient>();
     }
 
