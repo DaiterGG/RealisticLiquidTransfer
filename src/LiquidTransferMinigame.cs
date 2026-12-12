@@ -847,9 +847,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             UpdateSyringePlunger(activeSyringe, pointerPosition);
         }
-        else if (!Input.GetMouseButton(1)
-            && heldContainer
-            && game.handClicking)
+        else if (heldContainer
+            && game.handClicking
+            && (!Input.GetMouseButton(1)
+                || (glowfruitCraftCommit != null && heldVisual != receivingContainer)))
         {
             var previousPosition = heldContainer.anchoredPosition;
             heldContainer.anchoredPosition = game.handPos / EffectiveScale + heldOffset;

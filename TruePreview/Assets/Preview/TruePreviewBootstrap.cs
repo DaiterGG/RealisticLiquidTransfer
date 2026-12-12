@@ -1634,7 +1634,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         if (heldContainerIndex >= 0
-            && !Input.GetMouseButton(1)
+            && (!Input.GetMouseButton(1)
+                || (Scenarios[selectedScenarioIndex].CircularSourceLayout
+                    && heldContainerIndex > 0))
             && Input.GetMouseButton(0))
         {
             var containerIndex = heldContainerIndex;
