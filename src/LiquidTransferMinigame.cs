@@ -12,7 +12,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private const float CerealCraftBowlScale = 0.7f;
-    private const float GlowfruitSequenceDurationSeconds = 3f;
+    private const float GlowfruitSequenceDurationSeconds = 2f;
+    private const float GlowfruitDropContainerIgnoreDelaySeconds = 2f;
     private const int GlowfruitSequenceMilliliters = 10;
     private static int glowfruitLayoutSequence;
     private Image handImage;
@@ -124,7 +125,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (glowfruitCraftCommit != null)
         {
             controlsText.text =
-                "Pour Biochem into the coffee cup | Right-click fruit for 10 ml / 3s | Esc: craft";
+                "Pour Biochem into the coffee cup | Right-click fruit for 10 ml / 2s | Esc: craft";
         }
         else if (customCraftCommit != null)
         {
@@ -923,9 +924,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
             var dropsDue = sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds
                 ? GlowfruitSequenceMilliliters
-                : Mathf.FloorToInt(
+                : 1 + Mathf.FloorToInt(
                     sequence.ElapsedSeconds
-                        * GlowfruitSequenceMilliliters
+                        * (GlowfruitSequenceMilliliters - 1)
                         / GlowfruitSequenceDurationSeconds);
             while (sequence.SpawnedMilliliters < dropsDue)
             {
@@ -962,10 +963,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private bool TrySpawnGlowfruitBiochemMilliliter(int sourceIndex)
     {
-        if (!liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+        if (!liquidSimulation.TrySpawnLiquidDropInLowerHeight(
                 sourceIndex + 1,
                 glowfruitBiochemLiquidIds[sourceIndex],
-                1f))
+                1f,
+                0.3f,
+                GlowfruitDropContainerIgnoreDelaySeconds))
         {
             return false;
         }

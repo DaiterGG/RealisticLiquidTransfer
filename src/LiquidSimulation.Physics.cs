@@ -63,6 +63,7 @@ internal sealed partial class LiquidSimulation
             return;
         }
 
+        elapsedSimulationSeconds += deltaTime;
         containerAmountState.DecayInflow(deltaTime);
 
         for (var drop = 0; drop < count; drop++)
@@ -195,6 +196,11 @@ internal sealed partial class LiquidSimulation
             }
 
             var containerIndex = assignment - 1;
+            if (ShouldIgnoreContainerWalls(drop, containerIndex))
+            {
+                continue;
+            }
+
             var pistonLocalY = syringePistonLocalY[containerIndex];
             if (float.IsNaN(pistonLocalY)
                 || !containers[containerIndex].TryConstrainBelowPiston(
@@ -290,7 +296,13 @@ internal sealed partial class LiquidSimulation
                 continue;
             }
 
-            var container = containers[assignment - 1];
+            var containerIndex = assignment - 1;
+            if (ShouldIgnoreContainerWalls(drop, containerIndex))
+            {
+                continue;
+            }
+
+            var container = containers[containerIndex];
             if (!container.HasUnappliedPhysicsPose)
             {
                 continue;
@@ -1126,6 +1138,11 @@ internal sealed partial class LiquidSimulation
 
         for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
         {
+            if (ShouldIgnoreContainerWalls(drop, containerIndex))
+            {
+                continue;
+            }
+
             var container = containers[containerIndex];
             if (!container.TryGetWallCrossing(
                     start,
@@ -1438,6 +1455,11 @@ internal sealed partial class LiquidSimulation
             containerIndex < containerEndIndex;
             containerIndex++)
         {
+            if (ShouldIgnoreContainerWalls(drop, containerIndex))
+            {
+                continue;
+            }
+
             var container = containers[containerIndex];
             if ((memberships & (1 << containerIndex)) == 0
                 && !container.Contains(positions[drop]))
@@ -1457,6 +1479,11 @@ internal sealed partial class LiquidSimulation
             containerIndex < containerEndIndex;
             containerIndex++)
         {
+            if (ShouldIgnoreContainerWalls(drop, containerIndex))
+            {
+                continue;
+            }
+
             var container = containers[containerIndex];
             var position = positions[drop];
             var hasMembership = (memberships & (1 << containerIndex)) != 0;
@@ -1614,6 +1641,19 @@ internal sealed partial class LiquidSimulation
         Array.Clear(wallSegmentStartIndices, firstIndex, containers.Length);
     }
 
+    private bool ShouldIgnoreContainerWalls(int drop, int containerIndex)
+    {
+        return (uint)containerIndex < containers.Length
+            && dropIgnoredContainerIndices[drop] == containerIndex
+            && elapsedSimulationSeconds >= dropIgnoreContainerAfterSeconds[drop];
+    }
+
+    private int GetIgnoredContainerIndex(int drop)
+    {
+        var containerIndex = dropIgnoredContainerIndices[drop];
+        return ShouldIgnoreContainerWalls(drop, containerIndex) ? containerIndex : -1;
+    }
+
     private void ConstrainDropAgainstInteriorWalls(
         int drop,
         int containerIndex,
@@ -1683,6 +1723,7 @@ internal sealed partial class LiquidSimulation
                     correctionOrigin,
                     assignment,
                     subContainerIndex,
+                    drop,
                     radius,
                     out var correctedPosition,
                     out var correctionDirection))
@@ -1712,7 +1753,11 @@ internal sealed partial class LiquidSimulation
         {
             var assignment = GetContainerAssignment(containerMemberships[drop]);
             var subContainerIndex = GetSubContainerIndex();
-            if (IsValidPositionForAssignment(positions[drop], assignment, subContainerIndex))
+            if (IsValidPositionForAssignment(
+                    positions[drop],
+                    assignment,
+                    subContainerIndex,
+                    drop))
             {
                 continue;
             }
@@ -1722,6 +1767,7 @@ internal sealed partial class LiquidSimulation
                 original,
                 assignment,
                 subContainerIndex,
+                drop,
                 dropRadii[drop],
                 out var candidate,
                 out var direction);
@@ -1762,18 +1808,21 @@ internal sealed partial class LiquidSimulation
     private bool IsValidPositionForAssignment(
         Vector2 position,
         int assignment,
-        int subContainerIndex)
+        int subContainerIndex,
+        int drop)
     {
-        if (IsInsideAnyInteriorWall(position))
+        var ignoredContainerIndex = GetIgnoredContainerIndex(drop);
+        if (IsInsideAnyInteriorWall(position, ignoredContainerIndex))
         {
             return false;
         }
 
         if (assignment == 0)
         {
-            foreach (var container in containers)
+            for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
-                if (container.Contains(position))
+                if (containerIndex != ignoredContainerIndex
+                    && containers[containerIndex].Contains(position))
                 {
                     return false;
                 }
@@ -1782,9 +1831,25 @@ internal sealed partial class LiquidSimulation
             return true;
         }
 
-        var containerIndex = assignment - 1;
-        if ((uint)containerIndex >= containers.Length
-            || !containers[containerIndex].Contains(position))
+        var assignedContainerIndex = assignment - 1;
+        if (assignedContainerIndex == ignoredContainerIndex)
+        {
+            for (var otherContainerIndex = 0;
+                otherContainerIndex < containers.Length;
+                otherContainerIndex++)
+            {
+                if (otherContainerIndex != ignoredContainerIndex
+                    && containers[otherContainerIndex].Contains(position))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if ((uint)assignedContainerIndex >= containers.Length
+            || !containers[assignedContainerIndex].Contains(position))
         {
             return false;
         }
@@ -1793,15 +1858,16 @@ internal sealed partial class LiquidSimulation
             ? 1 - subContainerIndex
             : -1;
         // Outer-only membership must stay outside the nested container or it is misassigned.
-        return containerIndex != nonSubContainerIndex
+        return assignedContainerIndex != nonSubContainerIndex
             || !containers[subContainerIndex].Contains(position);
     }
 
-    private bool IsInsideAnyInteriorWall(Vector2 position)
+    private bool IsInsideAnyInteriorWall(Vector2 position, int ignoredContainerIndex)
     {
-        foreach (var container in containers)
+        for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
         {
-            if (container.IsInsideInteriorWall(position))
+            if (containerIndex != ignoredContainerIndex
+                && containers[containerIndex].IsInsideInteriorWall(position))
             {
                 return true;
             }
@@ -1814,12 +1880,14 @@ internal sealed partial class LiquidSimulation
         Vector2 point,
         int assignment,
         int subContainerIndex,
+        int drop,
         float radius,
         out Vector2 candidate,
         out Vector2 direction)
     {
         candidate = point;
         direction = Vector2.zero;
+        var ignoredContainerIndex = GetIgnoredContainerIndex(drop);
         for (var offsetPass = 0; offsetPass < 4; offsetPass++)
         {
             var bestDistanceSquared = float.PositiveInfinity;
@@ -1833,12 +1901,18 @@ internal sealed partial class LiquidSimulation
                         : 0.1f;
             for (var containerIndex = 0; containerIndex < containers.Length; containerIndex++)
             {
+                if (containerIndex == ignoredContainerIndex)
+                {
+                    continue;
+                }
+
                 var container = containers[containerIndex];
                 ConsiderNearestValidPositionOutline(
                     container.TransformedCenterWall,
                     point,
                     assignment,
                     subContainerIndex,
+                    drop,
                     offset,
                     ref bestDistanceSquared,
                     ref bestCandidate);
@@ -1849,6 +1923,7 @@ internal sealed partial class LiquidSimulation
                         point,
                         assignment,
                         subContainerIndex,
+                        drop,
                         offset,
                         ref bestDistanceSquared,
                         ref bestCandidate);
@@ -1871,6 +1946,7 @@ internal sealed partial class LiquidSimulation
         Vector2 point,
         int assignment,
         int subContainerIndex,
+        int drop,
         float offset,
         ref float bestDistanceSquared,
         ref Vector2 bestCandidate)
@@ -1900,7 +1976,8 @@ internal sealed partial class LiquidSimulation
                 if (!IsValidPositionForAssignment(
                         candidatePosition,
                         assignment,
-                        subContainerIndex))
+                        subContainerIndex,
+                        drop))
                 {
                     continue;
                 }
@@ -2007,6 +2084,9 @@ internal sealed partial class LiquidSimulation
                 previousPositions[drop] = previousPositions[count];
                 velocities[drop] = velocities[count];
                 dropIds[drop] = dropIds[count];
+                dropIgnoredContainerIndices[drop] = dropIgnoredContainerIndices[count];
+                dropIgnoreContainerAfterSeconds[drop] =
+                    dropIgnoreContainerAfterSeconds[count];
                 var destinationWallCacheIndex = drop * containers.Length;
                 var sourceWallCacheIndex = count * containers.Length;
                 Array.Copy(

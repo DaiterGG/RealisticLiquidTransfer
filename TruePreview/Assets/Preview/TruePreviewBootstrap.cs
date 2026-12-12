@@ -35,7 +35,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
-    private const float GlowfruitSequenceDurationSeconds = 3f;
+    private const float GlowfruitSequenceDurationSeconds = 2f;
+    private const float GlowfruitDropContainerIgnoreDelaySeconds = 2f;
     private const int GlowfruitSequenceMilliliters = 10;
     private static readonly LiquidPreset[] GameRegistryLiquids =
     {
@@ -1661,10 +1662,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         sequence.Started = true;
-        if (TrySpawnGlowfruitMilliliter(containerIndex))
-        {
-            sequence.SpawnedMilliliters++;
-        }
     }
 
     private void UpdateGlowfruitSequences(float deltaTime)
@@ -1689,9 +1686,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
             var dropsDue = sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds
                 ? GlowfruitSequenceMilliliters
-                : Mathf.FloorToInt(
+                : 1 + Mathf.FloorToInt(
                     sequence.ElapsedSeconds
-                        * GlowfruitSequenceMilliliters
+                        * (GlowfruitSequenceMilliliters - 1)
                         / GlowfruitSequenceDurationSeconds);
             while (sequence.SpawnedMilliliters < dropsDue)
             {
@@ -1720,10 +1717,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private bool TrySpawnGlowfruitMilliliter(int containerIndex)
     {
-        if (liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+        if (liquidSimulation.TrySpawnLiquidDropInLowerHeight(
                 containerIndex,
                 "biochem",
-                1f))
+                1f,
+                0.3f,
+                GlowfruitDropContainerIgnoreDelaySeconds))
         {
             return true;
         }
@@ -1859,7 +1858,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             == ScenarioPlacement.SingleAngledContainer;
         var hasAdditionalSources = scenario.CircularSourceLayout;
         controlsHelpText.text = scenario.CircularSourceLayout
-            ? "Left-drag: move     Right-click fruit: 10 ml over 3s (once)     Scroll: zoom     R: reset     Space: pause     B: walls"
+            ? "Left-drag: move     Right-click fruit: 10 ml over 2s (once)     Scroll: zoom     R: reset     Space: pause     B: walls"
             : "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause     B: walls";
         var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName)
             || hasAdditionalSources;

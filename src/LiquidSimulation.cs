@@ -88,6 +88,8 @@ internal sealed partial class LiquidSimulation
     private Vector2[] previousPositions = new Vector2[MaximumDrops];
     private Vector2[] velocities = new Vector2[MaximumDrops];
     private int[] dropIds = new int[MaximumDrops];
+    private int[] dropIgnoredContainerIndices = new int[MaximumDrops];
+    private float[] dropIgnoreContainerAfterSeconds = new float[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
     // Drop radii normally follow integer volume; fixed-amount spawned drops can be smaller.
     // Route every volume write through SetDropVolume to refresh the cached radius.
@@ -171,6 +173,7 @@ internal sealed partial class LiquidSimulation
     private int dropCollisionPasses = DefaultDropCollisionPasses;
     private float wallContactOffset = DefaultWallContactOffset;
     private float simulationTime;
+    private float elapsedSimulationSeconds;
     private float velocityRampElapsed;
     private uint randomState = 0xA341316Cu;
     private bool surfaceShaderRequested;
@@ -616,10 +619,12 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyInflowAmounts(amounts);
     }
 
-    internal bool TrySpawnLiquidDropInLowerHalf(
+    internal bool TrySpawnLiquidDropInLowerHeight(
         int containerIndex,
         string liquidId,
-        float amount)
+        float amount,
+        float heightFraction,
+        float ignoreContainerAfterSeconds)
     {
         if ((uint)containerIndex >= containers.Length)
         {
@@ -634,6 +639,16 @@ internal sealed partial class LiquidSimulation
         if (!IsFinite(amount) || amount <= 0f)
         {
             throw new ArgumentOutOfRangeException(nameof(amount));
+        }
+
+        if (!IsFinite(heightFraction) || heightFraction <= 0f || heightFraction > 1f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(heightFraction));
+        }
+
+        if (!IsFinite(ignoreContainerAfterSeconds) || ignoreContainerAfterSeconds < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ignoreContainerAfterSeconds));
         }
 
         var typeIndex = FindLiquidType(liquidId);
@@ -665,13 +680,13 @@ internal sealed partial class LiquidSimulation
             maximum = Vector2.Max(maximum, point);
         }
 
-        var maximumLowerHalfY = Mathf.Lerp(minimum.y, maximum.y, 0.5f);
+        var maximumLowerHeightY = Mathf.Lerp(minimum.y, maximum.y, heightFraction);
         var radius = dropRadius * Mathf.Sqrt(amount);
         for (var attempt = 0; attempt < 64; attempt++)
         {
             var position = new Vector2(
                 Mathf.Lerp(minimum.x, maximum.x, NextRandom()),
-                Mathf.Lerp(minimum.y, maximumLowerHalfY, NextRandom()));
+                Mathf.Lerp(minimum.y, maximumLowerHeightY, NextRandom()));
             var classification = container.Classify(position);
             if (!classification.IsInside
                 || classification.DistanceSquared < radius * radius
@@ -694,6 +709,9 @@ internal sealed partial class LiquidSimulation
             }
 
             dropRadii[previousCount] = radius;
+            dropIgnoredContainerIndices[previousCount] = containerIndex;
+            dropIgnoreContainerAfterSeconds[previousCount] =
+                elapsedSimulationSeconds + ignoreContainerAfterSeconds;
             Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
             liquidTypeDeltaBuffer[typeIndex] = amount;
             containerAmountState.Update(
@@ -1341,6 +1359,10 @@ internal sealed partial class LiquidSimulation
             previousPositions[transferredDrop] = destinationPosition;
             velocities[transferredDrop] = outsideVelocity;
             dropIds[transferredDrop] = nextDropId++;
+            dropIgnoredContainerIndices[transferredDrop] =
+                dropIgnoredContainerIndices[closestDrop];
+            dropIgnoreContainerAfterSeconds[transferredDrop] =
+                dropIgnoreContainerAfterSeconds[closestDrop];
             ResetDensitySwapState(transferredDrop);
             ResetWallSegmentStartIndices(transferredDrop);
             SetDropVolume(transferredDrop, transferVolume);
@@ -1666,6 +1688,8 @@ internal sealed partial class LiquidSimulation
         previousPositions[count] = position;
         velocities[count] = velocity;
         dropIds[count] = nextDropId++;
+        dropIgnoredContainerIndices[count] = -1;
+        dropIgnoreContainerAfterSeconds[count] = 0f;
         ResetWallSegmentStartIndices(count);
         dropDensityCacheValid[count] = false;
         ResetDensitySwapState(count);
