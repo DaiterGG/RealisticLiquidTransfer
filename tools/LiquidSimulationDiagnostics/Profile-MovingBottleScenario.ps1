@@ -72,9 +72,12 @@ $reportPath = Join-Path $resultDirectory "$scenarioName-$timestamp-report.md"
 $sourceFiles = @(
     'LiquidSimulation.cs',
     'LiquidSimulation.Physics.cs',
+    'LiquidSimulation.ContainerShape.cs',
+    'LiquidSimulation.Geometry.cs',
     'LiquidSimulation.DensitySwaps.cs',
     'LiquidSimulation.ContainerModule.cs',
     'LiquidSimulation.GraphicsModule.cs',
+    'LiquidSimulation.MultiContainer.cs',
     'LiquidSimulation.Debug.cs',
     'LiquidContainerLayout.cs',
     'FunnelGeometry.cs',
