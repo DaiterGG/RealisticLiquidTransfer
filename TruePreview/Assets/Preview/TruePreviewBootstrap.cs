@@ -35,6 +35,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
+    private const float GlowfruitSequenceDurationSeconds = 3f;
+    private const int GlowfruitSequenceMilliliters = 10;
     private static readonly LiquidPreset[] GameRegistryLiquids =
     {
         new LiquidPreset("water", "Water", new Color32(117, 209, 255, 255)),
@@ -419,12 +421,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private RectTransform contentRoot;
     private RectTransform simulationRoot;
     private RectTransform[] containerTransforms;
+    private Image[] containerDisplayImages;
     private ContainerBoundaryData[] containerBoundaries;
     private ContainerRotationState[] containerRotationStates;
     private TruePreviewWallOverlay wallDebugOverlay;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private LiquidSimulation liquidSimulation;
+    private GlowfruitSequence[] glowfruitSequences;
     private Text receiverAmountText;
     private Text sourceAmountText;
     private Text thirdAmountText;
@@ -460,6 +464,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float dropSizeMultiplier = 1f;
 
     private float[] liquidAmounts = new float[2];
+
+    private sealed class GlowfruitSequence
+    {
+        internal float ElapsedSeconds;
+        internal int SpawnedMilliliters;
+        internal int SpriteStage;
+        internal bool Started;
+        internal bool Finished;
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void CreatePreview()
@@ -506,6 +519,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         HandleContainerInput();
         if (!paused)
         {
+            UpdateGlowfruitSequences(Time.unscaledDeltaTime);
             liquidSimulation.Tick(Time.unscaledDeltaTime);
         }
 
@@ -943,7 +957,23 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         containerTransforms = transformList.ToArray();
+        containerDisplayImages = new Image[containerTransforms.Length];
+        for (var index = 0; index < containerTransforms.Length; index++)
+        {
+            var displayTransform = containerTransforms[index].Find(
+                $"{containerTransforms[index].name}Display");
+            containerDisplayImages[index] = displayTransform
+                ? displayTransform.GetComponent<Image>()
+                : containerTransforms[index].GetComponent<Image>();
+        }
         containerBoundaries = boundaryList.ToArray();
+        glowfruitSequences = scenario.CircularSourceLayout
+            ? new GlowfruitSequence[containerTransforms.Length - 1]
+            : Array.Empty<GlowfruitSequence>();
+        for (var index = 0; index < glowfruitSequences.Length; index++)
+        {
+            glowfruitSequences[index] = new GlowfruitSequence();
+        }
         containerRotationStates = new ContainerRotationState[containerTransforms.Length];
         for (var index = 0; index < containerRotationStates.Length; index++)
         {
@@ -1547,33 +1577,28 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (Input.GetMouseButtonDown(1))
         {
             rotatingContainerIndex = -1;
-            if (eventSystem == null || !eventSystem.IsPointerOverGameObject())
+            var containerIndex = GetContainerAtPoint(pointer);
+            if (Scenarios[selectedScenarioIndex].CircularSourceLayout)
             {
-                var containerIndex = GetContainerAtPoint(pointer);
-                if (Scenarios[selectedScenarioIndex].CircularSourceLayout)
+                if (containerIndex > 0)
                 {
-                    if (containerIndex > 0)
-                    {
-                        liquidSimulation.TrySpawnLiquidDropInLowerHalf(
-                            containerIndex,
-                            "biochem",
-                            0.5f);
-                    }
+                    StartGlowfruitSequence(containerIndex);
                 }
-                else if (containerIndex >= 0)
-                {
-                    rotatingContainerIndex = containerIndex;
-                    var container = containerTransforms[rotatingContainerIndex];
-                    var boundary = containerBoundaries[rotatingContainerIndex];
-                    rotationController.Begin(
-                        container,
-                        pointer,
-                        boundary.WallCenterlinePoints,
-                        GetOpeningEdge(boundary, -1f),
-                        GetOpeningEdge(boundary, 1f),
-                        containerRotationStates[rotatingContainerIndex]);
-                    container.SetAsLastSibling();
-                }
+            }
+            else if ((eventSystem == null || !eventSystem.IsPointerOverGameObject())
+                && containerIndex >= 0)
+            {
+                rotatingContainerIndex = containerIndex;
+                var container = containerTransforms[rotatingContainerIndex];
+                var boundary = containerBoundaries[rotatingContainerIndex];
+                rotationController.Begin(
+                    container,
+                    pointer,
+                    boundary.WallCenterlinePoints,
+                    GetOpeningEdge(boundary, -1f),
+                    GetOpeningEdge(boundary, 1f),
+                    containerRotationStates[rotatingContainerIndex]);
+                container.SetAsLastSibling();
             }
         }
 
@@ -1619,6 +1644,102 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             leftPressPendingUntilRightReleased = false;
         }
 
+    }
+
+    private void StartGlowfruitSequence(int containerIndex)
+    {
+        var sourceIndex = containerIndex - 1;
+        if ((uint)sourceIndex >= glowfruitSequences.Length)
+        {
+            return;
+        }
+
+        var sequence = glowfruitSequences[sourceIndex];
+        if (sequence.Started || sequence.Finished)
+        {
+            return;
+        }
+
+        sequence.Started = true;
+        if (TrySpawnGlowfruitMilliliter(containerIndex))
+        {
+            sequence.SpawnedMilliliters++;
+        }
+    }
+
+    private void UpdateGlowfruitSequences(float deltaTime)
+    {
+        for (var sourceIndex = 0; sourceIndex < glowfruitSequences.Length; sourceIndex++)
+        {
+            var sequence = glowfruitSequences[sourceIndex];
+            if (!sequence.Started || sequence.Finished)
+            {
+                continue;
+            }
+
+            sequence.ElapsedSeconds = Mathf.Min(
+                GlowfruitSequenceDurationSeconds,
+                sequence.ElapsedSeconds + deltaTime);
+            var spriteStage = Mathf.Min(2, Mathf.FloorToInt(sequence.ElapsedSeconds));
+            if (spriteStage > sequence.SpriteStage)
+            {
+                sequence.SpriteStage = spriteStage;
+                SetGlowfruitSequenceSprite(sourceIndex, spriteStage);
+            }
+
+            var dropsDue = sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds
+                ? GlowfruitSequenceMilliliters
+                : Mathf.FloorToInt(
+                    sequence.ElapsedSeconds
+                        * GlowfruitSequenceMilliliters
+                        / GlowfruitSequenceDurationSeconds);
+            while (sequence.SpawnedMilliliters < dropsDue)
+            {
+                if (!TrySpawnGlowfruitMilliliter(sourceIndex + 1))
+                {
+                    break;
+                }
+
+                sequence.SpawnedMilliliters++;
+            }
+
+            if (sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds)
+            {
+                if (sequence.SpawnedMilliliters < GlowfruitSequenceMilliliters)
+                {
+                    Debug.LogWarning(
+                        $"[TruePreview] Fruit {sourceIndex + 1} completed its secretion "
+                        + $"after spawning {sequence.SpawnedMilliliters} of "
+                        + $"{GlowfruitSequenceMilliliters} ml.");
+                }
+
+                sequence.Finished = true;
+            }
+        }
+    }
+
+    private bool TrySpawnGlowfruitMilliliter(int containerIndex)
+    {
+        if (liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+                containerIndex,
+                "biochem",
+                1f))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private void SetGlowfruitSequenceSprite(int sourceIndex, int spriteStage)
+    {
+        var sprite = LoadContainerSprite(spriteStage == 1 ? "glow2" : "glow3");
+        var displayImage = containerDisplayImages[sourceIndex + 1];
+        displayImage.sprite = GetDisplayContainerSprite(sprite);
+        if (displayImage.rectTransform != containerTransforms[sourceIndex + 1])
+        {
+            displayImage.rectTransform.sizeDelta = displayImage.sprite.rect.size;
+        }
     }
 
     private void BeginLeftContainerDrag(Vector2 pointer, EventSystem eventSystem)
@@ -1738,7 +1859,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             == ScenarioPlacement.SingleAngledContainer;
         var hasAdditionalSources = scenario.CircularSourceLayout;
         controlsHelpText.text = scenario.CircularSourceLayout
-            ? "Left-drag: move     Right-click fruit: spawn 0.5 ml Biochem     Scroll: zoom     R: reset     Space: pause     B: walls"
+            ? "Left-drag: move     Right-click fruit: 10 ml over 3s (once)     Scroll: zoom     R: reset     Space: pause     B: walls"
             : "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause     B: walls";
         var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName)
             || hasAdditionalSources;
