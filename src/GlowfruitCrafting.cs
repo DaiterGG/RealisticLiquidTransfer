@@ -32,16 +32,26 @@ internal static class GlowfruitCraftingPatch
         }
 
         var manager = MinigameBase.main;
-        var glowfruits = FindEligibleGlowfruits(__instance.body, recipe.items[0]);
+        var outputContainer = FindBiochemOutputContainer(
+            __instance.body,
+            recipe.result.resultCondition,
+            out var containerFruitLimit);
+        if (outputContainer && containerFruitLimit == 0)
+        {
+            __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
+            return false;
+        }
+
+        var glowfruits = FindEligibleGlowfruits(
+            __instance.body,
+            recipe.items[0],
+            outputContainer ? containerFruitLimit : MaximumGlowfruitCount);
         if (glowfruits.Count == 0)
         {
             return true;
         }
 
         var session = glowfruits.ToArray();
-        var outputContainer = FindBiochemOutputContainer(
-            __instance.body,
-            session.Length * recipe.result.resultCondition);
         var minigame = new LiquidTransferMinigame(
             session.Length,
             outputContainer,
@@ -144,13 +154,18 @@ internal static class GlowfruitCraftingPatch
         return fruits;
     }
 
-    private static WaterContainerItem FindBiochemOutputContainer(Body body, float requiredSpace)
+    private static WaterContainerItem FindBiochemOutputContainer(
+        Body body,
+        float liquidPerFruit,
+        out int maximumFruitCount)
     {
+        maximumFruitCount = 0;
         if (!body)
         {
             return null;
         }
 
+        WaterContainerItem containerWithoutEnoughSpace = null;
         foreach (var item in body.GetAllItemsThorough())
         {
             if (!item
@@ -164,16 +179,33 @@ internal static class GlowfruitCraftingPatch
                     StringComparison.Ordinal)
                 || container.stack[0].amount <= 0f
                 || float.IsNaN(container.stack[0].amount)
-                || float.IsInfinity(container.stack[0].amount)
-                || container.SpaceLeft < requiredSpace)
+                || float.IsInfinity(container.stack[0].amount))
             {
                 continue;
             }
 
-            return container;
+            if (!containerWithoutEnoughSpace)
+            {
+                containerWithoutEnoughSpace = container;
+            }
+
+            var spaceLeft = container.SpaceLeft;
+            if (float.IsNaN(spaceLeft) || spaceLeft <= 0f)
+            {
+                continue;
+            }
+
+            maximumFruitCount = float.IsInfinity(spaceLeft)
+                || spaceLeft >= liquidPerFruit * MaximumGlowfruitCount
+                ? MaximumGlowfruitCount
+                : Mathf.FloorToInt(spaceLeft / liquidPerFruit);
+            if (maximumFruitCount > 0)
+            {
+                return container;
+            }
         }
 
-        return null;
+        return containerWithoutEnoughSpace;
     }
 
     private static void AddCandidates(
