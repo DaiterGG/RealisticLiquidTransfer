@@ -63,7 +63,7 @@ internal sealed class LiquidTransferAudioController
     private int nextFruitAudioClipIndex = FruitAudioClipCount;
     private readonly AudioSource impactAudioSource;
     private readonly AudioSource fillAudioSource;
-    private readonly AudioSource fruitAudioSource;
+    private AudioSource fruitAudioSource;
     private readonly AudioLowPassFilter fillAudioLowPassFilter;
     private readonly AudioClip fillAudioClip;
     private readonly AudioSource[] splashAudioSources =
@@ -140,14 +140,6 @@ internal sealed class LiquidTransferAudioController
         fillAudioSource.dopplerLevel = 0f;
         fillAudioLowPassFilter = fillAudioObject.AddComponent<AudioLowPassFilter>();
         fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
-        var fruitAudioObject = new GameObject("FruitTriggerAudioSource");
-        fruitAudioObject.transform.SetParent(parent, false);
-        fruitAudioSource = fruitAudioObject.AddComponent<AudioSource>();
-        fruitAudioSource.playOnAwake = false;
-        fruitAudioSource.loop = false;
-        fruitAudioSource.spatialBlend = 0f;
-        fruitAudioSource.volume = 1f;
-        fruitAudioSource.dopplerLevel = 0f;
         if (LiquidShaderAssets.TryGetAudioClip(FillAudioAddress, out fillAudioClip))
         {
             fillAudioSource.clip = fillAudioClip;
@@ -226,7 +218,7 @@ internal sealed class LiquidTransferAudioController
 
     internal void PlayFruitTriggerSound()
     {
-        if (liquidSoundsVolume <= 0f || fruitAudioSource.isPlaying)
+        if (liquidSoundsVolume <= 0f || (fruitAudioSource && fruitAudioSource.isPlaying))
         {
             return;
         }
@@ -252,9 +244,28 @@ internal sealed class LiquidTransferAudioController
         }
 
         nextFruitAudioClipIndex++;
+        fruitAudioSource = GetOrCreateFruitAudioSource();
         fruitAudioSource.clip = clip;
         fruitAudioSource.volume = liquidSoundsVolume;
         fruitAudioSource.Play();
+    }
+
+    private AudioSource GetOrCreateFruitAudioSource()
+    {
+        if (fruitAudioSource)
+        {
+            return fruitAudioSource;
+        }
+
+        var fruitAudioObject = new GameObject("FruitTriggerAudioSource");
+        fruitAudioObject.transform.SetParent(parent, false);
+        fruitAudioSource = fruitAudioObject.AddComponent<AudioSource>();
+        fruitAudioSource.playOnAwake = false;
+        fruitAudioSource.loop = false;
+        fruitAudioSource.spatialBlend = 0f;
+        fruitAudioSource.volume = 1f;
+        fruitAudioSource.dopplerLevel = 0f;
+        return fruitAudioSource;
     }
 
     private void ShuffleFruitAudioClipOrder()
