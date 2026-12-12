@@ -448,6 +448,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
     private Text dropSizeMultiplierValueText;
+    private UnityEngine.UI.Slider dropSizeMultiplierSlider;
     private Button pauseButton;
     private Button surfaceShaderButton;
     private Button wallDebugButton;
@@ -468,7 +469,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
-    private float dropSizeMultiplier = 1f;
+    private float dropSizeMultiplier = LiquidSimulation.GlowfruitDropRadiusMultiplier;
 
     private float[] liquidAmounts = new float[2];
 
@@ -1108,7 +1109,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
         liquidAmounts = new float[containerTransforms.Length];
         liquidSimulation.ConfigureForMinigame(false);
-        liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
+        if (scenario.CircularSourceLayout)
+        {
+            liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
+        }
+
+        if (dropSizeMultiplierSlider)
+        {
+            dropSizeMultiplierSlider.interactable = scenario.CircularSourceLayout;
+        }
         liquidSimulation.ApplyMoldVisualSettings(
             moldRingWidthVariation,
             moldCircleCoverage);
@@ -2959,7 +2968,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateText(
             parent,
             "DropSizeMultiplierLabel",
-            "Drop size relative to containers",
+            "Glowfruit drop size",
             15,
             new Color(0.76f, 0.84f, 0.9f),
             new Vector2(0f, groupCenter + 28f),
@@ -2977,15 +2986,16 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         var savedValue = PlayerPrefs.GetFloat(
             DropSizeMultiplierPreference,
-            DropSizeSliderValueFromMultiplier(1f));
-        var slider = CreateSliderControl(
+            DropSizeSliderValueFromMultiplier(
+                LiquidSimulation.GlowfruitDropRadiusMultiplier));
+        dropSizeMultiplierSlider = CreateSliderControl(
             parent,
             "DropSizeMultiplierSlider",
             groupCenter - 20f,
             DropSizeSliderMaximum,
             savedValue,
             OnDropSizeMultiplierSliderChanged);
-        SetDropSizeMultiplierSliderValue(slider.value, false);
+        SetDropSizeMultiplierSliderValue(dropSizeMultiplierSlider.value, false);
         CreateText(
             parent,
             "DropSizeMultiplierRange",
@@ -3005,7 +3015,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void SetDropSizeMultiplierSliderValue(float sliderValue, bool savePreference)
     {
         dropSizeMultiplier = DropSizeMultiplierFromSliderValue(sliderValue);
-        liquidSimulation?.SetDropRadiusMultiplier(dropSizeMultiplier);
+        if (liquidSimulation != null
+            && Scenarios[selectedScenarioIndex].CircularSourceLayout)
+        {
+            liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
+        }
         if (savePreference)
         {
             PlayerPrefs.SetFloat(DropSizeMultiplierPreference, sliderValue);
