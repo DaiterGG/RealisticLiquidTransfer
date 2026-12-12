@@ -11,12 +11,14 @@ internal static class ModSprites
     private const string DefaultContainerName = "default";
     private const string ReferenceSpriteName = "coffee";
     private const byte MinimumVisibleAlpha = 32;
+    private const byte GlowfruitDisplayMinimumVisibleAlpha = 8;
     private const float FunnelWorldPixelsPerUnit = 10f;
     private static readonly Dictionary<string, Sprite> ContainerSprites =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
     private static Sprite defaultContainer;
     private static Sprite funnelWorldSprite;
+    private static Sprite glowfruitDisplaySprite;
 
     internal static void Load()
     {
@@ -116,6 +118,15 @@ internal static class ModSprites
             $"No container sprite resource matched '{originalSpriteName ?? "null"}' "
             + $"or capacity default '{capacitySpriteName}.png'; using {DefaultContainerName}.png.");
         return defaultContainer;
+    }
+
+    internal static Sprite GetContainerDisplaySprite(Sprite sprite)
+    {
+        return sprite
+            && string.Equals(sprite.name, "glow1", StringComparison.OrdinalIgnoreCase)
+            && glowfruitDisplaySprite
+                ? glowfruitDisplaySprite
+                : sprite;
     }
 
     internal static Sprite ResolveContainerSprite(string originalSpriteName, float capacity)
@@ -227,6 +238,12 @@ internal static class ModSprites
 
     internal static void Unload()
     {
+        if (glowfruitDisplaySprite)
+        {
+            UnityEngine.Object.Destroy(glowfruitDisplaySprite);
+            glowfruitDisplaySprite = null;
+        }
+
         if (funnelWorldSprite)
         {
             UnityEngine.Object.Destroy(funnelWorldSprite);
@@ -638,10 +655,12 @@ internal static class ModSprites
             throw new InvalidDataException($"Embedded sprite resource '{resourceName}' is not a valid PNG.");
         }
 
+        var pixels = texture.GetPixels32();
         if (!TryFindVisiblePixelBounds(
-                texture.GetPixels32(),
+                pixels,
                 texture.width,
                 texture.height,
+                MinimumVisibleAlpha,
                 out var visibleBounds))
         {
             UnityEngine.Object.Destroy(texture);
@@ -656,7 +675,34 @@ internal static class ModSprites
             new Rect(visibleBounds.x, visibleBounds.y, visibleBounds.width, visibleBounds.height),
             new Vector2(0.5f, 0.5f),
             100f);
-        sprite.name = Path.GetFileNameWithoutExtension(resourceName.Substring(ResourcePrefix.Length));
+        var spriteName =
+            Path.GetFileNameWithoutExtension(resourceName.Substring(ResourcePrefix.Length));
+        sprite.name = spriteName;
+        if (string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+            && TryFindVisiblePixelBounds(
+                pixels,
+                texture.width,
+                texture.height,
+                GlowfruitDisplayMinimumVisibleAlpha,
+                out var glowfruitDisplayBounds))
+        {
+            glowfruitDisplayBounds = ExpandBoundsSymmetrically(
+                visibleBounds,
+                glowfruitDisplayBounds,
+                texture.width,
+                texture.height);
+            glowfruitDisplaySprite = Sprite.Create(
+                texture,
+                new Rect(
+                    glowfruitDisplayBounds.x,
+                    glowfruitDisplayBounds.y,
+                    glowfruitDisplayBounds.width,
+                    glowfruitDisplayBounds.height),
+                new Vector2(0.5f, 0.5f),
+                100f);
+            glowfruitDisplaySprite.name = $"{spriteName}-display";
+        }
+
         return sprite;
     }
 
@@ -673,6 +719,7 @@ internal static class ModSprites
         Color32[] pixels,
         int width,
         int height,
+        byte minimumAlpha,
         out RectInt bounds)
     {
         var minimumX = width;
@@ -685,7 +732,7 @@ internal static class ModSprites
             var rowStart = y * width;
             for (var x = 0; x < width; x++)
             {
-                if (pixels[rowStart + x].a < MinimumVisibleAlpha)
+                if (pixels[rowStart + x].a < minimumAlpha)
                 {
                     continue;
                 }
@@ -709,6 +756,29 @@ internal static class ModSprites
             maximumX - minimumX + 1,
             maximumY - minimumY + 1);
         return true;
+    }
+
+    private static RectInt ExpandBoundsSymmetrically(
+        RectInt originalBounds,
+        RectInt expandedBounds,
+        int textureWidth,
+        int textureHeight)
+    {
+        var horizontalPadding = Math.Max(
+            originalBounds.xMin - expandedBounds.xMin,
+            expandedBounds.xMax - originalBounds.xMax);
+        var verticalPadding = Math.Max(
+            originalBounds.yMin - expandedBounds.yMin,
+            expandedBounds.yMax - originalBounds.yMax);
+        var minimumX = Math.Max(0, originalBounds.xMin - horizontalPadding);
+        var minimumY = Math.Max(0, originalBounds.yMin - verticalPadding);
+        var maximumX = Math.Min(textureWidth, originalBounds.xMax + horizontalPadding);
+        var maximumY = Math.Min(textureHeight, originalBounds.yMax + verticalPadding);
+        return new RectInt(
+            minimumX,
+            minimumY,
+            maximumX - minimumX,
+            maximumY - minimumY);
     }
 
     private static void FindRuns(

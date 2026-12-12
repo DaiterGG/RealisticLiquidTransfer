@@ -192,13 +192,14 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         var image = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image))
             .GetComponent<Image>();
+        var displaySprite = ModSprites.GetContainerDisplaySprite(sprite);
         var rect = image.rectTransform;
         rect.SetParent(parent, false);
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
         rect.anchoredPosition = position;
-        rect.sizeDelta = new Vector2(sprite.rect.width, sprite.rect.height);
+        rect.sizeDelta = sprite.rect.size;
         rect.localRotation = Quaternion.Euler(0f, 0f, rotation);
         var containerScale = LiquidContainerLayout.ContainerScale
             * (isSyringe ? SyringeContainerScaleMultiplier : 1f);
@@ -207,6 +208,24 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         image.sprite = sprite;
         image.preserveAspect = false;
         image.raycastTarget = true;
+        if (displaySprite != sprite)
+        {
+            image.color = Color.clear;
+            var displayImage = new GameObject(
+                $"{name}Display",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image)).GetComponent<Image>();
+            var displayRect = displayImage.rectTransform;
+            displayRect.SetParent(rect, false);
+            displayRect.anchorMin = new Vector2(0.5f, 0.5f);
+            displayRect.anchorMax = new Vector2(0.5f, 0.5f);
+            displayRect.pivot = new Vector2(0.5f, 0.5f);
+            displayRect.sizeDelta = displaySprite.rect.size;
+            displayImage.sprite = displaySprite;
+            displayImage.preserveAspect = false;
+            displayImage.raycastTarget = false;
+        }
 
         var hasBoundary = ModSprites.TryGetPrecomputedBoundary(sprite, out var boundary);
         var hasOpening = hasBoundary && boundary.HasOpening;

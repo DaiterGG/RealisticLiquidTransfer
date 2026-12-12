@@ -404,6 +404,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private static readonly Dictionary<string, Sprite> ContainerSpriteCache =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Sprite> DisplayContainerSpriteCache =
+        new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
     private Canvas canvas;
     private RectTransform contentRoot;
@@ -527,6 +529,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         ContainerSpriteCache.Clear();
+        foreach (var sprite in DisplayContainerSpriteCache.Values)
+        {
+            if (sprite)
+            {
+                Destroy(sprite);
+            }
+        }
+
+        DisplayContainerSpriteCache.Clear();
     }
 
     private void CreateUi()
@@ -1059,6 +1070,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         bool renderSimpleSquare = false)
     {
         var area = EstimateArea(boundary.WallCenterlinePoints);
+        var displaySprite = renderSimpleSquare
+            ? null
+            : GetDisplayContainerSprite(sprite);
         if (!LiquidContainerLayout.TryGetAreaScaledScale(
                 capacity,
                 ReferenceCapacity,
@@ -1105,6 +1119,24 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         else
         {
             container.rectTransform.sizeDelta = sprite.rect.size;
+            if (displaySprite != sprite)
+            {
+                container.color = Color.clear;
+                var displayImage = new GameObject(
+                    $"{objectName}Display",
+                    typeof(RectTransform),
+                    typeof(CanvasRenderer),
+                    typeof(Image)).GetComponent<Image>();
+                var displayRect = displayImage.rectTransform;
+                displayRect.SetParent(container.rectTransform, false);
+                displayRect.anchorMin = new Vector2(0.5f, 0.5f);
+                displayRect.anchorMax = new Vector2(0.5f, 0.5f);
+                displayRect.pivot = new Vector2(0.5f, 0.5f);
+                displayRect.sizeDelta = displaySprite.rect.size;
+                displayImage.sprite = displaySprite;
+                displayImage.preserveAspect = false;
+                displayImage.raycastTarget = false;
+            }
         }
 
         container.rectTransform.localScale = Vector3.one * scale;
@@ -2036,6 +2068,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 pixels,
                 texture.width,
                 texture.height,
+                32,
                 out var visibleBounds))
         {
             throw new System.InvalidOperationException(
@@ -2053,13 +2086,51 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceSprite.pixelsPerUnit);
         sprite.name = sourceSprite.name;
         ContainerSpriteCache[spriteName] = sprite;
+        if (string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+            && TryFindVisiblePixelBounds(
+                pixels,
+                texture.width,
+                texture.height,
+                8,
+                out var displayBounds))
+        {
+            displayBounds = ExpandBoundsSymmetrically(
+                visibleBounds,
+                displayBounds,
+                texture.width,
+                texture.height);
+            var displaySprite = Sprite.Create(
+                texture,
+                new Rect(
+                    displayBounds.x,
+                    displayBounds.y,
+                    displayBounds.width,
+                    displayBounds.height),
+                new Vector2(0.5f, 0.5f),
+                sourceSprite.pixelsPerUnit);
+            displaySprite.name = $"{sourceSprite.name}-display";
+            DisplayContainerSpriteCache[spriteName] = displaySprite;
+        }
+
         return sprite;
+    }
+
+    private static Sprite GetDisplayContainerSprite(Sprite geometrySprite)
+    {
+        return geometrySprite
+            && DisplayContainerSpriteCache.TryGetValue(
+                geometrySprite.name,
+                out var displaySprite)
+            && displaySprite
+                ? displaySprite
+                : geometrySprite;
     }
 
     private static bool TryFindVisiblePixelBounds(
         Color32[] pixels,
         int width,
         int height,
+        byte minimumAlpha,
         out RectInt bounds)
     {
         var minimumX = width;
@@ -2071,7 +2142,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             var rowStart = y * width;
             for (var x = 0; x < width; x++)
             {
-                if (pixels[rowStart + x].a < 32)
+                if (pixels[rowStart + x].a < minimumAlpha)
                 {
                     continue;
                 }
@@ -2095,6 +2166,29 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             maximumX - minimumX + 1,
             maximumY - minimumY + 1);
         return true;
+    }
+
+    private static RectInt ExpandBoundsSymmetrically(
+        RectInt originalBounds,
+        RectInt expandedBounds,
+        int textureWidth,
+        int textureHeight)
+    {
+        var horizontalPadding = Mathf.Max(
+            originalBounds.xMin - expandedBounds.xMin,
+            expandedBounds.xMax - originalBounds.xMax);
+        var verticalPadding = Mathf.Max(
+            originalBounds.yMin - expandedBounds.yMin,
+            expandedBounds.yMax - originalBounds.yMax);
+        var minimumX = Mathf.Max(0, originalBounds.xMin - horizontalPadding);
+        var minimumY = Mathf.Max(0, originalBounds.yMin - verticalPadding);
+        var maximumX = Mathf.Min(textureWidth, originalBounds.xMax + horizontalPadding);
+        var maximumY = Mathf.Min(textureHeight, originalBounds.yMax + verticalPadding);
+        return new RectInt(
+            minimumX,
+            minimumY,
+            maximumX - minimumX,
+            maximumY - minimumY);
     }
 
     private static ContainerBoundaryData GetBoundary(string spriteName)
