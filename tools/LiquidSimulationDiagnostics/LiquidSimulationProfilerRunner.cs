@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using UnityEditor;
@@ -32,6 +33,7 @@ namespace RealisticLiquidTransfer
                 var diagnosticLogPath = GetArgument("-diagnosticLog");
                 var profilePath = GetArgument("-profileCapture");
                 var durationArgument = GetArgument("-durationSeconds");
+                var bottleMoveDistanceArgument = GetArgument("-bottleMoveDistance");
                 if (string.IsNullOrWhiteSpace(repositoryRoot)
                     || string.IsNullOrWhiteSpace(diagnosticLogPath)
                     || string.IsNullOrWhiteSpace(profilePath))
@@ -51,6 +53,26 @@ namespace RealisticLiquidTransfer
                         $"Duration must be between 1 and {MaximumSimulationDurationSeconds} seconds.");
                 }
 
+                var bottleMoveDistance = BottleMoveDistance;
+                if (!string.IsNullOrWhiteSpace(bottleMoveDistanceArgument)
+                    && (!float.TryParse(
+                            bottleMoveDistanceArgument,
+                            NumberStyles.Float,
+                            CultureInfo.InvariantCulture,
+                            out bottleMoveDistance)
+                        || bottleMoveDistance <= 0f
+                        || float.IsNaN(bottleMoveDistance)
+                        || float.IsInfinity(bottleMoveDistance)))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(bottleMoveDistanceArgument),
+                        "Bottle movement distance must be a finite positive number.");
+                }
+
+                var emptyBottle = HasArgument("-emptyBottle");
+                var expectedDropCount = emptyBottle ? 0 : DropCount;
+                var expectedLiquidUnits = expectedDropCount * 2;
+                var expectedBottleAmount = emptyBottle ? 0f : BottleLiquidAmount;
                 if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
                     || !GeneratedContainerBoundaryCatalog.TryGet("waterbottle", out var bottleBoundary)
                     || !receiverBoundary.HasOpening
@@ -84,7 +106,7 @@ namespace RealisticLiquidTransfer
                 var bottleSize = LoadVisibleSpriteSize(
                     Path.Combine(repositoryRoot, "resources", "sprites", "containers", "waterbottle.png"));
                 var receiver = CreateContainer(root, "EmptyCoffeeReceiver", receiverSize);
-                var bottle = CreateContainer(root, "WaterBottleWith200Drops", bottleSize);
+                var bottle = CreateContainer(root, "WaterBottle", bottleSize);
                 var moveBottleLeft = HasArgument("-moveBottle");
 
                 if (!LiquidContainerLayout.TryGetAreaScaledScale(
@@ -113,13 +135,15 @@ namespace RealisticLiquidTransfer
                 root.localScale = Vector3.one
                     * LiquidContainerLayout.GetFitScale(screen, root, receiver, bottle);
 
-                var waterProfile = new[]
-                {
-                    new LiquidProfileEntry(
-                        "water",
-                        BottleLiquidAmount,
-                        new Color(0.16f, 0.5f, 0.95f))
-                };
+                var waterProfile = emptyBottle
+                    ? Array.Empty<LiquidProfileEntry>()
+                    : new[]
+                    {
+                        new LiquidProfileEntry(
+                            "water",
+                            BottleLiquidAmount,
+                            new Color(0.16f, 0.5f, 0.95f))
+                    };
                 var simulation = new LiquidSimulation(
                     root,
                     receiver,
@@ -129,7 +153,7 @@ namespace RealisticLiquidTransfer
                     bottleBoundary.WallCenterlinePoints,
                     WaterBottleCapacity,
                     0f,
-                    BottleLiquidAmount,
+                    expectedBottleAmount,
                     Array.Empty<LiquidProfileEntry>(),
                     waterProfile,
                     LiquidSimulation.DefaultPackingTenths / 100f,
@@ -138,12 +162,13 @@ namespace RealisticLiquidTransfer
 
                 var seededDrops = simulation.CaptureDropSnapshots().Length;
                 var initialContainerUnits = simulation.GetInitialContainerDropCount(1);
-                if (seededDrops != DropCount
-                    || initialContainerUnits != LiquidUnitCount
-                    || simulation.Count != LiquidUnitCount)
+                if (seededDrops != expectedDropCount
+                    || initialContainerUnits != expectedLiquidUnits
+                    || simulation.Count != expectedLiquidUnits)
                 {
                     throw new InvalidOperationException(
-                        $"Expected {DropCount} seeded drops and {LiquidUnitCount} liquid units; "
+                        $"Expected {expectedDropCount} seeded drops and "
+                        + $"{expectedLiquidUnits} liquid units; "
                         + $"found {seededDrops} drops, {initialContainerUnits} initial container units, "
                         + $"and {simulation.Count} total liquid units.");
                 }
@@ -182,7 +207,7 @@ namespace RealisticLiquidTransfer
                         {
                             bottle.anchoredPosition = initialBottlePosition
                                 + Vector2.left
-                                * (BottleMoveDistance * (update + 1f) / updateCount);
+                                * (bottleMoveDistance * (update + 1f) / updateCount);
                         }
 
                         simulation.Tick(updateDeltaTime);
@@ -196,10 +221,10 @@ namespace RealisticLiquidTransfer
                 var remainingUnits = simulation.Count;
                 var receiverAmount = simulation.GetContainerLiquidAmount(0);
                 var bottleAmount = simulation.GetContainerLiquidAmount(1);
-                if (remainingUnits != LiquidUnitCount)
+                if (remainingUnits != expectedLiquidUnits)
                 {
                     throw new InvalidOperationException(
-                        $"Simulation changed liquid unit count: expected {LiquidUnitCount}, "
+                        $"Simulation changed liquid unit count: expected {expectedLiquidUnits}, "
                         + $"found {remainingUnits}; receiver={receiverAmount:F3}ml, "
                         + $"bottle={bottleAmount:F3}ml.");
                 }
@@ -207,30 +232,30 @@ namespace RealisticLiquidTransfer
                 if (moveBottleLeft)
                 {
                     var totalContainerAmount = receiverAmount + bottleAmount;
-                    if (Mathf.Abs(totalContainerAmount - BottleLiquidAmount) > 0.001f)
+                    if (Mathf.Abs(totalContainerAmount - expectedBottleAmount) > 0.001f)
                     {
                         throw new InvalidOperationException(
                             $"Bottle movement changed liquid accounting: expected "
-                            + $"{BottleLiquidAmount:F3}ml across containers, found "
+                            + $"{expectedBottleAmount:F3}ml across containers, found "
                             + $"{totalContainerAmount:F3}ml (receiver={receiverAmount:F3}ml, "
                             + $"bottle={bottleAmount:F3}ml).");
                     }
 
                     WriteDiagnosticLog(
                         diagnosticLogPath,
-                        $"PASS: dragged the bottle {BottleMoveDistance:F1} units left over "
+                        $"PASS: dragged the bottle {bottleMoveDistance:F1} units left over "
                         + $"{durationSeconds:F1} simulated seconds ({updateCount} updates); "
-                        + $"{seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
+                        + $"{seededDrops} water drops ({expectedBottleAmount:F0}ml) remained "
                         + $"accounted for (receiver={receiverAmount:F3}ml, "
                         + $"bottle={bottleAmount:F3}ml).");
                     Debug.Log(
-                        $"PASS: profiled a slow leftward 200-drop bottle drag over "
+                        $"PASS: profiled a leftward bottle drag over "
                         + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
                 }
                 else
                 {
                     if (Mathf.Abs(receiverAmount) > 0.001f
-                        || Mathf.Abs(bottleAmount - BottleLiquidAmount) > 0.001f)
+                        || Mathf.Abs(bottleAmount - expectedBottleAmount) > 0.001f)
                     {
                         throw new InvalidOperationException(
                             $"Idle simulation changed liquid accounting: units={remainingUnits}, "
@@ -239,11 +264,11 @@ namespace RealisticLiquidTransfer
 
                     WriteDiagnosticLog(
                         diagnosticLogPath,
-                        $"PASS: {seededDrops} water drops ({BottleLiquidAmount:F0}ml) remained "
+                        $"PASS: {seededDrops} water drops ({expectedBottleAmount:F0}ml) remained "
                         + $"in the stationary bottle for {durationSeconds:F1} simulated "
                         + $"seconds ({updateCount} updates).");
                     Debug.Log(
-                        $"PASS: profiled an idle 200-drop bottle run for "
+                        $"PASS: profiled an idle bottle run for "
                         + $"{durationSeconds} second(s): {profilePaths.Count} capture segment(s).");
                 }
             }
