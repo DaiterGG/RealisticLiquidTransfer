@@ -236,6 +236,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     referenceArea,
                     "glow1");
             }
+
+            var glowfruitScale = LiquidSimulation.GlowfruitContainerScaleMultiplier;
+            sourceContainer.Transform.localScale *= glowfruitScale;
+            foreach (var glowfruitContainer in additionalGlowfruitContainers)
+            {
+                glowfruitContainer.Transform.localScale *= glowfruitScale;
+            }
         }
         if (drainOnly)
         {

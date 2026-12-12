@@ -811,6 +811,16 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         receiverTransform.localScale *= scenario.ReceiverScaleMultiplier;
 
+        if (scenario.CircularSourceLayout)
+        {
+            var glowfruitScale = LiquidSimulation.GlowfruitContainerScaleMultiplier;
+            sourceTransform.localScale *= glowfruitScale;
+            foreach (var glowfruitTransform in additionalSourceTransforms)
+            {
+                glowfruitTransform.localScale *= glowfruitScale;
+            }
+        }
+
         if (isSingleAngledContainer)
         {
             var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
