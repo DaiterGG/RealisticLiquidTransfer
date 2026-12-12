@@ -256,6 +256,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (glowfruitCraftCommit != null)
             {
+                receivingContainer.Transform.localScale *=
+                    LiquidContainerLayout.GlowfruitCupScaleMultiplier;
                 PositionGlowfruitCraftContainers();
             }
             else if (cerealParticleContainer != null)

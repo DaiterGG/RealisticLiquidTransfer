@@ -24,7 +24,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const string MoldCircleCoveragePreference =
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
     private const string DropSizeMultiplierPreference =
-        "RealisticLiquidTransfer.TruePreview.DropSizeMultiplierSlider";
+        "RealisticLiquidTransfer.TruePreview.DropSizeMultiplierSlider.v2";
     private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
     private const float DropSizeSliderMaximum = 1000f;
@@ -349,6 +349,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             0f,
             Biochem,
             additionalSourceCount: fruitCount - 1,
+            receiverScaleMultiplier: LiquidContainerLayout.GlowfruitCupScaleMultiplier,
             circularSourceLayout: true);
     }
 

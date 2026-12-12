@@ -5,6 +5,7 @@ namespace RealisticLiquidTransfer;
 internal static class LiquidContainerLayout
 {
     internal const float ContainerScale = 4f;
+    internal const float GlowfruitCupScaleMultiplier = 0.5f;
     internal const float ContainerGap = 40f;
     internal const float ScreenPadding = 40f;
 
