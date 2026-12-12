@@ -1018,11 +1018,22 @@ internal static class QolCraftingCompatibility
         internal Recipe Recipe { get; }
         internal int RequestedAmount { get; }
         internal bool MinigameAttempted { get; set; }
+        internal bool MultiplayerPlan { get; set; }
+        internal bool InitialNativeCraftBlocked { get; set; }
+        internal bool FinalStepMinigameStarted { get; set; }
+        internal bool FinalStepAccepted { get; set; }
     }
 
     private static MethodInfo patchedRunner;
+    private static MethodInfo patchedNativeCraftRequest;
     private static MethodInfo failedRunner;
+    private static MethodInfo failedNativeCraftRequest;
+    private static PropertyInfo multiplayerCraftRunningProperty;
+    private static object nativeCraftAcceptedState;
+    private static object nativeCraftDeniedState;
     private static bool warnedMissingRunner;
+    private static bool warnedMissingNativeCraftRequest;
+    private static bool warnedRunnerStateFailure;
     private static PlayerCamera markedCamera;
     private static int markedFrame = -1;
     private static PendingCerealCraft pendingCerealCraft;
@@ -1048,28 +1059,74 @@ internal static class QolCraftingCompatibility
             return;
         }
 
-        if (target == patchedRunner || target == failedRunner)
+        var nativeRequest = FindNativeCraftRequest();
+        if (nativeRequest == null)
+        {
+            if (!warnedMissingNativeCraftRequest)
+            {
+                warnedMissingNativeCraftRequest = true;
+                Plugin.ReportWarning(
+                    "QoL Unknown's multiplayer native craft request could not be located; "
+                    + "host cereal intermediate crafting compatibility is unavailable.");
+            }
+
+            return;
+        }
+
+        if (target == patchedRunner && nativeRequest == patchedNativeCraftRequest)
+        {
+            return;
+        }
+
+        if (target == failedRunner || nativeRequest == failedNativeCraftRequest)
         {
             return;
         }
 
         try
         {
+            var stateType = nativeRequest.ReturnType;
+            if (!stateType.IsEnum)
+            {
+                throw new InvalidOperationException(
+                    $"QoL native craft request returned unexpected type '{stateType.FullName}'.");
+            }
+
+            nativeCraftAcceptedState = Enum.Parse(stateType, "Accepted");
+            nativeCraftDeniedState = Enum.Parse(stateType, "Denied");
+            multiplayerCraftRunningProperty = target.DeclaringType?.GetProperty(
+                "IsMultiplayerCraftRunning",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (multiplayerCraftRunningProperty?.PropertyType != typeof(bool))
+            {
+                throw new MissingMemberException(
+                    target.DeclaringType?.FullName,
+                    "IsMultiplayerCraftRunning");
+            }
+
             var guard = typeof(QolCraftingCompatibility).GetMethod(
                 nameof(GuardCraftRunner),
                 BindingFlags.NonPublic | BindingFlags.Static);
             var cleanup = typeof(QolCraftingCompatibility).GetMethod(
                 nameof(CleanupCraftRunner),
                 BindingFlags.NonPublic | BindingFlags.Static);
+            var interceptRequest = typeof(QolCraftingCompatibility).GetMethod(
+                nameof(InterceptMultiplayerNativeCraftRequest),
+                BindingFlags.NonPublic | BindingFlags.Static);
             harmony.Patch(
                 target,
                 prefix: new HarmonyMethod(guard),
                 finalizer: new HarmonyMethod(cleanup));
+            harmony.Patch(
+                nativeRequest,
+                prefix: new HarmonyMethod(interceptRequest));
             patchedRunner = target;
+            patchedNativeCraftRequest = nativeRequest;
         }
         catch (Exception exception)
         {
             failedRunner = target;
+            failedNativeCraftRequest = nativeRequest;
             Plugin.ReportError(
                 $"Could not install QoL Unknown cereal-crafting compatibility: {exception}");
         }
@@ -1084,7 +1141,9 @@ internal static class QolCraftingCompatibility
     internal static bool TryInterceptFinalCerealRecipe(Recipe recipe)
     {
         var pending = pendingCerealCraft;
-        if (pending == null || !ReferenceEquals(recipe, pending.Recipe))
+        if (pending == null
+            || pending.MultiplayerPlan
+            || !ReferenceEquals(recipe, pending.Recipe))
         {
             return false;
         }
@@ -1115,6 +1174,42 @@ internal static class QolCraftingCompatibility
         return true;
     }
 
+    internal static bool ShouldBlockNativeCerealCraft(PlayerCamera camera)
+    {
+        var pending = pendingCerealCraft;
+        return pending != null
+            && pending.MultiplayerPlan
+            && camera == pending.Camera
+            && !pending.InitialNativeCraftBlocked
+            && CerealCraftingPatch.IsCerealCraftSelected(camera)
+            && BlockInitialNativeCerealCraft(pending);
+    }
+
+    internal static void Tick()
+    {
+        var pending = pendingCerealCraft;
+        if (pending == null
+            || !pending.MultiplayerPlan
+            || IsMultiplayerCraftRunning())
+        {
+            return;
+        }
+
+        Plugin.LogDiagnostic("QoL multiplayer cereal plan ended; clearing pending final-recipe state.");
+        pendingCerealCraft = null;
+    }
+
+    private static bool BlockInitialNativeCerealCraft(PendingCerealCraft pending)
+    {
+        pending.InitialNativeCraftBlocked = true;
+        if (!IsMultiplayerCraftRunning() && pendingCerealCraft == pending)
+        {
+            pendingCerealCraft = null;
+        }
+
+        return true;
+    }
+
     private static MethodInfo FindCraftRunner()
     {
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
@@ -1139,6 +1234,87 @@ internal static class QolCraftingCompatibility
         }
 
         return null;
+    }
+
+    private static MethodInfo FindNativeCraftRequest()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var compatType = assembly.GetType("QoL_Unknown.MultiplayerCompat", false);
+            var method = compatType?.GetMethod(
+                "RequestNativeCraft",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                null,
+                new[] { typeof(PlayerCamera), typeof(Recipe) },
+                null);
+            if (method != null)
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool InterceptMultiplayerNativeCraftRequest(
+        PlayerCamera camera,
+        Recipe recipe,
+        ref object __result)
+    {
+        var pending = pendingCerealCraft;
+        if (pending == null
+            || !pending.MultiplayerPlan
+            || camera != pending.Camera
+            || !ReferenceEquals(recipe, pending.Recipe))
+        {
+            return true;
+        }
+
+        if (!pending.FinalStepMinigameStarted)
+        {
+            pending.FinalStepMinigameStarted = true;
+            var started = CerealCraftingPatch.TryStartCerealCraftingMinigame(
+                pending.Camera,
+                pending.Recipe,
+                pending.RequestedAmount);
+            Plugin.LogDiagnostic(
+                $"QoL multiplayer final cereal request intercepted: minigameStarted={started}.");
+            if (!started)
+            {
+                Plugin.ReportWarning(
+                    "QoL's multiplayer cereal plan reached its final recipe, but the minigame could not start.");
+                pending.FinalStepAccepted = false;
+                __result = nativeCraftDeniedState;
+                return false;
+            }
+
+            pending.FinalStepAccepted = true;
+        }
+
+        __result = pending.FinalStepAccepted
+            ? nativeCraftAcceptedState
+            : nativeCraftDeniedState;
+        Plugin.LogDiagnostic(
+            $"QoL multiplayer final cereal request completed: accepted={pending.FinalStepAccepted}.");
+        return false;
+    }
+
+    private static bool IsMultiplayerCraftRunning()
+    {
+        try
+        {
+            return multiplayerCraftRunningProperty?.GetValue(null, null) is bool running && running;
+        }
+        catch (Exception exception)
+        {
+            if (!warnedRunnerStateFailure)
+            {
+                warnedRunnerStateFailure = true;
+                Plugin.ReportWarning($"Could not inspect QoL's multiplayer craft state: {exception}");
+            }
+
+            return false;
+        }
     }
 
     private static bool GuardCraftRunner(
@@ -1189,6 +1365,8 @@ internal static class QolCraftingCompatibility
             camera,
             selectedRecipe,
             GetPlanRequestedAmount(plan, camera.selectedRecipe));
+        request.MultiplayerPlan =
+            route == TransferCommitRoute.Client || route == TransferCommitRoute.Host;
         pendingCerealCraft = request;
         __state = request;
         Plugin.LogDiagnostic(
@@ -1244,7 +1422,10 @@ internal static class QolCraftingCompatibility
     {
         if (__state is PendingCerealCraft request && pendingCerealCraft == request)
         {
-            pendingCerealCraft = null;
+            if (!request.MultiplayerPlan)
+            {
+                pendingCerealCraft = null;
+            }
         }
 
         return __exception;

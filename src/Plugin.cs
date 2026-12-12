@@ -61,6 +61,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
+        QolCraftingCompatibility.Tick();
         if (UnityEngine.Time.unscaledTime < nextMultiplayerBridgeCheck)
         {
             return;

@@ -216,11 +216,18 @@ internal static class MultiplayerTransferBridge
         }
     }
 
-    private static bool PreventPrematureNativeCerealCraft()
+    private static bool PreventPrematureNativeCerealCraft(PlayerCamera cam)
     {
         if (nativeCerealCraftSubmissionDepth > 0)
         {
             return true;
+        }
+
+        if (QolCraftingCompatibility.ShouldBlockNativeCerealCraft(cam))
+        {
+            Plugin.LogDiagnostic(
+                "Blocked Together.CraftCommit.TryClick for the final cereal recipe while QoL runs its craft plan.");
+            return false;
         }
 
         if (!MinigameBase.main
