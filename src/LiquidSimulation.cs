@@ -89,9 +89,8 @@ internal sealed partial class LiquidSimulation
     private Vector2[] velocities = new Vector2[MaximumDrops];
     private int[] dropIds = new int[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
-    // Radius cache invariant: dropRadii[i] == GetDropRadiusForVolume(dropVolumes[i]).
-    // Route every volume write through SetDropVolume; if dropRadius changes at runtime,
-    // recalculate the cached radius for every active drop as well.
+    // Drop radii normally follow integer volume; fixed-amount spawned drops can be smaller.
+    // Route every volume write through SetDropVolume to refresh the cached radius.
     private float[] dropRadii = new float[MaximumDrops];
     private byte[] containerMemberships = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
@@ -667,7 +666,7 @@ internal sealed partial class LiquidSimulation
         }
 
         var maximumLowerHalfY = Mathf.Lerp(minimum.y, maximum.y, 0.5f);
-        var radius = GetDropRadiusForVolume(volume);
+        var radius = dropRadius * Mathf.Sqrt(amount);
         for (var attempt = 0; attempt < 64; attempt++)
         {
             var position = new Vector2(
@@ -694,6 +693,7 @@ internal sealed partial class LiquidSimulation
                 return false;
             }
 
+            dropRadii[previousCount] = radius;
             Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
             liquidTypeDeltaBuffer[typeIndex] = amount;
             containerAmountState.Update(

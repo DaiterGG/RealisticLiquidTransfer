@@ -27,7 +27,7 @@ internal sealed partial class LiquidSimulation
     private readonly List<LiquidBubbleGraphic> cerealBackGraphics = new List<LiquidBubbleGraphic>();
     private readonly List<LiquidBubbleGraphic> cerealGraphics = new List<LiquidBubbleGraphic>();
     private readonly Vector2[] surfaceDropPositions = new Vector2[MaximumDrops];
-    private readonly byte[] surfaceDropVolumes = new byte[MaximumDrops];
+    private readonly float[] surfaceDropRadii = new float[MaximumDrops];
     private readonly Vector4[] surfaceDropColors = new Vector4[MaximumDrops];
     private readonly Dictionary<int, BubbleMotionState> bubbleMotionStates =
         new Dictionary<int, BubbleMotionState>();
@@ -981,7 +981,7 @@ internal sealed partial class LiquidSimulation
             }
 
             surfaceDropPositions[surfaceDropCount] = densitySwapVisualPositions[drop];
-            surfaceDropVolumes[surfaceDropCount] = dropVolumes[drop];
+            surfaceDropRadii[surfaceDropCount] = dropRadii[drop] * 0.88f;
             surfaceDropColors[surfaceDropCount] = dropColors[drop];
             surfaceDropCount++;
         }
@@ -995,11 +995,10 @@ internal sealed partial class LiquidSimulation
             var length = Mathf.Clamp(surfaceDropCount - start, 0, DropsPerGraphic);
             individualDropGraphics[i].SetDrops(
                 surfaceDropPositions,
-                surfaceDropVolumes,
+                surfaceDropRadii,
                 surfaceDropColors,
                 start,
                 length,
-                dropRadius * 0.88f,
                 screenCenter);
         }
     }
@@ -1566,25 +1565,22 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
     private Vector2 localOffset;
     private int start;
     private int count;
-    private float radius;
-    private byte[] volumes;
+    private float[] radii;
     private Vector4[] colors;
 
     internal void SetDrops(
         Vector2[] dropPositions,
-        byte[] dropVolumes,
+        float[] dropRadii,
         Vector4[] dropColors,
         int first,
         int length,
-        float dropRadius,
         Vector2 offset)
     {
         positions = dropPositions;
-        volumes = dropVolumes;
+        radii = dropRadii;
         colors = dropColors;
         start = first;
         count = length;
-        radius = dropRadius;
         localOffset = offset;
         SetVerticesDirty();
     }
@@ -1592,7 +1588,7 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
     protected override void OnPopulateMesh(VertexHelper vertexHelper)
     {
         vertexHelper.Clear();
-        if (positions == null || count <= 0)
+        if (positions == null || radii == null || count <= 0)
         {
             return;
         }
@@ -1601,7 +1597,7 @@ internal sealed class LiquidDropGraphic : MaskableGraphic
         {
             var dropIndex = start + drop;
             var center = positions[dropIndex] - localOffset;
-            var dropRadius = radius * Mathf.Sqrt(Mathf.Max(1, volumes[start + drop]));
+            var dropRadius = radii[dropIndex];
             var dropColor = colors[start + drop];
             AddDropCircle(vertexHelper, center, dropRadius, dropColor);
         }
