@@ -32,7 +32,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MaximumDropSizeMultiplier = 10f;
     private const float DefaultMoldRingVariationSliderValue = 0f;
     private const float DefaultMoldCircleCoverageSliderValue = 250f;
-    private const float MinimumZoomFactor = 0.1f;
+    private const float MinimumZoomFactor = 0.5f;
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private static readonly LiquidPreset[] GameRegistryLiquids =
@@ -901,7 +901,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 contentRoot,
                 simulationRoot,
                 visibleContainers.ToArray());
+        zoomFactor = PreviewScaleFromSliderValue(
+            PlayerPrefs.GetFloat(
+                PreviewScalePreference,
+                PreviewScaleToSliderValue(1f)));
         simulationRoot.localScale = Vector3.one * EffectiveScale;
+        UpdatePreviewScaleControls();
 
         var funnelWallHalfWidth = 0f;
         var funnelWallPoints = scenario.UsesFunnelWalls
@@ -1653,10 +1658,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             MinimumZoomFactor,
             MaximumZoomFactor);
         simulationRoot.localScale = Vector3.one * EffectiveScale;
-        UpdatePreviewScaleControls();
         PlayerPrefs.SetFloat(
             PreviewScalePreference,
             PreviewScaleToSliderValue(zoomFactor));
+        UpdatePreviewScaleControls();
     }
 
     private bool WouldOverlapOtherContainer(int movingIndex)
@@ -2608,7 +2613,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateText(
             parent,
             "PreviewScaleRange",
-            "10%  -  400%",
+            "50%  -  400%",
             12,
             new Color(0.63f, 0.76f, 0.84f),
             new Vector2(0f, groupCenter - 42f),

@@ -12,6 +12,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private const float CerealCraftBowlScale = 0.7f;
+    private const float GlowfruitSequenceDurationSeconds = 3f;
+    private const int GlowfruitSequenceMilliliters = 10;
     private static int glowfruitLayoutSequence;
     private Image handImage;
     private Text controlsText;
@@ -28,6 +30,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float[] currentContainerInflowAmounts;
     private float[] currentContainerLiquidAmounts;
     private ContainerVisual[] interactiveContainers;
+    private GlowfruitBiochemSequence[] glowfruitSequences;
     private bool warnedMissingSimulation;
     private bool loggedFirstUpdate;
     private float fitScale;
@@ -36,6 +39,15 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private float[] finalSimulatedLiquidAmounts;
     private float[] targetLiquidAmounts;
     private float[] unreturnedLiquidByType;
+
+    private sealed class GlowfruitBiochemSequence
+    {
+        internal float ElapsedSeconds;
+        internal int SpawnedMilliliters;
+        internal int SpriteStage;
+        internal bool Started;
+        internal bool Finished;
+    }
 
     public override HandSpriteType HandType()
     {
@@ -112,7 +124,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (glowfruitCraftCommit != null)
         {
             controlsText.text =
-                "Pour Biochem into the coffee cup | Right-click fruit for 0.5 ml drops | Esc: craft";
+                "Pour Biochem into the coffee cup | Right-click fruit for 10 ml / 3s | Esc: craft";
         }
         else if (customCraftCommit != null)
         {
@@ -266,6 +278,14 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             interactiveContainers = cerealParticleContainer != null
                 ? new[] { receivingContainer, sourceContainer, cerealParticleContainer }
                 : new[] { receivingContainer, sourceContainer };
+        }
+        if (glowfruitCraftCommit != null)
+        {
+            glowfruitSequences = new GlowfruitBiochemSequence[glowfruitBiochemLiquidIds.Length];
+            for (var index = 0; index < glowfruitSequences.Length; index++)
+            {
+                glowfruitSequences[index] = new GlowfruitBiochemSequence();
+            }
         }
 
         handImage = game.handTransform.GetComponent<Image>();
@@ -761,7 +781,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             if (glowfruitCraftCommit != null)
             {
                 leftPressPendingUntilRightReleased = false;
-                SpawnGlowfruitBiochemDrop(uiCasts);
+                StartGlowfruitBiochemSequence(uiCasts);
             }
             else if (!GetFunnelUnderPointer(uiCasts, pointerPosition))
             {
@@ -840,11 +860,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         UpdateDebugContainerLines();
+        UpdateGlowfruitBiochemSequences(Time.unscaledDeltaTime);
         liquidSimulation.Tick(Time.unscaledDeltaTime);
         TrackGlowfruitCraftUsage();
     }
 
-    private void SpawnGlowfruitBiochemDrop(List<RaycastResult> uiCasts)
+    private void StartGlowfruitBiochemSequence(List<RaycastResult> uiCasts)
     {
         var container = GetContainerUnderPointer(uiCasts);
         if (container == null || container == receivingContainer)
@@ -858,15 +879,103 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             return;
         }
 
-        liquidSimulation.TrySpawnLiquidDropInLowerHalf(
-            containerIndex,
-            glowfruitBiochemLiquidIds[containerIndex - 1],
-            0.5f);
+        var sourceIndex = containerIndex - 1;
+        if (glowfruitSequences == null || sourceIndex >= glowfruitSequences.Length)
+        {
+            return;
+        }
+
+        var sequence = glowfruitSequences[sourceIndex];
+        if (sequence.Started || sequence.Finished)
+        {
+            return;
+        }
+
+        sequence.Started = true;
+    }
+
+    private void UpdateGlowfruitBiochemSequences(float deltaTime)
+    {
+        if (glowfruitSequences == null || liquidSimulation == null)
+        {
+            return;
+        }
+
+        for (var sourceIndex = 0; sourceIndex < glowfruitSequences.Length; sourceIndex++)
+        {
+            var sequence = glowfruitSequences[sourceIndex];
+            if (!sequence.Started || sequence.Finished)
+            {
+                continue;
+            }
+
+            sequence.ElapsedSeconds = Mathf.Min(
+                GlowfruitSequenceDurationSeconds,
+                sequence.ElapsedSeconds + deltaTime);
+            var spriteStage = Mathf.Min(
+                2,
+                Mathf.FloorToInt(sequence.ElapsedSeconds));
+            if (spriteStage > sequence.SpriteStage)
+            {
+                sequence.SpriteStage = spriteStage;
+                SetGlowfruitSequenceSprite(sourceIndex, spriteStage);
+            }
+
+            var dropsDue = sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds
+                ? GlowfruitSequenceMilliliters
+                : Mathf.FloorToInt(
+                    sequence.ElapsedSeconds
+                        * GlowfruitSequenceMilliliters
+                        / GlowfruitSequenceDurationSeconds);
+            while (sequence.SpawnedMilliliters < dropsDue)
+            {
+                if (!TrySpawnGlowfruitBiochemMilliliter(sourceIndex))
+                {
+                    break;
+                }
+
+                sequence.SpawnedMilliliters++;
+            }
+
+            if (sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds)
+            {
+                if (sequence.SpawnedMilliliters < GlowfruitSequenceMilliliters)
+                {
+                    Plugin.LogWarning(
+                        $"Glowfruit source {sourceIndex + 1} completed its sequence after spawning "
+                        + $"{sequence.SpawnedMilliliters} of {GlowfruitSequenceMilliliters} ml.");
+                }
+
+                sequence.Finished = true;
+            }
+        }
+    }
+
+    private void SetGlowfruitSequenceSprite(int sourceIndex, int spriteStage)
+    {
+        var spriteName = spriteStage == 1
+            ? "glow2"
+            : "glow3";
+        var sprite = ModSprites.GetContainer(spriteName, secondOriginalContainerCapacity);
+        interactiveContainers[sourceIndex + 1].SetDisplaySprite(sprite);
+    }
+
+    private bool TrySpawnGlowfruitBiochemMilliliter(int sourceIndex)
+    {
+        if (!liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+                sourceIndex + 1,
+                glowfruitBiochemLiquidIds[sourceIndex],
+                1f))
+        {
+            return false;
+        }
+
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowAmounts(currentContainerInflowAmounts);
         liquidTransferAudio.UpdateFill(
             currentContainerInflowAmounts,
             currentContainerLiquidAmounts);
+        return true;
     }
 
     private void FinishOnEscape()

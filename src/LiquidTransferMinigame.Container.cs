@@ -193,6 +193,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var image = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image))
             .GetComponent<Image>();
         var displaySprite = ModSprites.GetContainerDisplaySprite(sprite);
+        Image displayImage = null;
         var rect = image.rectTransform;
         rect.SetParent(parent, false);
         rect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -211,7 +212,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (displaySprite != sprite)
         {
             image.color = Color.clear;
-            var displayImage = new GameObject(
+            displayImage = new GameObject(
                 $"{name}Display",
                 typeof(RectTransform),
                 typeof(CanvasRenderer),
@@ -259,7 +260,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 openingPosition,
                 openingWidth);
             interiorWallPoints = generatedInteriorWalls.Length == 0
-            sprite.name,
                 ? boundary.InnerWallPoints
                 : CombineInteriorWalls(generatedInteriorWalls, boundary.InnerWallPoints);
             if (centerWallPoints.Length < 2)
@@ -270,6 +270,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         return new ContainerVisual(
             rect,
+            displayImage,
+            sprite.name,
             openingPosition,
             openingLeft,
             openingRight,
@@ -554,9 +556,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     }
     private sealed class ContainerVisual
     {
-            string spriteName,
         internal ContainerVisual(
             RectTransform transform,
+            Image displayImage,
+            string spriteName,
             Vector2 openingCenterPoint,
             Vector2 leftOpeningPoint,
             Vector2 rightOpeningPoint,
@@ -565,9 +568,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2[][] interiorWallPoints,
             bool isSyringe,
             SyringeGeometry geometry)
-            SpriteName = spriteName;
         {
             Transform = transform;
+            DisplayImage = displayImage;
+            SpriteName = spriteName;
             OpeningCenterPoint = openingCenterPoint;
             LeftOpeningPoint = leftOpeningPoint;
             RightOpeningPoint = rightOpeningPoint;
@@ -577,9 +581,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             IsSyringe = isSyringe;
             Geometry = geometry;
         }
-        internal string SpriteName { get; }
 
         internal RectTransform Transform { get; }
+        internal Image DisplayImage { get; }
+        internal string SpriteName { get; }
         internal Vector2 OpeningCenterPoint { get; }
         internal Vector2 LeftOpeningPoint { get; }
         internal Vector2 RightOpeningPoint { get; }
@@ -589,5 +594,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         internal bool IsSyringe { get; }
         internal SyringeGeometry Geometry { get; }
         internal ContainerRotationState RotationState { get; } = new ContainerRotationState();
+
+        internal void SetDisplaySprite(Sprite sprite)
+        {
+            if (DisplayImage)
+            {
+                var displaySprite = ModSprites.GetContainerDisplaySprite(sprite);
+                DisplayImage.sprite = displaySprite;
+                DisplayImage.rectTransform.sizeDelta = displaySprite.rect.size;
+                return;
+            }
+
+            Transform.GetComponent<Image>().sprite = sprite;
+        }
     }
 }
