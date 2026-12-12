@@ -578,22 +578,28 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             0f,
             -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
         var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
+        var random = new System.Random(unchecked(
+            System.Environment.TickCount
+                ^ Time.frameCount
+                ^ (++glowfruitLayoutSequence * 397)));
+        InitializeGlowfruitOrientations(sources, random);
         var sourceWidths = new float[sources.Length];
         var sourceHeights = new float[sources.Length];
         var sourceHalfHeight = 0f;
         for (var index = 0; index < sources.Length; index++)
         {
+            var rotation = sources[index].localEulerAngles.z * Mathf.Deg2Rad;
+            var width = sources[index].rect.width * Mathf.Abs(sources[index].localScale.x);
+            var height = sources[index].rect.height * Mathf.Abs(sources[index].localScale.y);
             sourceWidths[index] =
-                sources[index].rect.width * Mathf.Abs(sources[index].localScale.x);
+                Mathf.Abs(Mathf.Cos(rotation)) * width
+                + Mathf.Abs(Mathf.Sin(rotation)) * height;
             sourceHeights[index] =
-                sources[index].rect.height * Mathf.Abs(sources[index].localScale.y);
+                Mathf.Abs(Mathf.Sin(rotation)) * width
+                + Mathf.Abs(Mathf.Cos(rotation)) * height;
             sourceHalfHeight = Mathf.Max(sourceHalfHeight, sourceHeights[index] * 0.5f);
         }
 
-        var random = new System.Random(unchecked(
-            System.Environment.TickCount
-                ^ Time.frameCount
-                ^ (++glowfruitLayoutSequence * 397)));
         var phase = (float)random.NextDouble() * Mathf.PI * 2f;
         var angles = new float[sources.Length];
         for (var index = 0; index < sources.Length; index++)
@@ -633,6 +639,36 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             sources[index].anchoredPosition = new Vector2(
                 Mathf.Cos(angles[index]) * circleRadius,
                 circleCenterY + Mathf.Sin(angles[index]) * circleRadius);
+        }
+    }
+
+    private static void InitializeGlowfruitOrientations(
+        RectTransform[] sources,
+        System.Random random)
+    {
+        var sourceIndices = new int[sources.Length];
+        for (var index = 0; index < sourceIndices.Length; index++)
+        {
+            sourceIndices[index] = index;
+            sources[index].localRotation = Quaternion.Euler(
+                0f,
+                0f,
+                (float)random.NextDouble() * 10f);
+        }
+
+        for (var index = sourceIndices.Length - 1; index > 0; index--)
+        {
+            var swapIndex = random.Next(index + 1);
+            (sourceIndices[index], sourceIndices[swapIndex]) =
+                (sourceIndices[swapIndex], sourceIndices[index]);
+        }
+
+        for (var index = 0; index < sourceIndices.Length / 2; index++)
+        {
+            var source = sources[sourceIndices[index]];
+            var scale = source.localScale;
+            scale.x = -Mathf.Abs(scale.x);
+            source.localScale = scale;
         }
     }
 
