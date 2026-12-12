@@ -341,7 +341,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             $"Glowfruit -> Biochem ({fruitCount} fruit{(fruitCount == 1 ? string.Empty : "s")})",
             $"Right-click a fruit to spawn Biochem drops, then pour them into the coffee cup.",
             "coffee",
-            fruitCount * 10f,
+            200f,
             0f,
             Biochem,
             "glow1",
