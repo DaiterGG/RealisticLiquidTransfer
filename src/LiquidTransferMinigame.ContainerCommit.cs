@@ -206,7 +206,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         sourceGameContainer = null;
         receivingDrainPlan = CreateDrainPlan(null);
         sourceDrainPlan = CreateDrainPlan(null);
-        firstOriginalContainerSpriteName = "bowlofcereal";
+        firstOriginalContainerSpriteName = "coffee";
         secondOriginalContainerSpriteName = "glow1";
         firstOriginalContainerCapacity = glowfruitCount * GlowfruitCraftOutputMl;
         secondOriginalContainerCapacity = GlowfruitCraftOutputMl;

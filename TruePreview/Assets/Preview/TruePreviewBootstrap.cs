@@ -185,19 +185,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             thirdCapacity: 500f,
             thirdAmount: 120f,
             thirdLiquid: Oil),
-        new PreviewScenario(
-            "glowfruit-biochem-crafting",
-            "Glowfruit -> Biochem",
-            "Pour simulated Glowfruit from up to five Glow1 containers into the bowl.",
-            "bowlofcereal",
-            50f,
-            0f,
-            Biochem,
-            "glow1",
-            10f,
-            10f,
-            Glowfruit,
-            additionalSourceCount: 4),
+        CreateGlowfruitCraftScenario(1),
+        CreateGlowfruitCraftScenario(2),
+        CreateGlowfruitCraftScenario(3),
+        CreateGlowfruitCraftScenario(4),
+        CreateGlowfruitCraftScenario(5),
         new PreviewScenario(
             "milk-water-bowl",
             "Milk + cereal into bowl",
@@ -334,6 +326,24 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     };
     private static readonly PreviewScenario[] Scenarios = BuildScenarios();
 
+    private static PreviewScenario CreateGlowfruitCraftScenario(int fruitCount)
+    {
+        return new PreviewScenario(
+            $"glowfruit-biochem-{fruitCount}",
+            $"Glowfruit -> Biochem ({fruitCount} fruit{(fruitCount == 1 ? string.Empty : "s")})",
+            $"Pour simulated Glowfruit from {fruitCount} Glow1 container{(fruitCount == 1 ? string.Empty : "s")} into the coffee cup.",
+            "coffee",
+            fruitCount * 10f,
+            0f,
+            Biochem,
+            "glow1",
+            10f,
+            10f,
+            Glowfruit,
+            additionalSourceCount: fruitCount - 1,
+            circularSourceLayout: true);
+    }
+
     private static PreviewScenario[] BuildScenarios()
     {
         var pairCount = (GameRegistryLiquids.Length + 1) / 2;
@@ -430,6 +440,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Vector2 heldOffset;
     private Vector2 lastContentSize;
     private int selectedScenarioIndex;
+    private int scenarioLayoutSequence;
     private bool paused;
     private bool surfaceShaderRequested = true;
     private bool wallDebugVisible = true;
@@ -791,18 +802,20 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 - sourceOpening;
             LiquidContainerLayout.AlignContainerCenterY(receiverTransform, sourceTransform);
         }
-        else if (scenario.AdditionalSourceCount > 0)
+        else if (scenario.CircularSourceLayout)
         {
-            var rowContainers = new RectTransform[additionalSourceTransforms.Length + 2];
-            rowContainers[0] = receiverTransform;
-            rowContainers[1] = sourceTransform;
+            var glowfruitSources = new RectTransform[additionalSourceTransforms.Length + 1];
+            glowfruitSources[0] = sourceTransform;
             Array.Copy(
                 additionalSourceTransforms,
                 0,
-                rowContainers,
-                2,
+                glowfruitSources,
+                1,
                 additionalSourceTransforms.Length);
-            PositionContainersInRow(rowContainers);
+            PositionGlowfruitSourcesInCircle(
+                receiverTransform,
+                glowfruitSources,
+                CreateScenarioLayoutRandom());
         }
         else if (scenario.Placement == ScenarioPlacement.ThreeContainersAroundReceiver)
         {
@@ -1109,20 +1122,54 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             center.anchoredPosition.y);
     }
 
-    private static void PositionContainersInRow(RectTransform[] containers)
+    private System.Random CreateScenarioLayoutRandom()
     {
-        var totalWidth = LiquidContainerLayout.ContainerGap * Mathf.Max(0, containers.Length - 1);
-        foreach (var container in containers)
+        var seed = unchecked(
+            Environment.TickCount
+                ^ (++scenarioLayoutSequence * 397)
+                ^ selectedScenarioIndex);
+        return new System.Random(seed);
+    }
+
+    private static void PositionGlowfruitSourcesInCircle(
+        RectTransform receiver,
+        RectTransform[] sources,
+        System.Random random)
+    {
+        var receiverHeight = receiver.rect.height * Mathf.Abs(receiver.localScale.y);
+        receiver.anchoredPosition = new Vector2(
+            0f,
+            -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
+        var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
+        var sourceDiameter = 0f;
+        var sourceHalfHeight = 0f;
+        foreach (var source in sources)
         {
-            totalWidth += container.rect.width * Mathf.Abs(container.localScale.x);
+            var width = source.rect.width * Mathf.Abs(source.localScale.x);
+            var height = source.rect.height * Mathf.Abs(source.localScale.y);
+            sourceDiameter = Mathf.Max(sourceDiameter, Mathf.Max(width, height));
+            sourceHalfHeight = Mathf.Max(sourceHalfHeight, height * 0.5f);
         }
 
-        var positionX = -totalWidth * 0.5f;
-        foreach (var container in containers)
+        var circleRadius = sources.Length == 1
+            ? 0f
+            : Mathf.Max(sourceDiameter * 1.45f, LiquidContainerLayout.ContainerGap * 2f);
+        var circleCenterY = receiverTop
+            + LiquidContainerLayout.ContainerGap
+            + circleRadius
+            + sourceHalfHeight;
+        var phase = (float)random.NextDouble() * Mathf.PI * 2f;
+        for (var index = 0; index < sources.Length; index++)
         {
-            var width = container.rect.width * Mathf.Abs(container.localScale.x);
-            container.anchoredPosition = new Vector2(positionX + width * 0.5f, 0f);
-            positionX += width + LiquidContainerLayout.ContainerGap;
+            var angle = phase
+                + Mathf.PI * 2f * index / sources.Length
+                + ((float)random.NextDouble() - 0.5f) * 0.28f;
+            var radius = circleRadius == 0f
+                ? 0f
+                : circleRadius * (0.9f + (float)random.NextDouble() * 0.2f);
+            sources[index].anchoredPosition = new Vector2(
+                Mathf.Cos(angle) * radius,
+                circleCenterY + Mathf.Sin(angle) * radius);
         }
     }
 
@@ -1549,7 +1596,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var scenario = Scenarios[selectedScenarioIndex];
         var isSingleAngledContainer = scenario.Placement
             == ScenarioPlacement.SingleAngledContainer;
-        var hasAdditionalSources = scenario.AdditionalSourceCount > 0;
+        var hasAdditionalSources = scenario.CircularSourceLayout;
         var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName)
             || hasAdditionalSources;
         receiverAmountText.rectTransform.anchoredPosition = hasThirdContainer
@@ -2702,7 +2749,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             LiquidPreset thirdLiquid = default(LiquidPreset),
             float receiverScaleMultiplier = 1f,
             float thirdAmountDisplayMultiplier = 1f,
-            int additionalSourceCount = 0)
+            int additionalSourceCount = 0,
+            bool circularSourceLayout = false)
         {
             Id = id;
             Name = name;
@@ -2736,6 +2784,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ReceiverScaleMultiplier = receiverScaleMultiplier;
             ThirdAmountDisplayMultiplier = thirdAmountDisplayMultiplier;
             AdditionalSourceCount = additionalSourceCount;
+            CircularSourceLayout = circularSourceLayout;
         }
 
         internal string Id { get; }
@@ -2770,6 +2819,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal float ReceiverScaleMultiplier { get; }
         internal float ThirdAmountDisplayMultiplier { get; }
         internal int AdditionalSourceCount { get; }
+        internal bool CircularSourceLayout { get; }
     }
 
     private enum ScenarioPlacement

@@ -12,6 +12,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private const float CerealCraftBowlScale = 0.7f;
+    private static int glowfruitLayoutSequence;
     private Image handImage;
     private Text controlsText;
     partial void InitializeDebugOptions();
@@ -552,33 +553,54 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private void PositionGlowfruitCraftContainers()
     {
-        var containers = new ContainerVisual[glowfruitLiquidIds.Length + 1];
-        containers[0] = receivingContainer;
-        containers[1] = sourceContainer;
+        var sources = new RectTransform[glowfruitLiquidIds.Length];
+        sources[0] = sourceContainer.Transform;
         System.Array.Copy(
             additionalGlowfruitContainers,
             0,
-            containers,
-            2,
+            sources,
+            1,
             additionalGlowfruitContainers.Length);
-        var totalWidth = 0f;
-        foreach (var container in containers)
+
+        var receiver = receivingContainer.Transform;
+        var receiverHeight = receiver.rect.height * Mathf.Abs(receiver.localScale.y);
+        receiver.anchoredPosition = new Vector2(
+            0f,
+            -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
+        var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
+        var sourceDiameter = 0f;
+        var sourceHalfHeight = 0f;
+        foreach (var source in sources)
         {
-            totalWidth += container.Transform.rect.width * Mathf.Abs(container.Transform.localScale.x);
+            var width = source.rect.width * Mathf.Abs(source.localScale.x);
+            var height = source.rect.height * Mathf.Abs(source.localScale.y);
+            sourceDiameter = Mathf.Max(sourceDiameter, Mathf.Max(width, height));
+            sourceHalfHeight = Mathf.Max(sourceHalfHeight, height * 0.5f);
         }
 
-        totalWidth += LiquidContainerLayout.ContainerGap * Mathf.Max(0, containers.Length - 1);
-        var positionX = -totalWidth * 0.5f;
-        for (var index = 0; index < containers.Length; index++)
+        var circleRadius = sources.Length == 1
+            ? 0f
+            : Mathf.Max(sourceDiameter * 1.45f, LiquidContainerLayout.ContainerGap * 2f);
+        var circleCenterY = receiverTop
+            + LiquidContainerLayout.ContainerGap
+            + circleRadius
+            + sourceHalfHeight;
+        var random = new System.Random(unchecked(
+            System.Environment.TickCount
+                ^ Time.frameCount
+                ^ (++glowfruitLayoutSequence * 397)));
+        var phase = (float)random.NextDouble() * Mathf.PI * 2f;
+        for (var index = 0; index < sources.Length; index++)
         {
-            var container = containers[index];
-            var width = container.Transform.rect.width * Mathf.Abs(container.Transform.localScale.x);
-            container.Transform.anchoredPosition = new Vector2(positionX + width * 0.5f, 0f);
-            positionX += width;
-            if (index < containers.Length - 1)
-            {
-                positionX += LiquidContainerLayout.ContainerGap;
-            }
+            var angle = phase
+                + Mathf.PI * 2f * index / sources.Length
+                + ((float)random.NextDouble() - 0.5f) * 0.28f;
+            var radius = circleRadius == 0f
+                ? 0f
+                : circleRadius * (0.9f + (float)random.NextDouble() * 0.2f);
+            sources[index].anchoredPosition = new Vector2(
+                Mathf.Cos(angle) * radius,
+                circleCenterY + Mathf.Sin(angle) * radius);
         }
     }
 
