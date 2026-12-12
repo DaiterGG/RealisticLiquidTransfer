@@ -36,7 +36,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly string customCraftSecondaryLiquidId;
     private readonly float customCraftSecondaryLiquidAmount;
     private readonly System.Action<bool[]> glowfruitCraftCommit;
-    private readonly string[] glowfruitLiquidIds;
+    private readonly string[] glowfruitBiochemLiquidIds;
     private float simulatedCerealParticleAmount;
     private bool[] glowfruitUsedSources;
     private float[] glowfruitTrackingAmounts;
@@ -211,30 +211,19 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         firstOriginalContainerCapacity = glowfruitCount * GlowfruitCraftOutputMl;
         secondOriginalContainerCapacity = GlowfruitCraftOutputMl;
         firstOriginalContainerAmount = 0f;
-        secondOriginalContainerAmount = GlowfruitCraftOutputMl;
+        secondOriginalContainerAmount = 0f;
         firstOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
-        glowfruitLiquidIds = new string[glowfruitCount];
-        for (var index = 0; index < glowfruitLiquidIds.Length; index++)
+        glowfruitBiochemLiquidIds = new string[glowfruitCount];
+        for (var index = 0; index < glowfruitBiochemLiquidIds.Length; index++)
         {
-            glowfruitLiquidIds[index] =
-                $"{LiquidDensityCatalog.GlowfruitSimulationLiquidPrefix}{index}";
+            glowfruitBiochemLiquidIds[index] =
+                $"{LiquidDensityCatalog.GlowfruitBiochemSimulationLiquidPrefix}{index}";
         }
 
-        secondOriginalLiquidComposition = CreateGlowfruitProfile(glowfruitLiquidIds[0]);
+        secondOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
         glowfruitCraftCommit = craftCommit
             ?? throw new System.ArgumentNullException(nameof(craftCommit));
         glowfruitUsedSources = new bool[glowfruitCount];
-    }
-
-    private static LiquidProfileEntry[] CreateGlowfruitProfile(string liquidId)
-    {
-        return new[]
-        {
-            new LiquidProfileEntry(
-                liquidId,
-                GlowfruitCraftOutputMl,
-                new Color32(143, 255, 76, 255))
-        };
     }
 
     private void TrackGlowfruitCraftUsage()
@@ -248,9 +237,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         liquidSimulation.GetFinalSimulatedLiquidAmounts(glowfruitTrackingAmounts);
         var stride = liquidSimulation.LiquidTypeBufferLength;
-        for (var index = 0; index < glowfruitLiquidIds.Length; index++)
+        for (var index = 0; index < glowfruitBiochemLiquidIds.Length; index++)
         {
-            var liquidType = FindLiquidType(glowfruitLiquidIds[index]);
+            var liquidType = FindLiquidType(glowfruitBiochemLiquidIds[index]);
             if (liquidType >= 0
                 && GetSimulatedAmount(glowfruitTrackingAmounts, 0, liquidType, stride) > 0.001f)
             {

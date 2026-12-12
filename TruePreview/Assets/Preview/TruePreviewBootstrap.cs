@@ -110,10 +110,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly LiquidPreset Water = GetGameRegistryLiquid("water", "Water");
     private static readonly LiquidPreset Biochem =
         GetGameRegistryLiquid("biochem", "Biochem");
-    private static readonly LiquidPreset Glowfruit = new LiquidPreset(
-        "realliquidtransfer.glowfruit",
-        "Glowfruit",
-        new Color32(143, 255, 76, 255));
     private static readonly LiquidPreset Oil = GetGameRegistryLiquid("oil", "Oil");
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
@@ -331,15 +327,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return new PreviewScenario(
             $"glowfruit-biochem-{fruitCount}",
             $"Glowfruit -> Biochem ({fruitCount} fruit{(fruitCount == 1 ? string.Empty : "s")})",
-            $"Pour simulated Glowfruit from {fruitCount} Glow1 container{(fruitCount == 1 ? string.Empty : "s")} into the coffee cup.",
+            $"Right-click a fruit to spawn Biochem drops, then pour them into the coffee cup.",
             "coffee",
             fruitCount * 10f,
             0f,
             Biochem,
             "glow1",
             10f,
-            10f,
-            Glowfruit,
+            0f,
+            Biochem,
             additionalSourceCount: fruitCount - 1,
             circularSourceLayout: true);
     }
@@ -933,7 +929,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         wallDebugOverlay = wallOverlayObject.GetComponent<TruePreviewWallOverlay>();
         wallDebugOverlay.Configure(containerTransforms, containerBoundaries, wallDebugVisible);
 
-        if (containerTransforms.Length > 2)
+        if (containerTransforms.Length > 2 || scenario.CircularSourceLayout)
         {
             var setups = new LiquidSimulationContainerSetup[containerTransforms.Length];
             for (var index = 0; index < setups.Length; index++)
@@ -1237,19 +1233,32 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         ContainerBoundaryData boundary,
         PreviewScenario scenario)
     {
-        return new LiquidSimulationContainerSetup(
-            transform,
-            boundary.WallCenterlinePoints,
-            scenario.SourceCapacity,
-            CreateProfile(
+        var composition = scenario.CircularSourceLayout
+            ? Array.Empty<LiquidProfileEntry>()
+            : CreateProfile(
                 scenario.SourceAmount,
                 scenario.SourceLiquid,
                 scenario.SourceSecondaryAmount,
                 scenario.SourceSecondaryLiquid,
-                scenario.SourceAdditionalLiquids),
+                scenario.SourceAdditionalLiquids);
+        var registeredLiquidTypes = scenario.CircularSourceLayout
+            ? new[]
+            {
+                new LiquidProfileEntry(
+                    "biochem",
+                    0f,
+                    scenario.SourceLiquid.Color)
+            }
+            : Array.Empty<LiquidProfileEntry>();
+        return new LiquidSimulationContainerSetup(
+            transform,
+            boundary.WallCenterlinePoints,
+            scenario.SourceCapacity,
+            composition,
             boundary.OpeningWidth,
             GetOpeningEdge(boundary, -1f),
-            GetOpeningEdge(boundary, 1f));
+            GetOpeningEdge(boundary, 1f),
+            registeredLiquidTypes: registeredLiquidTypes);
     }
 
     private static void CreateSquareFrame(RectTransform parent)

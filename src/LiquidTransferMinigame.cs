@@ -81,7 +81,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         game.spawnedMiniGame = screenRoot;
         if (glowfruitCraftCommit != null)
         {
-            var containerCapacities = new float[glowfruitLiquidIds.Length + 1];
+            var containerCapacities = new float[glowfruitBiochemLiquidIds.Length + 1];
             containerCapacities[0] = firstOriginalContainerCapacity;
             for (var index = 1; index < containerCapacities.Length; index++)
             {
@@ -112,7 +112,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (glowfruitCraftCommit != null)
         {
             controlsText.text =
-                "Pour Glowfruit into the coffee cup | Right-click fruit for 0.5 ml Biochem drops | Esc: craft";
+                "Pour Biochem into the coffee cup | Right-click fruit for 0.5 ml drops | Esc: craft";
         }
         else if (customCraftCommit != null)
         {
@@ -157,7 +157,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (glowfruitCraftCommit != null)
         {
             additionalGlowfruitContainers =
-                new ContainerVisual[glowfruitLiquidIds.Length - 1];
+                new ContainerVisual[glowfruitBiochemLiquidIds.Length - 1];
             for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
             {
                 additionalGlowfruitContainers[index] = CreateContainer(
@@ -253,7 +253,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         if (glowfruitCraftCommit != null)
         {
-            interactiveContainers = new ContainerVisual[glowfruitLiquidIds.Length + 1];
+            interactiveContainers = new ContainerVisual[glowfruitBiochemLiquidIds.Length + 1];
             interactiveContainers[0] = receivingContainer;
             interactiveContainers[1] = sourceContainer;
             for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
@@ -328,28 +328,35 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (glowfruitCraftCommit != null)
         {
-            var containerSetups = new LiquidSimulationContainerSetup[glowfruitLiquidIds.Length + 1];
+            var containerSetups = new LiquidSimulationContainerSetup[glowfruitBiochemLiquidIds.Length + 1];
             containerSetups[0] = CreateSimulationContainerSetup(
                 receivingContainer,
                 firstOriginalContainerCapacity,
+                System.Array.Empty<LiquidProfileEntry>());
+            containerSetups[1] = CreateSimulationContainerSetup(
+                sourceContainer,
+                secondOriginalContainerCapacity,
                 System.Array.Empty<LiquidProfileEntry>(),
                 new[]
                 {
                     new LiquidProfileEntry(
-                        "biochem",
+                        glowfruitBiochemLiquidIds[0],
                         0f,
                         new Color32(179, 255, 37, 255))
                 });
-            containerSetups[1] = CreateSimulationContainerSetup(
-                sourceContainer,
-                secondOriginalContainerCapacity,
-                CreateGlowfruitProfile(glowfruitLiquidIds[0]));
             for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
             {
                 containerSetups[index + 2] = CreateSimulationContainerSetup(
                     additionalGlowfruitContainers[index],
                     secondOriginalContainerCapacity,
-                    CreateGlowfruitProfile(glowfruitLiquidIds[index + 1]));
+                    System.Array.Empty<LiquidProfileEntry>(),
+                    new[]
+                    {
+                        new LiquidProfileEntry(
+                            glowfruitBiochemLiquidIds[index + 1],
+                            0f,
+                            new Color32(179, 255, 37, 255))
+                    });
             }
 
             liquidSimulation = new LiquidSimulation(
@@ -563,7 +570,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private void PositionGlowfruitCraftContainers()
     {
-        var sources = new RectTransform[glowfruitLiquidIds.Length];
+        var sources = new RectTransform[glowfruitBiochemLiquidIds.Length];
         sources[0] = sourceContainer.Transform;
         System.Array.Copy(
             additionalGlowfruitContainers,
@@ -828,7 +835,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         liquidSimulation.TrySpawnLiquidDropInLowerHalf(
             containerIndex,
-            "biochem",
+            glowfruitBiochemLiquidIds[containerIndex - 1],
             0.5f);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowAmounts(currentContainerInflowAmounts);

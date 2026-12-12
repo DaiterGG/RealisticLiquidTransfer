@@ -10,6 +10,8 @@ internal static class LiquidDensityCatalog
     internal const string CerealParticleLiquidId = "realliquidtransfer.cerealdrops";
     internal const string GlowfruitSimulationLiquidPrefix =
         "realliquidtransfer.glowfruit.";
+    internal const string GlowfruitBiochemSimulationLiquidPrefix =
+        GlowfruitSimulationLiquidPrefix + "biochem.";
 
     private static readonly Dictionary<string, float> DensityByLiquidName = CreateDensityMap();
 
@@ -22,6 +24,13 @@ internal static class LiquidDensityCatalog
         }
 
         var normalizedId = NormalizeIdentifier(liquidId);
+        if (normalizedId.StartsWith(
+                NormalizeIdentifier(GlowfruitBiochemSimulationLiquidPrefix),
+                StringComparison.Ordinal))
+        {
+            return DensityByLiquidName.TryGetValue("biochem", out density);
+        }
+
         if (normalizedId.StartsWith(
                 NormalizeIdentifier(GlowfruitSimulationLiquidPrefix),
                 StringComparison.Ordinal))
@@ -174,6 +183,14 @@ internal static class LiquidOpacityCatalog
         }
 
         var normalizedId = LiquidDensityCatalog.NormalizeIdentifier(liquidId);
+        if (normalizedId.StartsWith(
+                LiquidDensityCatalog.NormalizeIdentifier(
+                    LiquidDensityCatalog.GlowfruitBiochemSimulationLiquidPrefix),
+                StringComparison.Ordinal))
+        {
+            return AlphaByLiquidId.TryGetValue("biochem", out alpha);
+        }
+
         if (normalizedId.StartsWith(
                 LiquidDensityCatalog.NormalizeIdentifier(
                     LiquidDensityCatalog.GlowfruitSimulationLiquidPrefix),
