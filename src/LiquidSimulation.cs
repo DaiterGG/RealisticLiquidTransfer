@@ -617,6 +617,97 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyInflowAmounts(amounts);
     }
 
+    internal bool TrySpawnLiquidDropInLowerHalf(
+        int containerIndex,
+        string liquidId,
+        float amount)
+    {
+        if ((uint)containerIndex >= containers.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(containerIndex));
+        }
+
+        if (string.IsNullOrWhiteSpace(liquidId))
+        {
+            throw new ArgumentException("A liquid ID is required.", nameof(liquidId));
+        }
+
+        if (!IsFinite(amount) || amount <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount));
+        }
+
+        var typeIndex = FindLiquidType(liquidId);
+        if (typeIndex < 0)
+        {
+            throw new InvalidOperationException(
+                $"The liquid simulation does not contain a type for '{liquidId}'.");
+        }
+
+        var volume = Mathf.CeilToInt(amount - 0.00001f);
+        if (volume < 1 || volume > MaximumDropVolume || count >= MaximumDrops)
+        {
+            return false;
+        }
+
+        var container = containers[containerIndex];
+        if (container.CenterWall == null || container.CenterWall.Length < 3)
+        {
+            return false;
+        }
+
+        var firstPoint = container.ToRootPoint(container.CenterWall[0]);
+        var minimum = firstPoint;
+        var maximum = firstPoint;
+        foreach (var centerWallPoint in container.CenterWall)
+        {
+            var point = container.ToRootPoint(centerWallPoint);
+            minimum = Vector2.Min(minimum, point);
+            maximum = Vector2.Max(maximum, point);
+        }
+
+        var maximumLowerHalfY = Mathf.Lerp(minimum.y, maximum.y, 0.5f);
+        var radius = GetDropRadiusForVolume(volume);
+        for (var attempt = 0; attempt < 64; attempt++)
+        {
+            var position = new Vector2(
+                Mathf.Lerp(minimum.x, maximum.x, NextRandom()),
+                Mathf.Lerp(minimum.y, maximumLowerHalfY, NextRandom()));
+            var classification = container.Classify(position);
+            if (!classification.IsInside
+                || classification.DistanceSquared < radius * radius
+                || !IsPositionEmpty(position, radius, excludedIndex: -1))
+            {
+                continue;
+            }
+
+            var previousCount = count;
+            AddDrop(
+                position,
+                Vector2.zero,
+                (byte)(containerIndex + 1),
+                volume,
+                fixedLiquidTypeIndex: typeIndex,
+                fixedLiquidAmount: amount);
+            if (count == previousCount)
+            {
+                return false;
+            }
+
+            Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+            liquidTypeDeltaBuffer[typeIndex] = amount;
+            containerAmountState.Update(
+                containerIndex,
+                volume,
+                amount,
+                liquidTypeDeltaBuffer,
+                liquidTypeDeltaSign: 1f);
+            return true;
+        }
+
+        return false;
+    }
+
     private float AccumulateLiquidTypeAmounts(
         int firstUnit,
         int unitCount,
@@ -1519,7 +1610,9 @@ internal sealed partial class LiquidSimulation
         Vector2 velocity,
         byte containerAssignment,
         int volume,
-        bool seedFromProfile = false)
+        bool seedFromProfile = false,
+        int fixedLiquidTypeIndex = -1,
+        float fixedLiquidAmount = 0f)
     {
         if (count >= MaximumDrops)
         {
@@ -1552,12 +1645,47 @@ internal sealed partial class LiquidSimulation
         {
             CreateInitialDropUnits(count, assignment - 1, volume);
         }
+        else if (fixedLiquidTypeIndex >= 0)
+        {
+            CreateFixedLiquidDropUnits(
+                count,
+                fixedLiquidTypeIndex,
+                fixedLiquidAmount);
+        }
         else
         {
             CreateSpawnDropUnits(count, assignment, volume);
         }
         count++;
         totalLiquidUnits += volume;
+    }
+
+    private void CreateFixedLiquidDropUnits(
+        int dropIndex,
+        int liquidTypeIndex,
+        float amount)
+    {
+        var head = -1;
+        var tail = -1;
+        var remaining = amount;
+        for (var member = 0; member < dropVolumes[dropIndex]; member++)
+        {
+            var unit = AllocateLiquidUnit();
+            var unitAmount = Mathf.Min(1f, remaining);
+            AppendComponentToUnit(unit, liquidTypeIndex, unitAmount);
+            AppendUnit(ref head, ref tail, unit);
+            remaining -= unitAmount;
+        }
+
+        if (remaining > 0.00001f)
+        {
+            throw new InvalidOperationException(
+                "The fixed liquid drop volume is too small for its amount.");
+        }
+
+        dropUnitHeads[dropIndex] = head;
+        dropUnitTails[dropIndex] = tail;
+        dropColors[dropIndex] = GetDropColor(dropIndex);
     }
 
     private float NextRandom()

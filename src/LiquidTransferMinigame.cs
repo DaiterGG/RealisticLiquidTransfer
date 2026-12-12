@@ -111,7 +111,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         controlsText = CreateControlsText(overlayRoot);
         if (glowfruitCraftCommit != null)
         {
-            controlsText.text = "Pour Glowfruit into the bowl | Esc: craft";
+            controlsText.text =
+                "Pour Glowfruit into the coffee cup | Right-click fruit for 0.5 ml Biochem drops | Esc: craft";
         }
         else if (customCraftCommit != null)
         {
@@ -331,7 +332,14 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             containerSetups[0] = CreateSimulationContainerSetup(
                 receivingContainer,
                 firstOriginalContainerCapacity,
-                System.Array.Empty<LiquidProfileEntry>());
+                System.Array.Empty<LiquidProfileEntry>(),
+                new[]
+                {
+                    new LiquidProfileEntry(
+                        "biochem",
+                        0f,
+                        new Color32(179, 255, 37, 255))
+                });
             containerSetups[1] = CreateSimulationContainerSetup(
                 sourceContainer,
                 secondOriginalContainerCapacity,
@@ -538,7 +546,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private static LiquidSimulationContainerSetup CreateSimulationContainerSetup(
         ContainerVisual visual,
         float capacity,
-        LiquidProfileEntry[] composition)
+        LiquidProfileEntry[] composition,
+        LiquidProfileEntry[] registeredLiquidTypes = null)
     {
         return new LiquidSimulationContainerSetup(
             visual.Transform,
@@ -548,7 +557,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2.Distance(visual.LeftOpeningPoint, visual.RightOpeningPoint),
             visual.LeftOpeningPoint,
             visual.RightOpeningPoint,
-            visual.InteriorWallPoints);
+            visual.InteriorWallPoints,
+            registeredLiquidTypes);
     }
 
     private void PositionGlowfruitCraftContainers()
@@ -568,39 +578,61 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             0f,
             -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
         var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
-        var sourceDiameter = 0f;
+        var sourceWidths = new float[sources.Length];
+        var sourceHeights = new float[sources.Length];
         var sourceHalfHeight = 0f;
-        foreach (var source in sources)
+        for (var index = 0; index < sources.Length; index++)
         {
-            var width = source.rect.width * Mathf.Abs(source.localScale.x);
-            var height = source.rect.height * Mathf.Abs(source.localScale.y);
-            sourceDiameter = Mathf.Max(sourceDiameter, Mathf.Max(width, height));
-            sourceHalfHeight = Mathf.Max(sourceHalfHeight, height * 0.5f);
+            sourceWidths[index] =
+                sources[index].rect.width * Mathf.Abs(sources[index].localScale.x);
+            sourceHeights[index] =
+                sources[index].rect.height * Mathf.Abs(sources[index].localScale.y);
+            sourceHalfHeight = Mathf.Max(sourceHalfHeight, sourceHeights[index] * 0.5f);
         }
 
-        var circleRadius = sources.Length == 1
-            ? 0f
-            : Mathf.Max(sourceDiameter * 1.45f, LiquidContainerLayout.ContainerGap * 2f);
-        var circleCenterY = receiverTop
-            + LiquidContainerLayout.ContainerGap
-            + circleRadius
-            + sourceHalfHeight;
         var random = new System.Random(unchecked(
             System.Environment.TickCount
                 ^ Time.frameCount
                 ^ (++glowfruitLayoutSequence * 397)));
         var phase = (float)random.NextDouble() * Mathf.PI * 2f;
+        var angles = new float[sources.Length];
         for (var index = 0; index < sources.Length; index++)
         {
-            var angle = phase
-                + Mathf.PI * 2f * index / sources.Length
-                + ((float)random.NextDouble() - 0.5f) * 0.28f;
-            var radius = circleRadius == 0f
-                ? 0f
-                : circleRadius * (0.9f + (float)random.NextDouble() * 0.2f);
+            angles[index] = phase + Mathf.PI * 2f * index / sources.Length;
+        }
+
+        var circleRadius = 0f;
+        for (var first = 0; first < sources.Length; first++)
+        {
+            for (var second = first + 1; second < sources.Length; second++)
+            {
+                var horizontalDelta = Mathf.Abs(
+                    Mathf.Cos(angles[second]) - Mathf.Cos(angles[first]));
+                var verticalDelta = Mathf.Abs(
+                    Mathf.Sin(angles[second]) - Mathf.Sin(angles[first]));
+                var horizontalRadius = horizontalDelta > Mathf.Epsilon
+                    ? ((sourceWidths[first] + sourceWidths[second]) * 0.5f + 1f)
+                        / horizontalDelta
+                    : float.PositiveInfinity;
+                var verticalRadius = verticalDelta > Mathf.Epsilon
+                    ? ((sourceHeights[first] + sourceHeights[second]) * 0.5f + 1f)
+                        / verticalDelta
+                    : float.PositiveInfinity;
+                circleRadius = Mathf.Max(
+                    circleRadius,
+                    Mathf.Min(horizontalRadius, verticalRadius));
+            }
+        }
+
+        var circleCenterY = receiverTop
+            + LiquidContainerLayout.ContainerGap
+            + circleRadius
+            + sourceHalfHeight;
+        for (var index = 0; index < sources.Length; index++)
+        {
             sources[index].anchoredPosition = new Vector2(
-                Mathf.Cos(angle) * radius,
-                circleCenterY + Mathf.Sin(angle) * radius);
+                Mathf.Cos(angles[index]) * circleRadius,
+                circleCenterY + Mathf.Sin(angles[index]) * circleRadius);
         }
     }
 
@@ -648,7 +680,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (Input.GetMouseButton(1))
             {
-                leftPressPendingUntilRightReleased = true;
+                leftPressPendingUntilRightReleased = glowfruitCraftCommit == null;
             }
             else
             {
@@ -658,7 +690,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (Input.GetMouseButtonDown(1))
         {
-            if (!GetFunnelUnderPointer(uiCasts, pointerPosition))
+            if (glowfruitCraftCommit != null)
+            {
+                leftPressPendingUntilRightReleased = false;
+                SpawnGlowfruitBiochemDrop(uiCasts);
+            }
+            else if (!GetFunnelUnderPointer(uiCasts, pointerPosition))
             {
                 var container = GetSyringeBodyUnderPointer(pointerPosition)
                     ?? GetContainerUnderPointer(uiCasts);
@@ -737,6 +774,26 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         UpdateDebugContainerLines();
         liquidSimulation.Tick(Time.unscaledDeltaTime);
         TrackGlowfruitCraftUsage();
+    }
+
+    private void SpawnGlowfruitBiochemDrop(List<RaycastResult> uiCasts)
+    {
+        var container = GetContainerUnderPointer(uiCasts);
+        if (container == null || container == receivingContainer)
+        {
+            return;
+        }
+
+        var containerIndex = System.Array.IndexOf(interactiveContainers, container);
+        if (containerIndex <= 0)
+        {
+            return;
+        }
+
+        liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+            containerIndex,
+            "biochem",
+            0.5f);
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowAmounts(currentContainerInflowAmounts);
         liquidTransferAudio.UpdateFill(

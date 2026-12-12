@@ -424,6 +424,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text thirdAmountText;
     private Text statusText;
     private Text scenarioDescriptionText;
+    private Text controlsHelpText;
     private UnityEngine.UI.Dropdown scenarioDropdown;
     private Text opacityTransitionWidthValueText;
     private Text moldRingVariationValueText;
@@ -640,7 +641,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(150f, 36f),
             13);
 
-        CreateText(
+        controlsHelpText = CreateText(
             footer,
             "Help",
             "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause     B: walls",
@@ -1141,35 +1142,57 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             0f,
             -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
         var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
-        var sourceDiameter = 0f;
+        var sourceWidths = new float[sources.Length];
+        var sourceHeights = new float[sources.Length];
         var sourceHalfHeight = 0f;
-        foreach (var source in sources)
+        for (var index = 0; index < sources.Length; index++)
         {
-            var width = source.rect.width * Mathf.Abs(source.localScale.x);
-            var height = source.rect.height * Mathf.Abs(source.localScale.y);
-            sourceDiameter = Mathf.Max(sourceDiameter, Mathf.Max(width, height));
-            sourceHalfHeight = Mathf.Max(sourceHalfHeight, height * 0.5f);
+            sourceWidths[index] =
+                sources[index].rect.width * Mathf.Abs(sources[index].localScale.x);
+            sourceHeights[index] =
+                sources[index].rect.height * Mathf.Abs(sources[index].localScale.y);
+            sourceHalfHeight = Mathf.Max(sourceHalfHeight, sourceHeights[index] * 0.5f);
         }
 
-        var circleRadius = sources.Length == 1
-            ? 0f
-            : Mathf.Max(sourceDiameter * 1.45f, LiquidContainerLayout.ContainerGap * 2f);
+        var phase = (float)random.NextDouble() * Mathf.PI * 2f;
+        var angles = new float[sources.Length];
+        for (var index = 0; index < sources.Length; index++)
+        {
+            angles[index] = phase + Mathf.PI * 2f * index / sources.Length;
+        }
+
+        var circleRadius = 0f;
+        for (var first = 0; first < sources.Length; first++)
+        {
+            for (var second = first + 1; second < sources.Length; second++)
+            {
+                var horizontalDelta = Mathf.Abs(
+                    Mathf.Cos(angles[second]) - Mathf.Cos(angles[first]));
+                var verticalDelta = Mathf.Abs(
+                    Mathf.Sin(angles[second]) - Mathf.Sin(angles[first]));
+                var horizontalRadius = horizontalDelta > Mathf.Epsilon
+                    ? ((sourceWidths[first] + sourceWidths[second]) * 0.5f + 1f)
+                        / horizontalDelta
+                    : float.PositiveInfinity;
+                var verticalRadius = verticalDelta > Mathf.Epsilon
+                    ? ((sourceHeights[first] + sourceHeights[second]) * 0.5f + 1f)
+                        / verticalDelta
+                    : float.PositiveInfinity;
+                circleRadius = Mathf.Max(
+                    circleRadius,
+                    Mathf.Min(horizontalRadius, verticalRadius));
+            }
+        }
+
         var circleCenterY = receiverTop
             + LiquidContainerLayout.ContainerGap
             + circleRadius
             + sourceHalfHeight;
-        var phase = (float)random.NextDouble() * Mathf.PI * 2f;
         for (var index = 0; index < sources.Length; index++)
         {
-            var angle = phase
-                + Mathf.PI * 2f * index / sources.Length
-                + ((float)random.NextDouble() - 0.5f) * 0.28f;
-            var radius = circleRadius == 0f
-                ? 0f
-                : circleRadius * (0.9f + (float)random.NextDouble() * 0.2f);
             sources[index].anchoredPosition = new Vector2(
-                Mathf.Cos(angle) * radius,
-                circleCenterY + Mathf.Sin(angle) * radius);
+                Mathf.Cos(angles[index]) * circleRadius,
+                circleCenterY + Mathf.Sin(angles[index]) * circleRadius);
         }
     }
 
@@ -1411,7 +1434,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             if (Input.GetMouseButton(1))
             {
-                leftPressPendingUntilRightReleased = true;
+                leftPressPendingUntilRightReleased =
+                    !Scenarios[selectedScenarioIndex].CircularSourceLayout;
             }
             else
             {
@@ -1424,9 +1448,20 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             rotatingContainerIndex = -1;
             if (eventSystem == null || !eventSystem.IsPointerOverGameObject())
             {
-                rotatingContainerIndex = GetContainerAtPoint(pointer);
-                if (rotatingContainerIndex >= 0)
+                var containerIndex = GetContainerAtPoint(pointer);
+                if (Scenarios[selectedScenarioIndex].CircularSourceLayout)
                 {
+                    if (containerIndex > 0)
+                    {
+                        liquidSimulation.TrySpawnLiquidDropInLowerHalf(
+                            containerIndex,
+                            "biochem",
+                            0.5f);
+                    }
+                }
+                else if (containerIndex >= 0)
+                {
+                    rotatingContainerIndex = containerIndex;
                     var container = containerTransforms[rotatingContainerIndex];
                     var boundary = containerBoundaries[rotatingContainerIndex];
                     rotationController.Begin(
@@ -1597,6 +1632,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var isSingleAngledContainer = scenario.Placement
             == ScenarioPlacement.SingleAngledContainer;
         var hasAdditionalSources = scenario.CircularSourceLayout;
+        controlsHelpText.text = scenario.CircularSourceLayout
+            ? "Left-drag: move     Right-click fruit: spawn 0.5 ml Biochem     Scroll: zoom     R: reset     Space: pause     B: walls"
+            : "Left-drag: move     Right-drag: tilt     Scroll: zoom     R: reset     Space: pause     B: walls";
         var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName)
             || hasAdditionalSources;
         receiverAmountText.rectTransform.anchoredPosition = hasThirdContainer

@@ -13,7 +13,8 @@ internal readonly struct LiquidSimulationContainerSetup
         float openingWidth = 0f,
         Vector2 openingLeft = default,
         Vector2 openingRight = default,
-        Vector2[][] interiorWalls = null)
+        Vector2[][] interiorWalls = null,
+        LiquidProfileEntry[] registeredLiquidTypes = null)
     {
         Transform = transform;
         CenterWall = centerWall;
@@ -23,6 +24,7 @@ internal readonly struct LiquidSimulationContainerSetup
         OpeningLeft = openingLeft;
         OpeningRight = openingRight;
         InteriorWalls = interiorWalls;
+        RegisteredLiquidTypes = registeredLiquidTypes ?? Array.Empty<LiquidProfileEntry>();
     }
 
     internal RectTransform Transform { get; }
@@ -33,10 +35,13 @@ internal readonly struct LiquidSimulationContainerSetup
     internal Vector2 OpeningLeft { get; }
     internal Vector2 OpeningRight { get; }
     internal Vector2[][] InteriorWalls { get; }
+    internal LiquidProfileEntry[] RegisteredLiquidTypes { get; }
 }
 
 internal sealed partial class LiquidSimulation
 {
+    private LiquidProfileEntry[][] registeredLiquidTypes;
+
     internal LiquidSimulation(
         RectTransform root,
         LiquidSimulationContainerSetup[] containerSetups,
@@ -75,6 +80,7 @@ internal sealed partial class LiquidSimulation
         var containerCount = containerSetups.Length;
         containers = new ContainerShape[containerCount];
         liquidProfiles = new LiquidProfileEntry[containerCount][];
+        registeredLiquidTypes = new LiquidProfileEntry[containerCount][];
         liquidProfileTypeIndices = new int[containerCount][];
         liquidProfileOrders = new int[containerCount][];
         liquidProfileEntryOffsets = new int[containerCount];
@@ -104,10 +110,12 @@ internal sealed partial class LiquidSimulation
             }
 
             liquidProfiles[index] = SanitizeLiquidProfile(setup.Composition);
+            registeredLiquidTypes[index] = setup.RegisteredLiquidTypes;
             liquidProfileTypeIndices[index] = new int[liquidProfiles[index].Length];
             liquidProfileOrders[index] = new int[liquidProfiles[index].Length];
             liquidProfileEntryOffsets[index] = profileEntryCapacity;
-            profileEntryCapacity += liquidProfiles[index].Length;
+            profileEntryCapacity += liquidProfiles[index].Length
+                + setup.RegisteredLiquidTypes.Length;
             containers[index] = new ContainerShape(
                 root,
                 setup.Transform,
@@ -219,6 +227,11 @@ internal sealed partial class LiquidSimulation
         var profileTotals = new float[containers.Length];
         for (var container = 0; container < containers.Length; container++)
         {
+            foreach (var liquid in registeredLiquidTypes[container])
+            {
+                RegisterLiquidType(liquid.LiquidId, liquid.Color);
+            }
+
             var profile = liquidProfiles[container];
             var profileTypeIndexes = liquidProfileTypeIndices[container];
             var profileOffset = liquidProfileEntryOffsets[container];
@@ -234,34 +247,7 @@ internal sealed partial class LiquidSimulation
                         $"Container {container + 1} has an invalid liquid profile entry at index {entry}.");
                 }
 
-                var typeIndex = FindLiquidType(liquid.LiquidId);
-                if (typeIndex < 0)
-                {
-                    typeIndex = liquidTypeCount++;
-                    liquidIds[typeIndex] = liquid.LiquidId;
-                    var color = liquid.Color;
-                    if (string.Equals(
-                            liquid.LiquidId,
-                            "mold",
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        color = new Color(0.5f, 0.21f, 0.045f, color.a);
-                    }
-
-                    liquidTypeColors[typeIndex] = new Vector4(
-                        color.r,
-                        color.g,
-                        color.b,
-                        GetLiquidAlpha(liquid.LiquidId));
-                    if (!LiquidDensityCatalog.TryGetDensity(liquid.LiquidId, out liquidTypeDensities[typeIndex]))
-                    {
-                        liquidTypeDensities[typeIndex] = LiquidDensityCatalog.DefaultDensity;
-                        Plugin.LogWarning(
-                            $"No density is defined for liquid '{liquid.LiquidId}'; "
-                            + $"using {LiquidDensityCatalog.DefaultDensity:F2} g/ml.");
-                    }
-                }
-
+                var typeIndex = RegisterLiquidType(liquid.LiquidId, liquid.Color);
                 profileTypeIndexes[entry] = typeIndex;
                 liquidProfileOrders[container][entry] = entry;
                 remainingProfileAmounts[profileOffset + entry] = liquid.Amount;
@@ -312,5 +298,42 @@ internal sealed partial class LiquidSimulation
         }
 
         spawnWeightTotals[containers.Length] = allCumulative;
+    }
+
+    private int RegisterLiquidType(string liquidId, Color color)
+    {
+        var typeIndex = FindLiquidType(liquidId);
+        if (typeIndex >= 0)
+        {
+            return typeIndex;
+        }
+
+        if (liquidTypeCount >= liquidTypeCapacity)
+        {
+            throw new InvalidOperationException(
+                $"The liquid type capacity is too small to register '{liquidId}'.");
+        }
+
+        typeIndex = liquidTypeCount++;
+        liquidIds[typeIndex] = liquidId;
+        if (string.Equals(liquidId, "mold", StringComparison.OrdinalIgnoreCase))
+        {
+            color = new Color(0.5f, 0.21f, 0.045f, color.a);
+        }
+
+        liquidTypeColors[typeIndex] = new Vector4(
+            color.r,
+            color.g,
+            color.b,
+            GetLiquidAlpha(liquidId));
+        if (!LiquidDensityCatalog.TryGetDensity(liquidId, out liquidTypeDensities[typeIndex]))
+        {
+            liquidTypeDensities[typeIndex] = LiquidDensityCatalog.DefaultDensity;
+            Plugin.LogWarning(
+                $"No density is defined for liquid '{liquidId}'; "
+                + $"using {LiquidDensityCatalog.DefaultDensity:F2} g/ml.");
+        }
+
+        return typeIndex;
     }
 }
