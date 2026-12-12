@@ -401,13 +401,6 @@ internal static class GlowfruitCraftingPatch
             throw new InvalidOperationException(
                 $"The selected biochem container accepted {addedAmount:F3} of {amount:F3} ml.");
         }
-
-        if (container.TryGetComponent<Item>(out var item)
-            && item.TryGetParentContainer(out var parentContainer)
-            && (parentContainer.AboveHoldingWeight() || item.totalWeight > parentContainer.maxWeightPerItem))
-        {
-            parentContainer.UnloadItem(item);
-        }
     }
 
     private static void SpawnGlowfruitFallbackBottle(Body body, Recipe recipe, float amount)
