@@ -153,7 +153,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     secondOriginalContainerAmount)),
             Vector2.zero,
             0f,
-            IsSyringeSprite(secondOriginalContainerSpriteName));
+                    IsSyringeSprite(secondOriginalContainerSpriteName));
         if (glowfruitCraftCommit != null)
         {
             additionalGlowfruitContainers =
@@ -343,7 +343,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                         glowfruitBiochemLiquidIds[0],
                         0f,
                         new Color32(179, 255, 37, 255))
-                });
+                },
+                isGlowfruitSource: true);
             for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
             {
                 containerSetups[index + 2] = CreateSimulationContainerSetup(
@@ -356,7 +357,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                             glowfruitBiochemLiquidIds[index + 1],
                             0f,
                             new Color32(179, 255, 37, 255))
-                    });
+                    },
+                    isGlowfruitSource: true);
             }
 
             liquidSimulation = new LiquidSimulation(
@@ -554,17 +556,39 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         ContainerVisual visual,
         float capacity,
         LiquidProfileEntry[] composition,
-        LiquidProfileEntry[] registeredLiquidTypes = null)
+        LiquidProfileEntry[] registeredLiquidTypes = null,
+        bool isGlowfruitSource = false)
     {
+        var openingWidth = Vector2.Distance(
+            visual.LeftOpeningPoint,
+            visual.RightOpeningPoint);
+        var boundary = new ContainerBoundaryData(
+            visual.HasOpening,
+            visual.OpeningCenterPoint.x,
+            visual.OpeningCenterPoint.y,
+            openingWidth,
+            visual.CenterWallPoints,
+            visual.InteriorWallPoints);
+        if (isGlowfruitSource)
+        {
+            boundary = boundary.ScaleGeometry(
+                ContainerBoundaryData.GlowfruitBoundaryExpansion,
+                ContainerBoundaryData.GlowfruitBoundaryExpansion);
+        }
+
         return new LiquidSimulationContainerSetup(
             visual.Transform,
-            visual.CenterWallPoints,
+            boundary.WallCenterlinePoints,
             capacity,
             composition,
-            Vector2.Distance(visual.LeftOpeningPoint, visual.RightOpeningPoint),
-            visual.LeftOpeningPoint,
-            visual.RightOpeningPoint,
-            visual.InteriorWallPoints,
+            boundary.OpeningWidth,
+            boundary.OpeningPosition
+                - new Vector2(boundary.OpeningWidth * 0.5f, 0f),
+            boundary.OpeningPosition
+                + new Vector2(boundary.OpeningWidth * 0.5f, 0f),
+            isGlowfruitSource
+                ? System.Array.Empty<Vector2[]>()
+                : boundary.InnerWallPoints,
             registeredLiquidTypes);
     }
 

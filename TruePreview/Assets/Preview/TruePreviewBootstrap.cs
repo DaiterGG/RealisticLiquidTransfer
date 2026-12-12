@@ -696,6 +696,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ?? GetBoundary(scenario.ReceiverSpriteName);
         var sourceBoundary = scenario.SourceBoundaryOverride
             ?? GetBoundary(scenario.SourceSpriteName);
+        if (scenario.CircularSourceLayout)
+        {
+            sourceBoundary = sourceBoundary.ScaleGeometry(
+                ContainerBoundaryData.GlowfruitBoundaryExpansion,
+                ContainerBoundaryData.GlowfruitBoundaryExpansion);
+        }
+
         var referenceArea = EstimateArea(GetBoundary("default").WallCenterlinePoints);
         var receiverTransform = CreateContainer(
             simulationRoot,
