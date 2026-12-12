@@ -129,6 +129,19 @@ internal static class DebugLaunchTutorialPatch
         overflowItemCount = 0;
         overflowItemNextX = float.NaN;
         var spawnedCount = 0;
+        if (GiveContainer(body, "waterbottle", new[] { LiquidMix.WithAmount("biochem", 10f) }))
+        {
+            spawnedCount++;
+        }
+
+        for (var index = 0; index < 5; index++)
+        {
+            if (GiveItem(body, "glowplantfruit"))
+            {
+                spawnedCount++;
+            }
+        }
+
         if (GiveContainer(body, "milk", new[] { new LiquidMix("milk", 1f) }))
         {
             spawnedCount++;
@@ -224,7 +237,7 @@ internal static class DebugLaunchTutorialPatch
                 return false;
             }
 
-            var amount = container.Capacity * portion.Fraction;
+            var amount = portion.GetAmount(container.Capacity);
             var added = container.AddLiquid(liquidId, amount);
             if (Mathf.Abs(added - amount) > 0.001f)
             {
@@ -355,13 +368,26 @@ internal static class DebugLaunchTutorialPatch
     private readonly struct LiquidMix
     {
         internal LiquidMix(string liquidName, float fraction)
+            : this(liquidName, fraction, scalesWithCapacity: true)
+        {
+        }
+
+        private LiquidMix(string liquidName, float value, bool scalesWithCapacity)
         {
             LiquidName = liquidName;
-            Fraction = fraction;
+            Value = value;
+            ScalesWithCapacity = scalesWithCapacity;
         }
 
         internal string LiquidName { get; }
-        internal float Fraction { get; }
+        private float Value { get; }
+        private bool ScalesWithCapacity { get; }
+
+        internal static LiquidMix WithAmount(string liquidName, float amount) =>
+            new LiquidMix(liquidName, amount, scalesWithCapacity: false);
+
+        internal float GetAmount(float capacity) =>
+            ScalesWithCapacity ? capacity * Value : Value;
     }
 
 }
