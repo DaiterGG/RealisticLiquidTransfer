@@ -1136,6 +1136,39 @@ internal sealed partial class LiquidSimulation
         ConfigureDebugForMinigame(frozen);
     }
 
+    internal void SetDropRadiusMultiplier(float multiplier)
+    {
+        if (!IsFinite(multiplier) || multiplier <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(multiplier));
+        }
+
+        var newDropRadius = DefaultDropRadiusTenths / 10f * multiplier;
+        if (!IsFinite(newDropRadius) || newDropRadius <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(multiplier));
+        }
+
+        var radiusRatio = newDropRadius / dropRadius;
+        if (Mathf.Approximately(radiusRatio, 1f))
+        {
+            return;
+        }
+
+        dropRadius = newDropRadius;
+        biggestDropSize *= radiusRatio;
+        for (var drop = 0; drop < count; drop++)
+        {
+            dropRadii[drop] *= radiusRatio;
+        }
+
+        graphicsDirty = true;
+        if (!headless)
+        {
+            UpdateGraphics();
+        }
+    }
+
     internal void SetSurfaceShaderEnabled(bool enabled)
     {
         surfaceShaderRequested = enabled;

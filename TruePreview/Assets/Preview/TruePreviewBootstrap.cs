@@ -23,8 +23,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         "RealisticLiquidTransfer.TruePreview.MoldRingVariationSlider";
     private const string MoldCircleCoveragePreference =
         "RealisticLiquidTransfer.TruePreview.MoldCircleCoverageSlider";
+    private const string DropSizeMultiplierPreference =
+        "RealisticLiquidTransfer.TruePreview.DropSizeMultiplierSlider";
     private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
+    private const float DropSizeSliderMaximum = 1000f;
+    private const float MinimumDropSizeMultiplier = 0.1f;
+    private const float MaximumDropSizeMultiplier = 10f;
     private const float DefaultMoldRingVariationSliderValue = 0f;
     private const float DefaultMoldCircleCoverageSliderValue = 250f;
     private const float MinimumZoomFactor = 0.1f;
@@ -432,6 +437,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text opacityTransitionWidthValueText;
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
+    private Text dropSizeMultiplierValueText;
     private Button pauseButton;
     private Button surfaceShaderButton;
     private Button wallDebugButton;
@@ -451,6 +457,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
+    private float dropSizeMultiplier = 1f;
 
     private float[] liquidAmounts = new float[2];
 
@@ -1049,6 +1056,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
         liquidAmounts = new float[containerTransforms.Length];
         liquidSimulation.ConfigureForMinigame(false);
+        liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
         liquidSimulation.ApplyMoldVisualSettings(
             moldRingWidthVariation,
             moldCircleCoverage);
@@ -2561,6 +2569,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateMoldRingVariationSlider(panel);
         CreateMoldCircleCoverageSlider(panel);
         CreatePreviewScaleSlider(panel);
+        CreateDropSizeSlider(panel);
     }
 
     private void CreatePreviewScaleSlider(RectTransform parent)
@@ -2728,6 +2737,94 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             new Vector2(0f, groupCenter - 42f),
             new Vector2(280f, 22f),
             TextAnchor.MiddleCenter);
+    }
+
+    private void CreateDropSizeSlider(RectTransform parent)
+    {
+        const float groupCenter = -135f;
+        CreateText(
+            parent,
+            "DropSizeMultiplierLabel",
+            "Drop size relative to containers",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        dropSizeMultiplierValueText = CreateText(
+            parent,
+            "DropSizeMultiplierValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+
+        var savedValue = PlayerPrefs.GetFloat(
+            DropSizeMultiplierPreference,
+            DropSizeSliderValueFromMultiplier(1f));
+        var slider = CreateSliderControl(
+            parent,
+            "DropSizeMultiplierSlider",
+            groupCenter - 20f,
+            DropSizeSliderMaximum,
+            savedValue,
+            OnDropSizeMultiplierSliderChanged);
+        SetDropSizeMultiplierSliderValue(slider.value, false);
+        CreateText(
+            parent,
+            "DropSizeMultiplierRange",
+            "0.1x (smaller)  -  10x (larger)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void OnDropSizeMultiplierSliderChanged(float sliderValue)
+    {
+        SetDropSizeMultiplierSliderValue(sliderValue, true);
+    }
+
+    private void SetDropSizeMultiplierSliderValue(float sliderValue, bool savePreference)
+    {
+        dropSizeMultiplier = DropSizeMultiplierFromSliderValue(sliderValue);
+        liquidSimulation?.SetDropRadiusMultiplier(dropSizeMultiplier);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(DropSizeMultiplierPreference, sliderValue);
+        }
+
+        if (dropSizeMultiplierValueText)
+        {
+            dropSizeMultiplierValueText.text = $"{dropSizeMultiplier:F2}x";
+        }
+    }
+
+    private static float DropSizeMultiplierFromSliderValue(float sliderValue)
+    {
+        var normalizedValue = Mathf.Clamp01(sliderValue / DropSizeSliderMaximum);
+        var minimumExponent = Mathf.Log10(MinimumDropSizeMultiplier);
+        var maximumExponent = Mathf.Log10(MaximumDropSizeMultiplier);
+        return Mathf.Pow(
+            10f,
+            Mathf.Lerp(minimumExponent, maximumExponent, normalizedValue));
+    }
+
+    private static float DropSizeSliderValueFromMultiplier(float multiplier)
+    {
+        var minimumExponent = Mathf.Log10(MinimumDropSizeMultiplier);
+        var maximumExponent = Mathf.Log10(MaximumDropSizeMultiplier);
+        var normalizedValue = (
+            Mathf.Log10(Mathf.Clamp(
+                multiplier,
+                MinimumDropSizeMultiplier,
+                MaximumDropSizeMultiplier))
+            - minimumExponent)
+            / (maximumExponent - minimumExponent);
+        return normalizedValue * DropSizeSliderMaximum;
     }
 
     private UnityEngine.UI.Slider CreateSliderControl(
