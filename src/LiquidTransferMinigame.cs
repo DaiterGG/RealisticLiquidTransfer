@@ -628,12 +628,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         var sources = new RectTransform[glowfruitBiochemLiquidIds.Length];
         sources[0] = sourceContainer.Transform;
-        System.Array.Copy(
-            additionalGlowfruitContainers,
-            0,
-            sources,
-            1,
-            additionalGlowfruitContainers.Length);
+        for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
+        {
+            sources[index + 1] = additionalGlowfruitContainers[index].Transform;
+        }
 
         var receiver = receivingContainer.Transform;
         var receiverHeight = receiver.rect.height * Mathf.Abs(receiver.localScale.y);
