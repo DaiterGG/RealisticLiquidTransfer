@@ -599,13 +599,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (DisplayImage)
             {
-                var displaySprite = ModSprites.GetContainerDisplaySprite(sprite);
-                DisplayImage.sprite = displaySprite;
-                DisplayImage.rectTransform.sizeDelta = displaySprite.rect.size;
-                return;
+                DisplayImage.enabled = false;
             }
 
-            Transform.GetComponent<Image>().sprite = sprite;
+            var image = Transform.GetComponent<Image>();
+            image.sprite = sprite;
+            image.color = Color.white;
         }
     }
 }
