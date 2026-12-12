@@ -15,10 +15,11 @@ internal static class ModSprites
     private const float FunnelWorldPixelsPerUnit = 10f;
     private static readonly Dictionary<string, Sprite> ContainerSprites =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Sprite> GlowfruitDisplaySprites =
+        new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
     private static Sprite defaultContainer;
     private static Sprite funnelWorldSprite;
-    private static Sprite glowfruitDisplaySprite;
 
     internal static void Load()
     {
@@ -123,9 +124,9 @@ internal static class ModSprites
     internal static Sprite GetContainerDisplaySprite(Sprite sprite)
     {
         return sprite
-            && string.Equals(sprite.name, "glow1", StringComparison.OrdinalIgnoreCase)
-            && glowfruitDisplaySprite
-                ? glowfruitDisplaySprite
+            && GlowfruitDisplaySprites.TryGetValue(sprite.name, out var displaySprite)
+            && displaySprite
+                ? displaySprite
                 : sprite;
     }
 
@@ -238,12 +239,15 @@ internal static class ModSprites
 
     internal static void Unload()
     {
-        if (glowfruitDisplaySprite)
+        foreach (var sprite in GlowfruitDisplaySprites.Values)
         {
-            UnityEngine.Object.Destroy(glowfruitDisplaySprite);
-            glowfruitDisplaySprite = null;
+            if (sprite)
+            {
+                UnityEngine.Object.Destroy(sprite);
+            }
         }
 
+        GlowfruitDisplaySprites.Clear();
         if (funnelWorldSprite)
         {
             UnityEngine.Object.Destroy(funnelWorldSprite);
@@ -678,7 +682,7 @@ internal static class ModSprites
         var spriteName =
             Path.GetFileNameWithoutExtension(resourceName.Substring(ResourcePrefix.Length));
         sprite.name = spriteName;
-        if (string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+        if (IsGlowfruitSpriteName(spriteName)
             && TryFindVisiblePixelBounds(
                 pixels,
                 texture.width,
@@ -691,7 +695,7 @@ internal static class ModSprites
                 glowfruitDisplayBounds,
                 texture.width,
                 texture.height);
-            glowfruitDisplaySprite = Sprite.Create(
+            var displaySprite = Sprite.Create(
                 texture,
                 new Rect(
                     glowfruitDisplayBounds.x,
@@ -700,10 +704,18 @@ internal static class ModSprites
                     glowfruitDisplayBounds.height),
                 new Vector2(0.5f, 0.5f),
                 100f);
-            glowfruitDisplaySprite.name = $"{spriteName}-display";
+            displaySprite.name = $"{spriteName}-display";
+            GlowfruitDisplaySprites.Add(spriteName, displaySprite);
         }
 
         return sprite;
+    }
+
+    private static bool IsGlowfruitSpriteName(string spriteName)
+    {
+        return string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(spriteName, "glow2", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(spriteName, "glow3", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool TryGetPrecomputedBoundary(

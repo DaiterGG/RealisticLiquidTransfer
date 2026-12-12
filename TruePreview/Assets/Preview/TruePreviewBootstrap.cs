@@ -2250,7 +2250,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             sourceSprite.pixelsPerUnit);
         sprite.name = sourceSprite.name;
         ContainerSpriteCache[spriteName] = sprite;
-        if (string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+        if (IsGlowfruitSpriteName(spriteName)
             && TryFindVisiblePixelBounds(
                 pixels,
                 texture.width,
@@ -2277,6 +2277,13 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         return sprite;
+    }
+
+    private static bool IsGlowfruitSpriteName(string spriteName)
+    {
+        return string.Equals(spriteName, "glow1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(spriteName, "glow2", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(spriteName, "glow3", StringComparison.OrdinalIgnoreCase);
     }
 
     private static Sprite GetDisplayContainerSprite(Sprite geometrySprite)
