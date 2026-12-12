@@ -36,7 +36,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private const float GlowfruitSequenceDurationSeconds = 2f;
-    private const float GlowfruitDropContainerIgnoreDelaySeconds = 2f;
+    private const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int GlowfruitSequenceMilliliters = 10;
     private const int FruitAudioClipCount = 3;
     private static readonly LiquidPreset[] GameRegistryLiquids =
