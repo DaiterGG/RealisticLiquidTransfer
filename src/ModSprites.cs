@@ -11,7 +11,7 @@ internal static class ModSprites
     private const string DefaultContainerName = "default";
     private const string ReferenceSpriteName = "coffee";
     private const byte MinimumVisibleAlpha = 32;
-    private const byte GlowfruitDisplayMinimumVisibleAlpha = 8;
+    private const byte GlowfruitDisplayMinimumVisibleAlpha = 1;
     private const float FunnelWorldPixelsPerUnit = 10f;
     private static readonly Dictionary<string, Sprite> ContainerSprites =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
@@ -690,11 +690,6 @@ internal static class ModSprites
                 GlowfruitDisplayMinimumVisibleAlpha,
                 out var glowfruitDisplayBounds))
         {
-            glowfruitDisplayBounds = ExpandBoundsSymmetrically(
-                visibleBounds,
-                glowfruitDisplayBounds,
-                texture.width,
-                texture.height);
             var displaySprite = Sprite.Create(
                 texture,
                 new Rect(
@@ -768,29 +763,6 @@ internal static class ModSprites
             maximumX - minimumX + 1,
             maximumY - minimumY + 1);
         return true;
-    }
-
-    private static RectInt ExpandBoundsSymmetrically(
-        RectInt originalBounds,
-        RectInt expandedBounds,
-        int textureWidth,
-        int textureHeight)
-    {
-        var horizontalPadding = Math.Max(
-            originalBounds.xMin - expandedBounds.xMin,
-            expandedBounds.xMax - originalBounds.xMax);
-        var verticalPadding = Math.Max(
-            originalBounds.yMin - expandedBounds.yMin,
-            expandedBounds.yMax - originalBounds.yMax);
-        var minimumX = Math.Max(0, originalBounds.xMin - horizontalPadding);
-        var minimumY = Math.Max(0, originalBounds.yMin - verticalPadding);
-        var maximumX = Math.Min(textureWidth, originalBounds.xMax + horizontalPadding);
-        var maximumY = Math.Min(textureHeight, originalBounds.yMax + verticalPadding);
-        return new RectInt(
-            minimumX,
-            minimumY,
-            maximumX - minimumX,
-            maximumY - minimumY);
     }
 
     private static void FindRuns(
