@@ -4,9 +4,8 @@ namespace RealisticLiquidTransfer;
 
 internal static class LiquidContainerLayout
 {
-    internal const float ContainerScaleMultiplier = 10f;
-    internal const float ContainerScale = 4f * ContainerScaleMultiplier;
-    internal const float ContainerGap = 40f * ContainerScaleMultiplier;
+    internal const float ContainerScale = 4f;
+    internal const float ContainerGap = 40f;
     internal const float ScreenPadding = 40f;
 
     internal static bool TryGetAreaScaledScale(

@@ -12,6 +12,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float MaximumZoomFactor = 4f;
     private const float ZoomStep = 1.15f;
     private const float CerealCraftBowlScale = 0.7f;
+    private const float GlowfruitCraftDropRadiusMultiplier = 0.1f;
     private const float GlowfruitSequenceDurationSeconds = 2f;
     private const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int GlowfruitSequenceMilliliters = 10;
@@ -388,6 +389,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 neverMixLiquidsWithSameDensity:
                     NeverMixLiquidsWithSameDensitySetting.IsEnabled);
+            liquidSimulation.SetDropRadiusMultiplier(
+                GlowfruitCraftDropRadiusMultiplier);
         }
         else if (cerealParticleContainer != null)
         {
@@ -506,8 +509,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             + $"customCraft={HasCustomCraftCommit}, EscapeHandler=LiquidTransferMinigame.Update.");
 
         handImage.preserveAspect = true;
-        handImage.rectTransform.sizeDelta = originalHandSize
-            * (HandScale * fitScale * LiquidContainerLayout.ContainerScaleMultiplier);
+        handImage.rectTransform.sizeDelta = originalHandSize * (HandScale * fitScale);
         handAlphaGradient = handImage.gameObject.AddComponent<HandAlphaGradient>();
     }
 
