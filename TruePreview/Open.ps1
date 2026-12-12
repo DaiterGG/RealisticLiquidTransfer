@@ -12,8 +12,10 @@ $sourceRoot = Join-Path $repositoryRoot 'src'
 $generatedSourceDirectory = Join-Path $PSScriptRoot 'Assets\GeneratedPreviewSource'
 $containerSpriteSourceDirectory = Join-Path $repositoryRoot 'resources\sprites\containers'
 $containerSpriteDirectory = Join-Path $PSScriptRoot 'Assets\Resources\PreviewContainers'
+$sourceAudioDirectory = Join-Path $repositoryRoot 'resources\audio'
 $shaderBundleSource = Join-Path $repositoryRoot 'resources\liquidshaders.bundle'
 $shaderProjectDirectory = Join-Path $repositoryRoot 'unity-shader-project'
+$unityAudioDirectory = Join-Path $shaderProjectDirectory 'Assets\Audio'
 $shaderSourceDirectory = Join-Path $shaderProjectDirectory 'Assets\Shaders'
 $shaderBuildBundle = Join-Path $shaderProjectDirectory 'AssetBundles\liquidshaders.bundle'
 $shaderBuildLog = Join-Path $repositoryRoot 'obj\true-preview-shader-bundle-build.log'
@@ -73,6 +75,9 @@ foreach ($sourceFile in $sourceFiles) {
 New-Item -ItemType Directory -Path $containerSpriteDirectory -Force | Out-Null
 Get-ChildItem -LiteralPath $containerSpriteSourceDirectory -File -Filter '*.png' |
     Copy-Item -Destination $containerSpriteDirectory -Force
+New-Item -ItemType Directory -Path $unityAudioDirectory -Force | Out-Null
+Get-ChildItem -LiteralPath $sourceAudioDirectory -Force |
+    Copy-Item -Destination $unityAudioDirectory -Recurse -Force
 New-Item -ItemType Directory -Path $streamingAssetsDirectory -Force | Out-Null
 if ([string]::IsNullOrWhiteSpace($UnityEditorPath)) {
     $unityEditorCandidates = @(
@@ -100,27 +105,38 @@ if ($shaderFiles.Count -eq 0) {
     throw "No shader source files were found in $shaderSourceDirectory."
 }
 
-$shaderFingerprintLines = foreach ($shaderFile in $shaderFiles) {
+$assetFingerprintLines = foreach ($shaderFile in $shaderFiles) {
     "$($shaderFile.FullName)|$((Get-FileHash -LiteralPath $shaderFile.FullName -Algorithm SHA256).Hash)"
 }
-$shaderFingerprint = $shaderFingerprintLines -join "`n"
+$audioFiles = @(
+    Get-ChildItem -LiteralPath $sourceAudioDirectory -File -Recurse |
+        Sort-Object -Property FullName
+)
+if ($audioFiles.Count -eq 0) {
+    throw "No audio source files were found in $sourceAudioDirectory."
+}
+foreach ($audioFile in $audioFiles) {
+    $assetFingerprintLines +=
+        "$($audioFile.FullName)|$((Get-FileHash -LiteralPath $audioFile.FullName -Algorithm SHA256).Hash)"
+}
+$assetFingerprint = $assetFingerprintLines -join "`n"
 $needsShaderBundleBuild = -not (Test-Path -LiteralPath $shaderBundleSource -PathType Leaf)
 $fingerprintExists = Test-Path -LiteralPath $shaderFingerprintPath -PathType Leaf
 if ($fingerprintExists) {
     $savedFingerprint = [System.IO.File]::ReadAllText($shaderFingerprintPath)
     $needsShaderBundleBuild = $needsShaderBundleBuild `
-        -or ($shaderFingerprint -cne $savedFingerprint)
+        -or ($assetFingerprint -cne $savedFingerprint)
 }
 elseif (-not $needsShaderBundleBuild) {
-    $latestShaderWrite = ($shaderFiles |
+    $latestInputWrite = (@($shaderFiles) + @($audioFiles) |
         Sort-Object -Property LastWriteTimeUtc -Descending |
         Select-Object -First 1).LastWriteTimeUtc
     $bundleWriteTime = (Get-Item -LiteralPath $shaderBundleSource).LastWriteTimeUtc
-    $needsShaderBundleBuild = $latestShaderWrite -gt $bundleWriteTime
+    $needsShaderBundleBuild = $latestInputWrite -gt $bundleWriteTime
 }
 
 if ($needsShaderBundleBuild) {
-    Write-Output 'Shader sources changed; rebuilding the liquid shader bundle.'
+    Write-Output 'Shader or audio sources changed; rebuilding the liquid shader bundle.'
     New-Item -ItemType Directory -Path (Split-Path -Parent $shaderBuildLog) -Force |
         Out-Null
     $unityArguments = @(
@@ -168,7 +184,7 @@ if ($needsShaderBundleBuild) {
     Copy-Item -LiteralPath $shaderBuildBundle -Destination $shaderBundleSource -Force
     [System.IO.File]::WriteAllText(
         $shaderFingerprintPath,
-        $shaderFingerprint,
+        $assetFingerprint,
         [System.Text.UTF8Encoding]::new($false))
 }
 elseif (-not $fingerprintExists) {
@@ -176,7 +192,7 @@ elseif (-not $fingerprintExists) {
         Out-Null
     [System.IO.File]::WriteAllText(
         $shaderFingerprintPath,
-        $shaderFingerprint,
+        $assetFingerprint,
         [System.Text.UTF8Encoding]::new($false))
 }
 

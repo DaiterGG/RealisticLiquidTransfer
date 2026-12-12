@@ -26,6 +26,7 @@ namespace RealisticLiquidTransfer.Editor
         private const string FillLoopAudioAddress = "Liquid.DrippingLoop";
         private const string SplashAudioDirectory = "Assets/Audio/Liquid";
         private const int SplashAudioClipCount = 8;
+        private const int FruitAudioClipCount = 3;
 
         public static void Build()
         {
@@ -159,6 +160,22 @@ namespace RealisticLiquidTransfer.Editor
                 audioAssetNames.Add(assetPath);
                 audioAddressNames.Add(
                     $"Liquid.{Path.GetFileNameWithoutExtension(splashAudioFile)}");
+            }
+
+            for (var fruitIndex = 1; fruitIndex <= FruitAudioClipCount; fruitIndex++)
+            {
+                var assetPath = $"{SplashAudioDirectory}/Fruit{fruitIndex}.mp3";
+                var importer = AssetImporter.GetAtPath(assetPath) as AudioImporter;
+                if (importer == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Fruit trigger audio is missing or could not be imported: {assetPath}");
+                }
+
+                importer.loadInBackground = false;
+                EditorUtility.SetDirty(importer);
+                audioAssetNames.Add(assetPath);
+                audioAddressNames.Add($"Liquid.Fruit{fruitIndex}");
             }
 
             AssetDatabase.SaveAssets();

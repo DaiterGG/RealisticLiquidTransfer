@@ -12,6 +12,8 @@ internal sealed class LiquidTransferAudioController
     private const int MaxConcurrentSplashSounds = 1;
     private const int SplashAudioClipCount = 8;
     private const string SplashAudioAddressPrefix = "Liquid.Splash";
+    private const int FruitAudioClipCount = 3;
+    private const string FruitAudioAddressPrefix = "Liquid.Fruit";
     private const float FillAudioFadeStartFillPercent = 0.95f;
     private const float FillAudioEffectStartFillPercent = 0f;
     private const float DefaultFillAudioSpeedAtFull = 0.5f;
@@ -56,8 +58,10 @@ internal sealed class LiquidTransferAudioController
     private readonly WaterContainerItem sourceContainer;
     private readonly float[] capacities;
     private readonly RectTransform parent;
+    private readonly System.Random fruitAudioRandom = new System.Random();
     private readonly AudioSource impactAudioSource;
     private readonly AudioSource fillAudioSource;
+    private readonly AudioSource fruitAudioSource;
     private readonly AudioLowPassFilter fillAudioLowPassFilter;
     private readonly AudioClip fillAudioClip;
     private readonly AudioSource[] splashAudioSources =
@@ -78,6 +82,7 @@ internal sealed class LiquidTransferAudioController
     private float fillAudioSpeedAtFull;
     private float fillAudioLowPassCutoffAtFull;
     private bool warnedMissingSplashAudio;
+    private bool warnedMissingFruitAudio;
     private bool containerImpactContact;
     private bool funnelImpactContact;
 
@@ -133,6 +138,14 @@ internal sealed class LiquidTransferAudioController
         fillAudioSource.dopplerLevel = 0f;
         fillAudioLowPassFilter = fillAudioObject.AddComponent<AudioLowPassFilter>();
         fillAudioLowPassFilter.cutoffFrequency = DefaultFillAudioLowPassCutoff;
+        var fruitAudioObject = new GameObject("FruitTriggerAudioSource");
+        fruitAudioObject.transform.SetParent(parent, false);
+        fruitAudioSource = fruitAudioObject.AddComponent<AudioSource>();
+        fruitAudioSource.playOnAwake = false;
+        fruitAudioSource.loop = false;
+        fruitAudioSource.spatialBlend = 0f;
+        fruitAudioSource.volume = 1f;
+        fruitAudioSource.dopplerLevel = 0f;
         if (LiquidShaderAssets.TryGetAudioClip(FillAudioAddress, out fillAudioClip))
         {
             fillAudioSource.clip = fillAudioClip;
@@ -207,6 +220,33 @@ internal sealed class LiquidTransferAudioController
     {
         liquidSoundsVolume = Mathf.Clamp01(liquidVolume);
         containerCollisionSoundsVolume = Mathf.Clamp01(collisionVolume);
+    }
+
+    internal void PlayFruitTriggerSound()
+    {
+        if (liquidSoundsVolume <= 0f || fruitAudioSource.isPlaying)
+        {
+            return;
+        }
+
+        var addressName = FruitAudioAddressPrefix
+            + fruitAudioRandom.Next(1, FruitAudioClipCount + 1);
+        if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
+        {
+            if (!warnedMissingFruitAudio)
+            {
+                warnedMissingFruitAudio = true;
+                Debug.LogWarning(
+                    $"[RealisticLiquidTransfer] Fruit trigger audio '{addressName}' "
+                    + "is missing from the asset bundle.");
+            }
+
+            return;
+        }
+
+        fruitAudioSource.clip = clip;
+        fruitAudioSource.volume = liquidSoundsVolume;
+        fruitAudioSource.Play();
     }
 
     internal void UpdateFill(float[] inflowAmounts, float[] liquidAmounts)

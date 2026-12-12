@@ -38,6 +38,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float GlowfruitSequenceDurationSeconds = 2f;
     private const float GlowfruitDropContainerIgnoreDelaySeconds = 2f;
     private const int GlowfruitSequenceMilliliters = 10;
+    private const int FruitAudioClipCount = 3;
     private static readonly LiquidPreset[] GameRegistryLiquids =
     {
         new LiquidPreset("water", "Water", new Color32(117, 209, 255, 255)),
@@ -428,8 +429,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private TruePreviewWallOverlay wallDebugOverlay;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
+    private readonly System.Random fruitAudioRandom = new System.Random();
     private LiquidSimulation liquidSimulation;
     private GlowfruitSequence[] glowfruitSequences;
+    private AudioSource fruitAudioSource;
     private Text receiverAmountText;
     private Text sourceAmountText;
     private Text thirdAmountText;
@@ -459,6 +462,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private bool paused;
     private bool surfaceShaderRequested = true;
     private bool wallDebugVisible = true;
+    private bool warnedMissingFruitAudio;
     private float moldRingWidthVariation =
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
@@ -489,6 +493,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void Start()
     {
         selectedScenarioIndex = LoadSelectedScenarioIndex();
+        if (!FindObjectOfType<AudioListener>())
+        {
+            gameObject.AddComponent<AudioListener>();
+        }
+
         try
         {
             LiquidShaderAssets.Load();
@@ -1662,6 +1671,42 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         sequence.Started = true;
+        PlayFruitTriggerSound();
+    }
+
+    private void PlayFruitTriggerSound()
+    {
+        if (fruitAudioSource && fruitAudioSource.isPlaying)
+        {
+            return;
+        }
+
+        var addressName = $"Liquid.Fruit{fruitAudioRandom.Next(1, FruitAudioClipCount + 1)}";
+        if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
+        {
+            if (!warnedMissingFruitAudio)
+            {
+                warnedMissingFruitAudio = true;
+                Debug.LogWarning(
+                    $"[TruePreview] Fruit trigger audio '{addressName}' "
+                    + "is missing from the liquid shader bundle.");
+            }
+
+            return;
+        }
+
+        if (!fruitAudioSource)
+        {
+            fruitAudioSource = gameObject.AddComponent<AudioSource>();
+            fruitAudioSource.playOnAwake = false;
+            fruitAudioSource.loop = false;
+            fruitAudioSource.spatialBlend = 0f;
+            fruitAudioSource.volume = 1f;
+            fruitAudioSource.dopplerLevel = 0f;
+        }
+
+        fruitAudioSource.clip = clip;
+        fruitAudioSource.Play();
     }
 
     private void UpdateGlowfruitSequences(float deltaTime)

@@ -893,6 +893,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         sequence.Started = true;
+        liquidTransferAudio.PlayFruitTriggerSound();
     }
 
     private void UpdateGlowfruitBiochemSequences(float deltaTime)
