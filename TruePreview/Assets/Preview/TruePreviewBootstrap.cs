@@ -430,6 +430,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private readonly System.Random fruitAudioRandom = new System.Random();
+    private readonly int[] fruitAudioClipOrder = new int[FruitAudioClipCount];
+    private int nextFruitAudioClipIndex = FruitAudioClipCount;
     private LiquidSimulation liquidSimulation;
     private GlowfruitSequence[] glowfruitSequences;
     private AudioSource fruitAudioSource;
@@ -735,6 +737,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         simulationRoot.sizeDelta = contentRoot.rect.size;
 
         var scenario = Scenarios[selectedScenarioIndex];
+        if (scenario.CircularSourceLayout)
+        {
+            ShuffleFruitAudioClipOrder();
+        }
+
         var isSingleAngledContainer = scenario.Placement
             == ScenarioPlacement.SingleAngledContainer;
         var receiverSprite = LoadContainerSprite(scenario.ReceiverSpriteName);
@@ -1681,7 +1688,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             return;
         }
 
-        var addressName = $"Liquid.Fruit{fruitAudioRandom.Next(1, FruitAudioClipCount + 1)}";
+        if (nextFruitAudioClipIndex >= fruitAudioClipOrder.Length)
+        {
+            ShuffleFruitAudioClipOrder();
+        }
+
+        var addressName = $"Liquid.Fruit{fruitAudioClipOrder[nextFruitAudioClipIndex]}";
         if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
         {
             if (!warnedMissingFruitAudio)
@@ -1695,6 +1707,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             return;
         }
 
+        nextFruitAudioClipIndex++;
         if (!fruitAudioSource)
         {
             fruitAudioSource = gameObject.AddComponent<AudioSource>();
@@ -1707,6 +1720,24 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         fruitAudioSource.clip = clip;
         fruitAudioSource.Play();
+    }
+
+    private void ShuffleFruitAudioClipOrder()
+    {
+        for (var index = 0; index < fruitAudioClipOrder.Length; index++)
+        {
+            fruitAudioClipOrder[index] = index + 1;
+        }
+
+        for (var index = fruitAudioClipOrder.Length - 1; index > 0; index--)
+        {
+            var swapIndex = fruitAudioRandom.Next(index + 1);
+            var clipIndex = fruitAudioClipOrder[index];
+            fruitAudioClipOrder[index] = fruitAudioClipOrder[swapIndex];
+            fruitAudioClipOrder[swapIndex] = clipIndex;
+        }
+
+        nextFruitAudioClipIndex = 0;
     }
 
     private void UpdateGlowfruitSequences(float deltaTime)

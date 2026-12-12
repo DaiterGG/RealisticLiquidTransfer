@@ -59,6 +59,8 @@ internal sealed class LiquidTransferAudioController
     private readonly float[] capacities;
     private readonly RectTransform parent;
     private readonly System.Random fruitAudioRandom = new System.Random();
+    private readonly int[] fruitAudioClipOrder = new int[FruitAudioClipCount];
+    private int nextFruitAudioClipIndex = FruitAudioClipCount;
     private readonly AudioSource impactAudioSource;
     private readonly AudioSource fillAudioSource;
     private readonly AudioSource fruitAudioSource;
@@ -229,8 +231,13 @@ internal sealed class LiquidTransferAudioController
             return;
         }
 
+        if (nextFruitAudioClipIndex >= fruitAudioClipOrder.Length)
+        {
+            ShuffleFruitAudioClipOrder();
+        }
+
         var addressName = FruitAudioAddressPrefix
-            + fruitAudioRandom.Next(1, FruitAudioClipCount + 1);
+            + fruitAudioClipOrder[nextFruitAudioClipIndex];
         if (!LiquidShaderAssets.TryGetAudioClip(addressName, out var clip))
         {
             if (!warnedMissingFruitAudio)
@@ -244,9 +251,28 @@ internal sealed class LiquidTransferAudioController
             return;
         }
 
+        nextFruitAudioClipIndex++;
         fruitAudioSource.clip = clip;
         fruitAudioSource.volume = liquidSoundsVolume;
         fruitAudioSource.Play();
+    }
+
+    private void ShuffleFruitAudioClipOrder()
+    {
+        for (var index = 0; index < fruitAudioClipOrder.Length; index++)
+        {
+            fruitAudioClipOrder[index] = index + 1;
+        }
+
+        for (var index = fruitAudioClipOrder.Length - 1; index > 0; index--)
+        {
+            var swapIndex = fruitAudioRandom.Next(index + 1);
+            var clipIndex = fruitAudioClipOrder[index];
+            fruitAudioClipOrder[index] = fruitAudioClipOrder[swapIndex];
+            fruitAudioClipOrder[swapIndex] = clipIndex;
+        }
+
+        nextFruitAudioClipIndex = 0;
     }
 
     internal void UpdateFill(float[] inflowAmounts, float[] liquidAmounts)
