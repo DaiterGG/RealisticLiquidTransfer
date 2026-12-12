@@ -19,6 +19,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
     private ContainerVisual sourceContainer;
+    private ContainerVisual[] additionalGlowfruitContainers;
     private ContainerVisual cerealParticleContainer;
     private RectTransform heldContainer;
     private ContainerVisual heldVisual;
@@ -239,6 +240,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 openingPosition,
                 openingWidth);
             interiorWallPoints = generatedInteriorWalls.Length == 0
+            sprite.name,
                 ? boundary.InnerWallPoints
                 : CombineInteriorWalls(generatedInteriorWalls, boundary.InnerWallPoints);
             if (centerWallPoints.Length < 2)
@@ -453,7 +455,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private ContainerMaterial GetContainerMaterial(ContainerVisual visual)
     {
-        if (visual == receivingContainer)
+        if (visual == receivingContainer && !HasCustomCraftCommit)
         {
             return ContainerMaterialCatalog.GetMaterial("bowlofcereal");
         }
@@ -533,6 +535,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     }
     private sealed class ContainerVisual
     {
+            string spriteName,
         internal ContainerVisual(
             RectTransform transform,
             Vector2 openingCenterPoint,
@@ -543,6 +546,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2[][] interiorWallPoints,
             bool isSyringe,
             SyringeGeometry geometry)
+            SpriteName = spriteName;
         {
             Transform = transform;
             OpeningCenterPoint = openingCenterPoint;
@@ -554,6 +558,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             IsSyringe = isSyringe;
             Geometry = geometry;
         }
+        internal string SpriteName { get; }
 
         internal RectTransform Transform { get; }
         internal Vector2 OpeningCenterPoint { get; }

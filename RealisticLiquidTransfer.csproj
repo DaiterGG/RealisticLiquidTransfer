@@ -55,6 +55,7 @@
     <Compile Include="src\MultiplayerTransferBridge.cs" />
     <Compile Include="src\Patches.cs" />
     <Compile Include="src\CerealCrafting.cs" />
+    <Compile Include="src\GlowfruitCrafting.cs" />
     <Compile Include="src\DebugLaunchSetup.cs" />
     <Compile Include="src\TogetherCompatibility.cs" />
   </ItemGroup>

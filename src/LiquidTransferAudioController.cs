@@ -88,13 +88,33 @@ internal sealed class LiquidTransferAudioController
         float receivingCapacity,
         float sourceCapacity,
         float thirdCapacity = 0f)
+        : this(
+            parent,
+            receivingContainer,
+            sourceContainer,
+            thirdCapacity > 0f
+                ? new[] { receivingCapacity, sourceCapacity, thirdCapacity }
+                : new[] { receivingCapacity, sourceCapacity })
     {
+    }
+
+    internal LiquidTransferAudioController(
+        RectTransform parent,
+        WaterContainerItem receivingContainer,
+        WaterContainerItem sourceContainer,
+        float[] containerCapacities)
+    {
+        if (containerCapacities == null || containerCapacities.Length < 2)
+        {
+            throw new System.ArgumentException(
+                "Liquid-transfer audio requires at least two container capacities.",
+                nameof(containerCapacities));
+        }
+
         this.parent = parent;
         this.receivingContainer = receivingContainer;
         this.sourceContainer = sourceContainer;
-        capacities = thirdCapacity > 0f
-            ? new[] { receivingCapacity, sourceCapacity, thirdCapacity }
-            : new[] { receivingCapacity, sourceCapacity };
+        capacities = (float[])containerCapacities.Clone();
 
         impactAudioSource = parent.gameObject.AddComponent<AudioSource>();
         impactAudioSource.playOnAwake = false;

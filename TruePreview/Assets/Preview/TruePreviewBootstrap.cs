@@ -10,7 +10,6 @@ namespace RealisticLiquidTransfer.TruePreview
 internal sealed class TruePreviewBootstrap : MonoBehaviour
 {
     private const float ReferenceCapacity = 250f;
-    private const float ThreeContainerSideHeightOffset = 60f;
     private const string SingleAngledDropScenarioId = "angled-single-container-drop";
     private const string PreviousJunctionScenarioId = "angled-opening-wall-kick-repro";
     private const string SelectedScenarioPreference = "RealisticLiquidTransfer.TruePreview.SelectedScenario";
@@ -111,6 +110,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private static readonly LiquidPreset Water = GetGameRegistryLiquid("water", "Water");
     private static readonly LiquidPreset Biochem =
         GetGameRegistryLiquid("biochem", "Biochem");
+    private static readonly LiquidPreset Glowfruit = new LiquidPreset(
+        "realliquidtransfer.glowfruit",
+        "Glowfruit",
+        new Color32(143, 255, 76, 255));
     private static readonly LiquidPreset Oil = GetGameRegistryLiquid("oil", "Oil");
     private static readonly LiquidPreset OliveOil =
         GetGameRegistryLiquid("oliveoil", "Olive oil");
@@ -182,6 +185,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             thirdCapacity: 500f,
             thirdAmount: 120f,
             thirdLiquid: Oil),
+        new PreviewScenario(
+            "glowfruit-biochem-crafting",
+            "Glowfruit -> Biochem",
+            "Pour simulated Glowfruit from up to five Glow1 containers into the bowl.",
+            "bowlofcereal",
+            50f,
+            0f,
+            Biochem,
+            "glow1",
+            10f,
+            10f,
+            Glowfruit,
+            additionalSourceCount: 4),
         new PreviewScenario(
             "milk-water-bowl",
             "Milk + cereal into bowl",
@@ -421,7 +437,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         DefaultMoldRingVariationSliderValue / MoldSliderMaximum;
     private float moldCircleCoverage = 0.25f;
 
-    private readonly float[] liquidAmounts = new float[3];
+    private float[] liquidAmounts = new float[2];
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void CreatePreview()
@@ -700,6 +716,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             referenceArea,
             scenario.SourceBoundaryOverride != null
                 && !scenario.SourceBoundaryOverride.HasOpening);
+        var additionalSourceTransforms = new RectTransform[scenario.AdditionalSourceCount];
+        for (var index = 0; index < additionalSourceTransforms.Length; index++)
+        {
+            additionalSourceTransforms[index] = CreateContainer(
+                simulationRoot,
+                $"AdditionalSource{index + 1}",
+                sourceSprite,
+                sourceBoundary,
+                scenario.SourceCapacity,
+                referenceArea,
+                scenario.SourceBoundaryOverride != null
+                    && !scenario.SourceBoundaryOverride.HasOpening);
+        }
         if (scenario.ReceiverScaleOverride > 0f)
         {
             receiverTransform.localScale = Vector3.one * scenario.ReceiverScaleOverride;
@@ -759,48 +788,51 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 + LiquidSimulation.DefaultDropRadius * 4f;
             sourceTransform.anchoredPosition += receiverOpening
                 + Vector2.right * containerSeparation
-                + Vector2.up * 60f
                 - sourceOpening;
+            LiquidContainerLayout.AlignContainerCenterY(receiverTransform, sourceTransform);
+        }
+        else if (scenario.AdditionalSourceCount > 0)
+        {
+            var rowContainers = new RectTransform[additionalSourceTransforms.Length + 2];
+            rowContainers[0] = receiverTransform;
+            rowContainers[1] = sourceTransform;
+            Array.Copy(
+                additionalSourceTransforms,
+                0,
+                rowContainers,
+                2,
+                additionalSourceTransforms.Length);
+            PositionContainersInRow(rowContainers);
         }
         else if (scenario.Placement == ScenarioPlacement.ThreeContainersAroundReceiver)
         {
             receiverTransform.anchoredPosition = Vector2.zero;
             PositionContainerBeside(
                 receiverTransform,
-                receiverBoundary,
                 sourceTransform,
-                sourceBoundary,
                 true);
             PositionContainerBeside(
                 receiverTransform,
-                receiverBoundary,
                 thirdTransform,
-                GetBoundary(scenario.ThirdSpriteName),
                 false);
         }
         else if (scenario.Placement == ScenarioPlacement.SideBySide)
         {
-            LiquidContainerLayout.PositionContainersSideBySide(
+            LiquidContainerLayout.PositionContainersSideBySideByCenter(
                 receiverTransform,
-                receiverBoundary.OpeningPosition,
-                sourceTransform,
-                sourceBoundary.OpeningPosition);
+                sourceTransform);
             if (thirdTransform)
             {
-                var thirdBoundary = GetBoundary(scenario.ThirdSpriteName);
                 var sourceWidth = sourceTransform.rect.width
                     * Mathf.Abs(sourceTransform.localScale.x);
                 var thirdWidth = thirdTransform.rect.width
                     * Mathf.Abs(thirdTransform.localScale.x);
-                var thirdOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
-                    thirdTransform,
-                    thirdBoundary.OpeningPosition);
                 thirdTransform.anchoredPosition = new Vector2(
                     sourceTransform.anchoredPosition.x
                         + sourceWidth * 0.5f
                         + LiquidContainerLayout.ContainerGap
                         + thirdWidth * 0.5f,
-                    -thirdOpeningOffset.y);
+                    sourceTransform.anchoredPosition.y);
             }
         }
         else
@@ -812,20 +844,23 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 sourceTransform,
                 sourceBoundary);
         }
+        var visibleContainers = new List<RectTransform>
+        {
+            receiverTransform,
+            sourceTransform
+        };
+        if (thirdTransform)
+        {
+            visibleContainers.Add(thirdTransform);
+        }
+
+        visibleContainers.AddRange(additionalSourceTransforms);
         fitScale = isSingleAngledContainer
             ? LiquidContainerLayout.GetFitScale(contentRoot, simulationRoot, sourceTransform)
-            : thirdTransform
-                ? LiquidContainerLayout.GetFitScale(
-                    contentRoot,
-                    simulationRoot,
-                    receiverTransform,
-                    sourceTransform,
-                    thirdTransform)
-                : LiquidContainerLayout.GetFitScale(
-                    contentRoot,
-                    simulationRoot,
-                    receiverTransform,
-                    sourceTransform);
+            : LiquidContainerLayout.GetFitScale(
+                contentRoot,
+                simulationRoot,
+                visibleContainers.ToArray());
         zoomFactor = 1f;
         simulationRoot.localScale = Vector3.one * EffectiveScale;
 
@@ -841,17 +876,30 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 receiverBoundary.OpeningWidth,
                 out funnelWallHalfWidth)
             : null;
-        containerTransforms = thirdTransform
-            ? new[] { receiverTransform, sourceTransform, thirdTransform }
-            : new[] { receiverTransform, sourceTransform };
-        containerBoundaries = thirdTransform
-            ? new[]
-            {
-                receiverBoundary,
-                sourceBoundary,
-                GetBoundary(scenario.ThirdSpriteName)
-            }
-            : new[] { receiverBoundary, sourceBoundary };
+        var transformList = new List<RectTransform>
+        {
+            receiverTransform,
+            sourceTransform
+        };
+        var boundaryList = new List<ContainerBoundaryData>
+        {
+            receiverBoundary,
+            sourceBoundary
+        };
+        if (thirdTransform)
+        {
+            transformList.Add(thirdTransform);
+            boundaryList.Add(GetBoundary(scenario.ThirdSpriteName));
+        }
+
+        transformList.AddRange(additionalSourceTransforms);
+        for (var index = 0; index < additionalSourceTransforms.Length; index++)
+        {
+            boundaryList.Add(sourceBoundary);
+        }
+
+        containerTransforms = transformList.ToArray();
+        containerBoundaries = boundaryList.ToArray();
         containerRotationStates = new ContainerRotationState[containerTransforms.Length];
         for (var index = 0; index < containerRotationStates.Length; index++)
         {
@@ -871,51 +919,61 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         wallDebugOverlay = wallOverlayObject.GetComponent<TruePreviewWallOverlay>();
         wallDebugOverlay.Configure(containerTransforms, containerBoundaries, wallDebugVisible);
 
-        if (thirdTransform)
+        if (containerTransforms.Length > 2)
         {
-            var thirdBoundary = containerBoundaries[2];
-            liquidSimulation = new LiquidSimulation(
-                simulationRoot,
-                new[]
+            var setups = new LiquidSimulationContainerSetup[containerTransforms.Length];
+            for (var index = 0; index < setups.Length; index++)
+            {
+                var boundary = containerBoundaries[index];
+                if (index == 0)
                 {
-                    new LiquidSimulationContainerSetup(
-                        receiverTransform,
-                        receiverBoundary.WallCenterlinePoints,
+                    setups[index] = new LiquidSimulationContainerSetup(
+                        containerTransforms[index],
+                        boundary.WallCenterlinePoints,
                         scenario.ReceiverCapacity,
                         CreateProfile(
                             scenario.ReceiverAmount,
                             scenario.ReceiverLiquid,
                             scenario.ReceiverSecondaryAmount,
                             scenario.ReceiverSecondaryLiquid),
-                        receiverBoundary.OpeningWidth,
-                        GetOpeningEdge(receiverBoundary, -1f),
-                        GetOpeningEdge(receiverBoundary, 1f)),
-                    new LiquidSimulationContainerSetup(
-                        sourceTransform,
-                        sourceBoundary.WallCenterlinePoints,
-                        scenario.SourceCapacity,
-                        CreateProfile(
-                            scenario.SourceAmount,
-                            scenario.SourceLiquid,
-                            scenario.SourceSecondaryAmount,
-                            scenario.SourceSecondaryLiquid,
-                            scenario.SourceAdditionalLiquids),
-                        sourceBoundary.OpeningWidth,
-                        GetOpeningEdge(sourceBoundary, -1f),
-                        GetOpeningEdge(sourceBoundary, 1f)),
-                    new LiquidSimulationContainerSetup(
-                        thirdTransform,
-                        thirdBoundary.WallCenterlinePoints,
+                        boundary.OpeningWidth,
+                        GetOpeningEdge(boundary, -1f),
+                        GetOpeningEdge(boundary, 1f));
+                }
+                else if (index == 1)
+                {
+                    setups[index] = CreateSourceSetup(
+                        containerTransforms[index],
+                        boundary,
+                        scenario);
+                }
+                else if (thirdTransform && index == 2)
+                {
+                    setups[index] = new LiquidSimulationContainerSetup(
+                        containerTransforms[index],
+                        boundary.WallCenterlinePoints,
                         scenario.ThirdCapacity,
                         CreateProfile(
                             scenario.ThirdAmount,
                             scenario.ThirdLiquid,
                             0f,
                             default(LiquidPreset)),
-                        thirdBoundary.OpeningWidth,
-                        GetOpeningEdge(thirdBoundary, -1f),
-                        GetOpeningEdge(thirdBoundary, 1f))
-                },
+                        boundary.OpeningWidth,
+                        GetOpeningEdge(boundary, -1f),
+                        GetOpeningEdge(boundary, 1f));
+                }
+                else
+                {
+                    setups[index] = CreateSourceSetup(
+                        containerTransforms[index],
+                        boundary,
+                        scenario);
+                }
+            }
+
+            liquidSimulation = new LiquidSimulation(
+                simulationRoot,
+                setups,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 funnelWallPoints: funnelWallPoints,
                 funnelWallHalfWidth: funnelWallHalfWidth,
@@ -957,6 +1015,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 funnelWallHalfWidth: funnelWallHalfWidth,
                 neverMixLiquidsWithSameDensity: scenario.NeverMixLiquidsWithSameDensity);
         }
+        liquidAmounts = new float[containerTransforms.Length];
         liquidSimulation.ConfigureForMinigame(false);
         liquidSimulation.ApplyMoldVisualSettings(
             moldRingWidthVariation,
@@ -1037,17 +1096,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
     private static void PositionContainerBeside(
         RectTransform center,
-        ContainerBoundaryData centerBoundary,
         RectTransform side,
-        ContainerBoundaryData sideBoundary,
         bool placeLeft)
     {
-        var centerOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
-            center,
-            centerBoundary.OpeningPosition);
-        var sideOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
-            side,
-            sideBoundary.OpeningPosition);
         var direction = placeLeft ? -1f : 1f;
         var horizontalOffset = (
             center.rect.width * Mathf.Abs(center.localScale.x)
@@ -1055,10 +1106,44 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             + LiquidContainerLayout.ContainerGap;
         side.anchoredPosition = new Vector2(
             center.anchoredPosition.x + direction * horizontalOffset,
-            center.anchoredPosition.y
-                + centerOpeningOffset.y
-                - sideOpeningOffset.y
-                + ThreeContainerSideHeightOffset);
+            center.anchoredPosition.y);
+    }
+
+    private static void PositionContainersInRow(RectTransform[] containers)
+    {
+        var totalWidth = LiquidContainerLayout.ContainerGap * Mathf.Max(0, containers.Length - 1);
+        foreach (var container in containers)
+        {
+            totalWidth += container.rect.width * Mathf.Abs(container.localScale.x);
+        }
+
+        var positionX = -totalWidth * 0.5f;
+        foreach (var container in containers)
+        {
+            var width = container.rect.width * Mathf.Abs(container.localScale.x);
+            container.anchoredPosition = new Vector2(positionX + width * 0.5f, 0f);
+            positionX += width + LiquidContainerLayout.ContainerGap;
+        }
+    }
+
+    private static LiquidSimulationContainerSetup CreateSourceSetup(
+        RectTransform transform,
+        ContainerBoundaryData boundary,
+        PreviewScenario scenario)
+    {
+        return new LiquidSimulationContainerSetup(
+            transform,
+            boundary.WallCenterlinePoints,
+            scenario.SourceCapacity,
+            CreateProfile(
+                scenario.SourceAmount,
+                scenario.SourceLiquid,
+                scenario.SourceSecondaryAmount,
+                scenario.SourceSecondaryLiquid,
+                scenario.SourceAdditionalLiquids),
+            boundary.OpeningWidth,
+            GetOpeningEdge(boundary, -1f),
+            GetOpeningEdge(boundary, 1f));
     }
 
     private static void CreateSquareFrame(RectTransform parent)
@@ -1464,7 +1549,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var scenario = Scenarios[selectedScenarioIndex];
         var isSingleAngledContainer = scenario.Placement
             == ScenarioPlacement.SingleAngledContainer;
-        var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName);
+        var hasAdditionalSources = scenario.AdditionalSourceCount > 0;
+        var hasThirdContainer = !string.IsNullOrEmpty(scenario.ThirdSpriteName)
+            || hasAdditionalSources;
         receiverAmountText.rectTransform.anchoredPosition = hasThirdContainer
             ? new Vector2(155f, -45f)
             : new Vector2(190f, -45f);
@@ -1482,17 +1569,38 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         receiverAmountText.gameObject.SetActive(!isSingleAngledContainer);
         sourceAmountText.text = isSingleAngledContainer
             ? $"CONTAINER   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml"
-            : $"SOURCE   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml";
+            : hasAdditionalSources
+                ? $"FRUIT 1   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml"
+                : $"SOURCE   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml";
         thirdAmountText.gameObject.SetActive(hasThirdContainer);
         if (hasThirdContainer)
         {
-            thirdAmountText.text =
-                $"THIRD   {liquidAmounts[2] * scenario.ThirdAmountDisplayMultiplier:F0} ml "
-                + $"/ {scenario.ThirdCapacity:F0} ml";
+            if (hasAdditionalSources)
+            {
+                var sourceTotal = 0f;
+                for (var index = 1; index < liquidAmounts.Length; index++)
+                {
+                    sourceTotal += liquidAmounts[index];
+                }
+
+                var sourceCapacity = scenario.SourceCapacity
+                    * (scenario.AdditionalSourceCount + 1);
+                thirdAmountText.text =
+                    $"ALL FRUITS   {sourceTotal:F0} ml / {sourceCapacity:F0} ml";
+            }
+            else
+            {
+                thirdAmountText.text =
+                    $"THIRD   {liquidAmounts[2] * scenario.ThirdAmountDisplayMultiplier:F0} ml "
+                    + $"/ {scenario.ThirdCapacity:F0} ml";
+            }
         }
 
         var liquidDescription = isSingleAngledContainer
             ? $"{scenario.SourceLiquid.Name} in tilted container"
+            : hasAdditionalSources
+                ? $"{scenario.SourceLiquid.Name} x {scenario.AdditionalSourceCount + 1} -> "
+                    + scenario.ReceiverLiquid.Name
             : hasThirdContainer
                 ? $"{scenario.ReceiverLiquid.Name}, {scenario.SourceLiquid.Name}, and {scenario.ThirdLiquid.Name}"
             : $"{GetLiquidNames(scenario.SourceLiquid, scenario.SourceSecondaryAmount, scenario.SourceSecondaryLiquid)}"
@@ -2593,7 +2701,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             float thirdAmount = 0f,
             LiquidPreset thirdLiquid = default(LiquidPreset),
             float receiverScaleMultiplier = 1f,
-            float thirdAmountDisplayMultiplier = 1f)
+            float thirdAmountDisplayMultiplier = 1f,
+            int additionalSourceCount = 0)
         {
             Id = id;
             Name = name;
@@ -2626,6 +2735,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ThirdLiquid = thirdLiquid;
             ReceiverScaleMultiplier = receiverScaleMultiplier;
             ThirdAmountDisplayMultiplier = thirdAmountDisplayMultiplier;
+            AdditionalSourceCount = additionalSourceCount;
         }
 
         internal string Id { get; }
@@ -2659,6 +2769,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         internal LiquidPreset ThirdLiquid { get; }
         internal float ReceiverScaleMultiplier { get; }
         internal float ThirdAmountDisplayMultiplier { get; }
+        internal int AdditionalSourceCount { get; }
     }
 
     private enum ScenarioPlacement

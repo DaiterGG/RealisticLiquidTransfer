@@ -8,6 +8,8 @@ internal static class LiquidDensityCatalog
 {
     internal const float DefaultDensity = 1f;
     internal const string CerealParticleLiquidId = "realliquidtransfer.cerealdrops";
+    internal const string GlowfruitSimulationLiquidPrefix =
+        "realliquidtransfer.glowfruit.";
 
     private static readonly Dictionary<string, float> DensityByLiquidName = CreateDensityMap();
 
@@ -19,7 +21,16 @@ internal static class LiquidDensityCatalog
             return false;
         }
 
-        return DensityByLiquidName.TryGetValue(NormalizeIdentifier(liquidId), out density);
+        var normalizedId = NormalizeIdentifier(liquidId);
+        if (normalizedId.StartsWith(
+                NormalizeIdentifier(GlowfruitSimulationLiquidPrefix),
+                StringComparison.Ordinal))
+        {
+            density = 1.02f;
+            return true;
+        }
+
+        return DensityByLiquidName.TryGetValue(normalizedId, out density);
     }
 
     internal static bool MatchesIdentifier(string liquidId, string requestedName)
@@ -157,15 +168,22 @@ internal static class LiquidOpacityCatalog
     internal static bool TryGetAlpha(string liquidId, out float alpha)
     {
         alpha = 1f;
-        if (string.IsNullOrWhiteSpace(liquidId)
-            || !AlphaByLiquidId.TryGetValue(
-                LiquidDensityCatalog.NormalizeIdentifier(liquidId),
-                out alpha))
+        if (string.IsNullOrWhiteSpace(liquidId))
         {
             return false;
         }
 
-        return true;
+        var normalizedId = LiquidDensityCatalog.NormalizeIdentifier(liquidId);
+        if (normalizedId.StartsWith(
+                LiquidDensityCatalog.NormalizeIdentifier(
+                    LiquidDensityCatalog.GlowfruitSimulationLiquidPrefix),
+                StringComparison.Ordinal))
+        {
+            alpha = 0.88f;
+            return true;
+        }
+
+        return AlphaByLiquidId.TryGetValue(normalizedId, out alpha);
     }
 
     private static Dictionary<string, float> CreateAlphaMap()

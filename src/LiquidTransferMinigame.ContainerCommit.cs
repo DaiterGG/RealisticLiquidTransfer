@@ -10,6 +10,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float CerealParticleContainerCapacity = 1000f;
     private const float CerealParticleVisualVolumeMultiplier = 0.5f;
     private const float MinimumCommittedLiquidTypeAmount = 1f;
+    private const float GlowfruitCraftOutputMl = 10f;
     private static float referenceCapacity = ReferenceCapacity;
 
     private readonly WaterContainerItem receivingGameContainer;
@@ -34,12 +35,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly float customCraftLiquidAmount;
     private readonly string customCraftSecondaryLiquidId;
     private readonly float customCraftSecondaryLiquidAmount;
+    private readonly System.Action<bool[]> glowfruitCraftCommit;
+    private readonly string[] glowfruitLiquidIds;
     private float simulatedCerealParticleAmount;
+    private bool[] glowfruitUsedSources;
+    private float[] glowfruitTrackingAmounts;
 
     private bool transferCommitted;
     private static int escapeHandledFrame = -1;
 
-    internal bool HasCustomCraftCommit => customCraftCommit != null;
+    internal bool HasCustomCraftCommit =>
+        customCraftCommit != null || glowfruitCraftCommit != null;
     internal static bool ShouldSuppressPause =>
         escapeHandledFrame == Time.frameCount
         || (MinigameBase.main
@@ -189,6 +195,70 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
     }
 
+    internal LiquidTransferMinigame(int glowfruitCount, System.Action<bool[]> craftCommit)
+    {
+        if (glowfruitCount < 1 || glowfruitCount > 5)
+        {
+            throw new System.ArgumentOutOfRangeException(nameof(glowfruitCount));
+        }
+
+        receivingGameContainer = null;
+        sourceGameContainer = null;
+        receivingDrainPlan = CreateDrainPlan(null);
+        sourceDrainPlan = CreateDrainPlan(null);
+        firstOriginalContainerSpriteName = "bowlofcereal";
+        secondOriginalContainerSpriteName = "glow1";
+        firstOriginalContainerCapacity = glowfruitCount * GlowfruitCraftOutputMl;
+        secondOriginalContainerCapacity = GlowfruitCraftOutputMl;
+        firstOriginalContainerAmount = 0f;
+        secondOriginalContainerAmount = GlowfruitCraftOutputMl;
+        firstOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
+        glowfruitLiquidIds = new string[glowfruitCount];
+        for (var index = 0; index < glowfruitLiquidIds.Length; index++)
+        {
+            glowfruitLiquidIds[index] =
+                $"{LiquidDensityCatalog.GlowfruitSimulationLiquidPrefix}{index}";
+        }
+
+        secondOriginalLiquidComposition = CreateGlowfruitProfile(glowfruitLiquidIds[0]);
+        glowfruitCraftCommit = craftCommit
+            ?? throw new System.ArgumentNullException(nameof(craftCommit));
+        glowfruitUsedSources = new bool[glowfruitCount];
+    }
+
+    private static LiquidProfileEntry[] CreateGlowfruitProfile(string liquidId)
+    {
+        return new[]
+        {
+            new LiquidProfileEntry(
+                liquidId,
+                GlowfruitCraftOutputMl,
+                new Color32(143, 255, 76, 255))
+        };
+    }
+
+    private void TrackGlowfruitCraftUsage()
+    {
+        if (glowfruitCraftCommit == null
+            || liquidSimulation == null
+            || glowfruitTrackingAmounts == null)
+        {
+            return;
+        }
+
+        liquidSimulation.GetFinalSimulatedLiquidAmounts(glowfruitTrackingAmounts);
+        var stride = liquidSimulation.LiquidTypeBufferLength;
+        for (var index = 0; index < glowfruitLiquidIds.Length; index++)
+        {
+            var liquidType = FindLiquidType(glowfruitLiquidIds[index]);
+            if (liquidType >= 0
+                && GetSimulatedAmount(glowfruitTrackingAmounts, 0, liquidType, stride) > 0.001f)
+            {
+                glowfruitUsedSources[index] = true;
+            }
+        }
+    }
+
     private static LiquidProfileEntry[] CreateRequiredLiquidProfile(
         string liquidId,
         float amount,
@@ -280,6 +350,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 + $"{finalMilkSourceAmount:F2}/{initialMilkSourceAmount:F2} ml, cereal box="
                 + $"{finalCerealBoxAmount:F2}/{initialCerealBoxAmount:F2} ml, "
                 + $"attempted={craftAttempted}.");
+            return;
+        }
+
+        if (glowfruitCraftCommit != null)
+        {
+            var usedSources = (bool[])glowfruitUsedSources.Clone();
+            transferCommitted = true;
+            Plugin.LogDiagnostic(
+                $"Committing Glowfruit minigame: shown={usedSources.Length}, "
+                + $"used={System.Array.FindAll(usedSources, used => used).Length}.");
+            glowfruitCraftCommit(usedSources);
             return;
         }
 

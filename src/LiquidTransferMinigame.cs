@@ -66,7 +66,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         LiquidTransferSettingsPatch.EnsureCurrentSettingsRegistered();
         var game = Minigame.game;
         Plugin.LogDiagnostic(
-            $"Minigame Start entered: customCraft={customCraftCommit != null}, "
+            $"Minigame Start entered: customCraft={HasCustomCraftCommit}, "
             + $"receiver='{firstOriginalContainerSpriteName}' ({firstOriginalContainerAmount:F2} ml), "
             + $"source='{secondOriginalContainerSpriteName}' ({secondOriginalContainerAmount:F2} ml).");
         screenRoot = new GameObject("RealisticLiquidTransferScreen", typeof(RectTransform))
@@ -78,19 +78,41 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         screenRoot.sizeDelta = game.minigameScreen.rect.size;
         screenRoot.SetSiblingIndex(0);
         game.spawnedMiniGame = screenRoot;
-        liquidTransferAudio = new LiquidTransferAudioController(
-            screenRoot,
-            receivingGameContainer,
-            sourceGameContainer,
-            firstOriginalContainerCapacity,
-            secondOriginalContainerCapacity,
-            customCraftCommit != null ? CerealParticleContainerCapacity : 0f);
+        if (glowfruitCraftCommit != null)
+        {
+            var containerCapacities = new float[glowfruitLiquidIds.Length + 1];
+            containerCapacities[0] = firstOriginalContainerCapacity;
+            for (var index = 1; index < containerCapacities.Length; index++)
+            {
+                containerCapacities[index] = secondOriginalContainerCapacity;
+            }
+
+            liquidTransferAudio = new LiquidTransferAudioController(
+                screenRoot,
+                receivingGameContainer,
+                sourceGameContainer,
+                containerCapacities);
+        }
+        else
+        {
+            liquidTransferAudio = new LiquidTransferAudioController(
+                screenRoot,
+                receivingGameContainer,
+                sourceGameContainer,
+                firstOriginalContainerCapacity,
+                secondOriginalContainerCapacity,
+                customCraftCommit != null ? CerealParticleContainerCapacity : 0f);
+        }
         liquidTransferAudio.SetSoundVolumes(
             LiquidSoundsVolumeSetting.Value,
             ContainerCollisionSoundsVolumeSetting.Value);
         overlayRoot = CreateOverlayRoot(game.minigameScreen);
         controlsText = CreateControlsText(overlayRoot);
-        if (customCraftCommit != null)
+        if (glowfruitCraftCommit != null)
+        {
+            controlsText.text = "Pour Glowfruit into the bowl | Esc: craft";
+        }
+        else if (customCraftCommit != null)
         {
             controlsText.text = "Pour milk and cereal into the bowl | Esc: craft";
         }
@@ -130,6 +152,22 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
+        if (glowfruitCraftCommit != null)
+        {
+            additionalGlowfruitContainers =
+                new ContainerVisual[glowfruitLiquidIds.Length - 1];
+            for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
+            {
+                additionalGlowfruitContainers[index] = CreateContainer(
+                    screenRoot,
+                    $"GlowfruitSource{index + 2}",
+                    ModSprites.GetContainer("glow1", secondOriginalContainerCapacity),
+                    Vector2.zero,
+                    0f,
+                    false);
+            }
+        }
+
         if (customCraftCommit != null)
         {
             cerealParticleContainer = CreateContainer(
@@ -173,6 +211,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 "box");
             receivingContainer.Transform.localScale *= CerealCraftBowlScale;
         }
+        if (additionalGlowfruitContainers != null)
+        {
+            foreach (var glowfruitContainer in additionalGlowfruitContainers)
+            {
+                ApplyAreaScale(
+                    glowfruitContainer,
+                    secondOriginalContainerCapacity,
+                    referenceArea,
+                    "glow1");
+            }
+        }
         if (drainOnly)
         {
             receivingContainer.Transform.anchoredPosition = -LiquidContainerLayout.TransformOpeningPoint(
@@ -183,7 +232,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else
         {
-            if (cerealParticleContainer != null)
+            if (glowfruitCraftCommit != null)
+            {
+                PositionGlowfruitCraftContainers();
+            }
+            else if (cerealParticleContainer != null)
             {
                 receivingContainer.Transform.anchoredPosition = Vector2.zero;
                 PositionContainerBeside(receivingContainer, sourceContainer, true);
@@ -191,16 +244,27 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             }
             else
             {
-                LiquidContainerLayout.PositionContainersSideBySide(
+                LiquidContainerLayout.PositionContainersSideBySideByCenter(
                     receivingContainer.Transform,
-                    receivingContainer.OpeningCenterPoint,
-                    sourceContainer.Transform,
-                    sourceContainer.OpeningCenterPoint);
+                    sourceContainer.Transform);
             }
         }
-        interactiveContainers = cerealParticleContainer != null
-            ? new[] { receivingContainer, sourceContainer, cerealParticleContainer }
-            : new[] { receivingContainer, sourceContainer };
+        if (glowfruitCraftCommit != null)
+        {
+            interactiveContainers = new ContainerVisual[glowfruitLiquidIds.Length + 1];
+            interactiveContainers[0] = receivingContainer;
+            interactiveContainers[1] = sourceContainer;
+            for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
+            {
+                interactiveContainers[index + 2] = additionalGlowfruitContainers[index];
+            }
+        }
+        else
+        {
+            interactiveContainers = cerealParticleContainer != null
+                ? new[] { receivingContainer, sourceContainer, cerealParticleContainer }
+                : new[] { receivingContainer, sourceContainer };
+        }
 
         handImage = game.handTransform.GetComponent<Image>();
         originalHandSize = handImage.rectTransform.sizeDelta;
@@ -228,6 +292,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceContainer.Transform,
                 funnelDragSurface.rectTransform);
         }
+        else if (glowfruitCraftCommit != null)
+        {
+            fitScale = LiquidContainerLayout.GetFitScale(
+                game.minigameScreen,
+                screenRoot,
+                GetInteractiveContainerTransforms());
+        }
         else if (cerealParticleContainer != null)
         {
             fitScale = LiquidContainerLayout.GetFitScale(
@@ -253,7 +324,33 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             UpdateFunnelGeometry();
         }
 
-        if (cerealParticleContainer != null)
+        if (glowfruitCraftCommit != null)
+        {
+            var containerSetups = new LiquidSimulationContainerSetup[glowfruitLiquidIds.Length + 1];
+            containerSetups[0] = CreateSimulationContainerSetup(
+                receivingContainer,
+                firstOriginalContainerCapacity,
+                System.Array.Empty<LiquidProfileEntry>());
+            containerSetups[1] = CreateSimulationContainerSetup(
+                sourceContainer,
+                secondOriginalContainerCapacity,
+                CreateGlowfruitProfile(glowfruitLiquidIds[0]));
+            for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
+            {
+                containerSetups[index + 2] = CreateSimulationContainerSetup(
+                    additionalGlowfruitContainers[index],
+                    secondOriginalContainerCapacity,
+                    CreateGlowfruitProfile(glowfruitLiquidIds[index + 1]));
+            }
+
+            liquidSimulation = new LiquidSimulation(
+                screenRoot,
+                containerSetups,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                neverMixLiquidsWithSameDensity:
+                    NeverMixLiquidsWithSameDensitySetting.IsEnabled);
+        }
+        else if (cerealParticleContainer != null)
         {
             liquidSimulation = new LiquidSimulation(
                 screenRoot,
@@ -330,6 +427,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         targetLiquidAmounts = new float[amountBufferLength];
         currentContainerInflowAmounts = new float[liquidSimulation.ContainerCount];
         currentContainerLiquidAmounts = new float[liquidSimulation.ContainerCount];
+        if (glowfruitCraftCommit != null)
+        {
+            glowfruitTrackingAmounts = new float[amountBufferLength];
+        }
         if (receivingContainer.IsSyringe)
         {
             receivingSyringe = CreateSyringeVisual(
@@ -363,7 +464,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         Plugin.LogDiagnostic(
             $"Minigame initialized: simulationReady={liquidSimulation != null}, "
             + $"containers={liquidSimulation.ContainerCount}, drops={liquidSimulation.Count}, "
-            + $"customCraft={customCraftCommit != null}, EscapeHandler=LiquidTransferMinigame.Update.");
+            + $"customCraft={HasCustomCraftCommit}, EscapeHandler=LiquidTransferMinigame.Update.");
 
         handImage.preserveAspect = true;
         handImage.rectTransform.sizeDelta = originalHandSize * (HandScale * fitScale);
@@ -447,6 +548,49 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             visual.LeftOpeningPoint,
             visual.RightOpeningPoint,
             visual.InteriorWallPoints);
+    }
+
+    private void PositionGlowfruitCraftContainers()
+    {
+        var containers = new ContainerVisual[glowfruitLiquidIds.Length + 1];
+        containers[0] = receivingContainer;
+        containers[1] = sourceContainer;
+        System.Array.Copy(
+            additionalGlowfruitContainers,
+            0,
+            containers,
+            2,
+            additionalGlowfruitContainers.Length);
+        var totalWidth = 0f;
+        foreach (var container in containers)
+        {
+            totalWidth += container.Transform.rect.width * Mathf.Abs(container.Transform.localScale.x);
+        }
+
+        totalWidth += LiquidContainerLayout.ContainerGap * Mathf.Max(0, containers.Length - 1);
+        var positionX = -totalWidth * 0.5f;
+        for (var index = 0; index < containers.Length; index++)
+        {
+            var container = containers[index];
+            var width = container.Transform.rect.width * Mathf.Abs(container.Transform.localScale.x);
+            container.Transform.anchoredPosition = new Vector2(positionX + width * 0.5f, 0f);
+            positionX += width;
+            if (index < containers.Length - 1)
+            {
+                positionX += LiquidContainerLayout.ContainerGap;
+            }
+        }
+    }
+
+    private RectTransform[] GetInteractiveContainerTransforms()
+    {
+        var transforms = new RectTransform[interactiveContainers.Length];
+        for (var index = 0; index < interactiveContainers.Length; index++)
+        {
+            transforms[index] = interactiveContainers[index].Transform;
+        }
+
+        return transforms;
     }
 
     public override void Update(List<RaycastResult> uiCasts)
@@ -570,6 +714,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         UpdateDebugContainerLines();
         liquidSimulation.Tick(Time.unscaledDeltaTime);
+        TrackGlowfruitCraftUsage();
         liquidSimulation.GetContainerLiquidAmounts(currentContainerLiquidAmounts);
         liquidSimulation.GetContainerInflowAmounts(currentContainerInflowAmounts);
         liquidTransferAudio.UpdateFill(

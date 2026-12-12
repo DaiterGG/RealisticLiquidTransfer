@@ -27,6 +27,13 @@ internal sealed partial class LiquidTransferMinigame
         {
             CreateContainerDebugVisuals(cerealParticleContainer);
         }
+        if (additionalGlowfruitContainers != null)
+        {
+            foreach (var container in additionalGlowfruitContainers)
+            {
+                CreateContainerDebugVisuals(container);
+            }
+        }
 
         UpdateContainerDebugLines();
         liquidSimulation.SetContainerAssignmentColoringEnabled(showContainerWallsToggle.isOn);
