@@ -362,7 +362,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             containerSetups[0] = CreateSimulationContainerSetup(
                 receivingContainer,
                 firstOriginalContainerCapacity,
-                System.Array.Empty<LiquidProfileEntry>());
+                firstOriginalLiquidComposition);
             containerSetups[1] = CreateSimulationContainerSetup(
                 sourceContainer,
                 secondOriginalContainerCapacity,

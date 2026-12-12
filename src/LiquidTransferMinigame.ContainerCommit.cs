@@ -195,24 +195,35 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             ?? throw new System.ArgumentNullException(nameof(customCraftCommit));
     }
 
-    internal LiquidTransferMinigame(int glowfruitCount, System.Action<bool[]> craftCommit)
+    internal LiquidTransferMinigame(
+        int glowfruitCount,
+        WaterContainerItem glowfruitOutputContainer,
+        System.Action<bool[]> craftCommit)
     {
         if (glowfruitCount < 1 || glowfruitCount > 5)
         {
             throw new System.ArgumentOutOfRangeException(nameof(glowfruitCount));
         }
 
-        receivingGameContainer = null;
+        receivingGameContainer = glowfruitOutputContainer;
         sourceGameContainer = null;
         receivingDrainPlan = CreateDrainPlan(null);
         sourceDrainPlan = CreateDrainPlan(null);
-        firstOriginalContainerSpriteName = "coffee";
+        firstOriginalContainerSpriteName = glowfruitOutputContainer
+            ? StartLiquidTransferPatch.GetContainerSpriteName(glowfruitOutputContainer, "Glowfruit output")
+            : "coffee";
         secondOriginalContainerSpriteName = "glow1";
-        firstOriginalContainerCapacity = glowfruitCount * GlowfruitCraftOutputMl;
+        firstOriginalContainerCapacity = glowfruitOutputContainer
+            ? StartLiquidTransferPatch.GetContainerCapacity(glowfruitOutputContainer, "Glowfruit output")
+            : glowfruitCount * GlowfruitCraftOutputMl;
         secondOriginalContainerCapacity = GlowfruitCraftOutputMl;
-        firstOriginalContainerAmount = 0f;
+        firstOriginalContainerAmount = glowfruitOutputContainer
+            ? StartLiquidTransferPatch.GetContainerAmount(glowfruitOutputContainer, "Glowfruit output")
+            : 0f;
         secondOriginalContainerAmount = 0f;
-        firstOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
+        firstOriginalLiquidComposition = glowfruitOutputContainer
+            ? StartLiquidTransferPatch.GetContainerComposition(glowfruitOutputContainer, "Glowfruit output")
+            : System.Array.Empty<LiquidProfileEntry>();
         glowfruitBiochemLiquidIds = new string[glowfruitCount];
         for (var index = 0; index < glowfruitBiochemLiquidIds.Length; index++)
         {
