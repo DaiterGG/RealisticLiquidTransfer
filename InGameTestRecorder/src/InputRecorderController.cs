@@ -44,6 +44,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int SelectGlowfruitBiochem = 13;
     private const int ClickCraftButton = 14;
     private const int WaitForLiquidTransferMinigame = 15;
+    private const int WaitForLiquidTransferMinigameClosed = 16;
+    private const int MoveToMiddleGlowfruit = 17;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 1024;
     private const int WindowHeight = 576;
@@ -1107,6 +1109,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == MoveToMiddleGlowfruit)
+            {
+                if (!MovePointerToMiddleGlowfruit(out var moveError))
+                {
+                    StopPlayback($"Replay failed: {moveError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == MinimizeWindow)
             {
                 if (!NativeInput.MinimizeWindow(playbackWindow))
@@ -1167,6 +1181,82 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"craftingOpen={(player && player.craftingPanel && player.craftingPanel.activeSelf)}, "
             + $"minigame='{(MinigameBase.main && MinigameBase.main.currentMinigame ? MinigameBase.main.currentMinigame.GetType().Name : "none")}', "
             + $"playerReady={player && player.body}.";
+    }
+
+    private bool MovePointerToMiddleGlowfruit(out string error)
+    {
+        if (!IsLiquidTransferMinigameOpen()
+            || !MinigameBase.main.spawnedMiniGame
+            || Screen.width <= 0
+            || Screen.height <= 0)
+        {
+            error = "the Glowfruit crafting minigame or its source containers are unavailable.";
+            return false;
+        }
+
+        var source = MinigameBase.main.spawnedMiniGame
+            .GetComponentsInChildren<RectTransform>(true)
+            .Where(transform =>
+                transform.gameObject.activeInHierarchy
+                && (transform.name == "SourceContainer"
+                    || transform.name.StartsWith("GlowfruitSource", StringComparison.Ordinal)))
+            .OrderBy(transform => Mathf.Abs(transform.anchoredPosition.x))
+            .ThenByDescending(transform => transform.anchoredPosition.y)
+            .FirstOrDefault();
+        if (!source)
+        {
+            error = "no active Glowfruit source container was found.";
+            return false;
+        }
+
+        var sourceCanvas = source.GetComponentInParent<Canvas>();
+        if (!sourceCanvas)
+        {
+            error = "the center Glowfruit source has no parent canvas.";
+            return false;
+        }
+
+        var eventCamera = sourceCanvas.renderMode == RenderMode.ScreenSpaceOverlay
+            ? null
+            : sourceCanvas.worldCamera;
+        if (sourceCanvas.renderMode != RenderMode.ScreenSpaceOverlay && !eventCamera)
+        {
+            error = "the center Glowfruit source canvas has no event camera.";
+            return false;
+        }
+
+        var screenPosition = RectTransformUtility.WorldToScreenPoint(eventCamera, source.position);
+        var normalizedX = screenPosition.x / Screen.width;
+        var normalizedY = screenPosition.y / Screen.height;
+        if (float.IsNaN(normalizedX)
+            || float.IsInfinity(normalizedX)
+            || float.IsNaN(normalizedY)
+            || float.IsInfinity(normalizedY)
+            || normalizedX < 0f
+            || normalizedX > 1f
+            || normalizedY < 0f
+            || normalizedY > 1f)
+        {
+            error = $"the center Glowfruit source is outside the game window ({screenPosition}).";
+            return false;
+        }
+
+        if (!NativeInput.PostMouseMove(
+                playbackWindow,
+                normalizedX,
+                normalizedY,
+                GetInjectedMouseButtonMask(),
+                out error))
+        {
+            return false;
+        }
+
+        playbackMouseX = normalizedX;
+        playbackMouseY = normalizedY;
+        logger.LogInfo(
+            $"Scenario moved the pointer to the center Glowfruit source '{source.name}' "
+            + $"at ({normalizedX:0.###}, {normalizedY:0.###}).");
+        return true;
     }
 
     private bool TryCaptureScreen(out string error)
@@ -1296,6 +1386,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && PlayerCamera.main.craftingPanel.activeSelf;
         }
 
+        if (conditionType == WaitForLiquidTransferMinigameClosed)
+        {
+            return MinigameBase.main && !MinigameBase.main.currentMinigame;
+        }
+
         return conditionType == WaitForLiquidTransferMinigame
             && IsLiquidTransferMinigameOpen();
     }
@@ -1312,7 +1407,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         conditionType == WaitForBasicTutorial
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
-        || conditionType == WaitForLiquidTransferMinigame;
+        || conditionType == WaitForLiquidTransferMinigame
+        || conditionType == WaitForLiquidTransferMinigameClosed;
 
     private static string GetConditionName(int conditionType)
     {
@@ -1322,6 +1418,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
+            case WaitForLiquidTransferMinigameClosed: return "liquid-transfer minigame closed";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
@@ -1335,6 +1432,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
                 return "Scenario verified that the liquid-transfer minigame opened.";
+            case WaitForLiquidTransferMinigameClosed:
+                return "Scenario verified that the liquid-transfer minigame closed.";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
@@ -1351,6 +1450,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: crafting UI did not open before the timeout.";
             case WaitForLiquidTransferMinigame:
                 return "Replay failed: the liquid-transfer minigame did not open before the timeout.";
+            case WaitForLiquidTransferMinigameClosed:
+                return "Replay failed: the liquid-transfer minigame did not close before the timeout.";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
@@ -1508,6 +1609,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != SelectGlowfruitBiochem
                 && inputEvent.type != ClickCraftButton
                 && inputEvent.type != WaitForLiquidTransferMinigame
+                && inputEvent.type != WaitForLiquidTransferMinigameClosed
+                && inputEvent.type != MoveToMiddleGlowfruit
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -1770,6 +1873,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case SelectGlowfruitBiochem:
             case ClickCraftButton:
             case WaitForLiquidTransferMinigame:
+            case WaitForLiquidTransferMinigameClosed:
+            case MoveToMiddleGlowfruit:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -1849,6 +1954,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case SelectGlowfruitBiochem: return "select-glowfruit-biochem";
             case ClickCraftButton: return "click-craft-button";
             case WaitForLiquidTransferMinigame: return "wait-liquid-transfer-minigame";
+            case WaitForLiquidTransferMinigameClosed: return "wait-liquid-transfer-minigame-closed";
+            case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -1873,6 +1980,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "select-glowfruit-biochem": type = SelectGlowfruitBiochem; return true;
             case "click-craft-button": type = ClickCraftButton; return true;
             case "wait-liquid-transfer-minigame": type = WaitForLiquidTransferMinigame; return true;
+            case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
+            case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "capture-screen": type = CaptureScreen; return true;
             case "minimize-window": type = MinimizeWindow; return true;
             case "exit": type = ExitGame; return true;
