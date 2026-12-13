@@ -296,10 +296,11 @@ try {
         Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
             Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
             ForEach-Object {
+                $debugLogPath = $_.FullName
                 try {
-                    Remove-Item -LiteralPath $_.FullName -Force
+                    Remove-Item -LiteralPath $debugLogPath -Force
                 } catch {
-                    $cleanupErrors.Add("Could not remove generated debug log '$($_.FullName)': $($_.Exception.Message)")
+                    $cleanupErrors.Add("Could not remove generated debug log '$debugLogPath': $($_.Exception.Message)")
                 }
             }
     }
