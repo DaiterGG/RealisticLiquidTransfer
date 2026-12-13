@@ -1,0 +1,260 @@
+[CmdletBinding()]
+param(
+    [string]$GamePath = 'D:\SteamLibrary\steamapps\common\Casualties Unknown',
+    [switch]$DisableQoL,
+    [ValidateRange(30, 600)]
+    [int]$ScenarioTimeoutSeconds = 240
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$scenarioName = 'tutorial-craft-glowfruit-biochem'
+$gameRoot = [System.IO.Path]::GetFullPath($GamePath)
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$pluginsRoot = Join-Path $gameRoot 'BepInEx\plugins'
+$configRoot = Join-Path $gameRoot 'BepInEx\config'
+$scenarioRoot = Join-Path $configRoot 'InGameTestRecorder\Scenarios'
+$scenarioPath = Join-Path $scenarioRoot "$scenarioName.csv"
+$configPath = Join-Path $configRoot 'com.liquidtransfer.ingametestrecorder.cfg'
+$mainLogPath = Join-Path $gameRoot 'BepInEx\LogOutput.log'
+$debugLogRoot = Join-Path $gameRoot 'BepInEx\LogOutput'
+$gameExecutable = Join-Path $gameRoot 'CasualtiesUnknown.exe'
+$launcherPath = Join-Path $PSScriptRoot 'RunGame.ps1'
+$rltPluginPath = Join-Path $pluginsRoot 'RealisticLiquidTransfer.dll'
+$recorderPluginPath = Join-Path $pluginsRoot 'InGameTestRecorder.dll'
+$rltBuildPath = Join-Path $repoRoot 'bin\Release\net48\RealisticLiquidTransfer.dll'
+$recorderBuildPath = Join-Path $repoRoot 'InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll'
+$sourceScenarioPath = Join-Path $PSScriptRoot "Scenarios\$scenarioName.csv"
+$profileName = if ($DisableQoL) { 'without QoL' } else { 'with QoL' }
+$gameProcessId = $null
+$debugBuildAttempted = $false
+$installationModified = $false
+$scenarioRootExisted = Test-Path -LiteralPath $scenarioRoot -PathType Container
+$backupRoot = $null
+
+if (-not (Test-Path -LiteralPath $gameExecutable -PathType Leaf)) {
+    throw "Game executable not found: $gameExecutable"
+}
+if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
+    throw "BepInEx plugin directory not found: $pluginsRoot"
+}
+if (-not (Test-Path -LiteralPath $sourceScenarioPath -PathType Leaf)) {
+    throw "Crafting scenario not found: $sourceScenarioPath"
+}
+if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
+    throw "Game launcher not found: $launcherPath"
+}
+if (Get-Process -Name 'CasualtiesUnknown' -ErrorAction SilentlyContinue) {
+    throw 'Close Casualties Unknown before running a crafting test.'
+}
+
+$managedFiles = @(
+    @{ Path = $rltPluginPath; BackupName = 'RealisticLiquidTransfer.dll'; Existed = $false }
+    @{ Path = $recorderPluginPath; BackupName = 'InGameTestRecorder.dll'; Existed = $false }
+    @{ Path = $configPath; BackupName = 'recorder.cfg'; Existed = $false }
+    @{ Path = $mainLogPath; BackupName = 'LogOutput.log'; Existed = $false }
+    @{ Path = $scenarioPath; BackupName = 'scenario.csv'; Existed = $false }
+)
+
+$priorDebugLogPaths = @()
+if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
+    $priorDebugLogPaths = @(
+        Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
+            ForEach-Object FullName
+    )
+}
+
+try {
+    Push-Location $repoRoot
+    try {
+        $debugBuildAttempted = $true
+        & dotnet build '.\RealisticLiquidTransfer.csproj' -c Release "-p:GamePath=$gameRoot" '-p:EnableDebugLogging=true'
+        if ($LASTEXITCODE -ne 0) {
+            throw "Debug mod build failed with exit code $LASTEXITCODE."
+        }
+
+        & dotnet build '.\InGameTestRecorder\InGameTestRecorder.csproj' -c Release "-p:GamePath=$gameRoot"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Recorder build failed with exit code $LASTEXITCODE."
+        }
+    } finally {
+        Pop-Location
+    }
+
+    $backupRoot = Join-Path $env:TEMP ("rlt-craft-test-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $backupRoot | Out-Null
+    foreach ($managedFile in $managedFiles) {
+        $managedFile.Existed = Test-Path -LiteralPath $managedFile.Path -PathType Leaf
+    }
+    foreach ($managedFile in $managedFiles) {
+        if ($managedFile.Existed) {
+            Copy-Item -LiteralPath $managedFile.Path -Destination (Join-Path $backupRoot $managedFile.BackupName)
+        }
+    }
+
+    $installationModified = $true
+    New-Item -ItemType Directory -Path $scenarioRoot -Force | Out-Null
+    Copy-Item -LiteralPath $rltBuildPath -Destination $rltPluginPath -Force
+    Copy-Item -LiteralPath $recorderBuildPath -Destination $recorderPluginPath -Force
+    Copy-Item -LiteralPath $sourceScenarioPath -Destination $scenarioPath -Force
+
+    if ($managedFiles[2].Existed) {
+        $configText = [System.IO.File]::ReadAllText($configPath)
+        $configText = [System.Text.RegularExpressions.Regex]::Replace(
+            $configText,
+            '(?m)^Auto Run Scenario =.*$',
+            "Auto Run Scenario = $scenarioName")
+    } else {
+        $configText = "[Playback]`r`nAuto Run Scenario = $scenarioName`r`n"
+    }
+    [System.IO.File]::WriteAllText($configPath, $configText, [System.Text.UTF8Encoding]::new($false))
+
+    $runStartedUtc = [System.DateTime]::UtcNow
+    $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
+    if ($DisableQoL) {
+        $launcherParameters.DisableQoL = $true
+    }
+    $launchedProcessId = & $launcherPath @launcherParameters
+    if (-not $launchedProcessId) {
+        throw 'Game launcher did not return a process ID.'
+    }
+    $gameProcessId = [int]$launchedProcessId
+
+    $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
+    $scenarioResult = $null
+    $sawScenarioStart = $false
+    $mainLogText = ''
+    while ([System.DateTime]::UtcNow -lt $deadline) {
+        if (-not (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
+            break
+        }
+
+        if ((Test-Path -LiteralPath $mainLogPath -PathType Leaf) -and
+            (Get-Item -LiteralPath $mainLogPath).LastWriteTimeUtc -ge $runStartedUtc) {
+            try {
+                $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw -ErrorAction Stop
+            } catch [System.IO.IOException] {
+                Start-Sleep -Seconds 1
+                continue
+            }
+
+            if ($mainLogText -match [regex]::Escape("Starting configured scenario '$scenarioName'")) {
+                $sawScenarioStart = $true
+            }
+            if ($sawScenarioStart -and $mainLogText -match 'Replay completed:') {
+                $scenarioResult = 'completed'
+                break
+            }
+            if ($sawScenarioStart -and $mainLogText -match 'Replay failed:') {
+                $scenarioResult = 'failed'
+                break
+            }
+        }
+
+        Start-Sleep -Seconds 1
+    }
+
+    if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
+        Stop-Process -Id $gameProcessId -Force
+    }
+
+    if (Test-Path -LiteralPath $mainLogPath -PathType Leaf) {
+        $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw
+    }
+    $scenarioStatus = if ($scenarioResult) { $scenarioResult } else { 'timed out or game exited' }
+    Write-Host "Crafting scenario ($profileName): $scenarioStatus."
+    Write-Host 'Relevant game log:'
+    $mainLogText -split "\r?\n" |
+        Where-Object {
+            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Minigame Start entered|Scenario verified|Replay completed|Replay failed'
+        } |
+        ForEach-Object { Write-Host $_ }
+
+    $debugLogs = @()
+    if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
+        $debugLogs = @(
+            Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
+                Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
+                Sort-Object LastWriteTime -Descending
+        )
+    }
+    if ($debugLogs.Count -gt 0) {
+        Write-Host 'Liquid transfer trace:'
+        Get-Content -LiteralPath $debugLogs[0].FullName |
+            Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Escape finish commit returned|EndMinigame'
+    }
+
+    if ($scenarioResult -ne 'completed') {
+        throw "Crafting scenario did not complete successfully ($scenarioStatus)."
+    }
+} finally {
+    $cleanupErrors = [System.Collections.Generic.List[string]]::new()
+    if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
+        try {
+            Stop-Process -Id $gameProcessId -Force
+        } catch {
+            $cleanupErrors.Add("Could not stop game process ${gameProcessId}: $($_.Exception.Message)")
+        }
+    }
+
+    if ($backupRoot -and $installationModified) {
+        foreach ($managedFile in $managedFiles) {
+            try {
+                if ($managedFile.Existed) {
+                    Copy-Item `
+                        -LiteralPath (Join-Path $backupRoot $managedFile.BackupName) `
+                        -Destination $managedFile.Path `
+                        -Force
+                } elseif (Test-Path -LiteralPath $managedFile.Path -PathType Leaf) {
+                    Remove-Item -LiteralPath $managedFile.Path -Force
+                }
+            } catch {
+                $cleanupErrors.Add("Could not restore '$($managedFile.Path)': $($_.Exception.Message)")
+            }
+        }
+
+        if (-not $scenarioRootExisted -and
+            (Test-Path -LiteralPath $scenarioRoot -PathType Container) -and
+            -not (Get-ChildItem -LiteralPath $scenarioRoot -Force)) {
+            Remove-Item -LiteralPath $scenarioRoot -Force
+        }
+    }
+
+    if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
+        Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
+            Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
+            ForEach-Object {
+                try {
+                    Remove-Item -LiteralPath $_.FullName -Force
+                } catch {
+                    $cleanupErrors.Add("Could not remove generated debug log '$($_.FullName)': $($_.Exception.Message)")
+                }
+            }
+    }
+
+    if ($debugBuildAttempted) {
+        Push-Location $repoRoot
+        try {
+            & dotnet build '.\RealisticLiquidTransfer.csproj' -c Release "-p:GamePath=$gameRoot" '-p:EnableDebugLogging=false'
+            if ($LASTEXITCODE -ne 0) {
+                $cleanupErrors.Add("Could not restore the normal Release build (exit code $LASTEXITCODE).")
+            }
+        } catch {
+            $cleanupErrors.Add("Could not restore the normal Release build: $($_.Exception.Message)")
+        } finally {
+            Pop-Location
+        }
+    }
+
+    if ($cleanupErrors.Count -gt 0) {
+        if ($backupRoot) {
+            Write-Warning "Backup files were kept at '$backupRoot'."
+        }
+        throw "Test cleanup failed: $($cleanupErrors -join ' ')"
+    }
+
+    if ($backupRoot -and (Test-Path -LiteralPath $backupRoot -PathType Container)) {
+        Remove-Item -LiteralPath $backupRoot -Recurse -Force
+    }
+}

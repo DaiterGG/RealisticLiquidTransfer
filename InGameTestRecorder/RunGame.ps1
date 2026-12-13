@@ -3,6 +3,7 @@ param(
     [string]$GamePath = 'D:\SteamLibrary\steamapps\common\Casualties Unknown',
     [switch]$DisableQoL,
     [switch]$DisableTogether,
+    [switch]$PassThru,
     [ValidateRange(1, 600)]
     [int]$StartupTimeoutSeconds = 120
 )
@@ -113,4 +114,8 @@ try {
             Write-Host "Restored $($mod.Name) DLL."
         }
     }
+}
+
+if ($PassThru -and $gameProcess) {
+    Write-Output $gameProcess.Id
 }

@@ -31,6 +31,17 @@ Copy `InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll` into the game
 
 The script temporarily renames `QoL Unknown.dll` and/or `Together\CasualtiesMP.dll` before launch. It waits for BepInEx's `Chainloader startup complete` log entry, then restores the DLL names for later runs; the already-running game keeps the selected mod combination. Existing `.disabled` files are preserved, using a unique temporary suffix if needed. Together's supporting libraries are left untouched. If startup cannot be confirmed, it waits for the game to exit before restoring the names. Override the default installation path with `-GamePath`.
 
+## Run the Glowfruit crafting comparison
+
+Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL enabled or disabled (Together remains enabled in both). Each script builds and temporarily installs the debug mod and recorder, enables the scenario, captures the relevant logs, closes the game at replay completion, and restores the previously installed files and settings:
+
+```powershell
+& .\InGameTestRecorder\TestCraftWithQoL.ps1
+& .\InGameTestRecorder\TestCraftWithoutQoL.ps1
+```
+
+Pass `-GamePath` to use another game installation, or `-ScenarioTimeoutSeconds` to adjust the replay deadline.
+
 ## Use
 
 Open the recorder panel in game. Enter a scenario name and select **Record**. Perform the game actions to capture, including button clicks, drags, mouse movement, and supported keyboard keys. Press **Ctrl+F9** to stop and save.
