@@ -158,6 +158,15 @@ try {
     if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
         Stop-Process -Id $gameProcessId -Force
     }
+    if ($gameProcessId) {
+        try {
+            Wait-Process -Id $gameProcessId -Timeout 30 -ErrorAction Stop
+        } catch {
+            if (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue) {
+                throw "Game process $gameProcessId did not exit; refusing to restore files while it may still have DLLs mapped."
+            }
+        }
+    }
 
     if (Test-Path -LiteralPath $mainLogPath -PathType Leaf) {
         $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw
@@ -190,6 +199,7 @@ try {
     }
 } finally {
     $cleanupErrors = [System.Collections.Generic.List[string]]::new()
+    $gameExited = $true
     if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
         try {
             Stop-Process -Id $gameProcessId -Force
@@ -197,8 +207,18 @@ try {
             $cleanupErrors.Add("Could not stop game process ${gameProcessId}: $($_.Exception.Message)")
         }
     }
+    if ($gameProcessId) {
+        try {
+            Wait-Process -Id $gameProcessId -Timeout 30 -ErrorAction Stop
+        } catch {
+            if (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue) {
+                $gameExited = $false
+                $cleanupErrors.Add("Game process $gameProcessId did not exit within 30 seconds.")
+            }
+        }
+    }
 
-    if ($backupRoot -and $installationModified) {
+    if ($backupRoot -and $installationModified -and $gameExited) {
         foreach ($managedFile in $managedFiles) {
             try {
                 if ($managedFile.Existed) {
@@ -219,6 +239,8 @@ try {
             -not (Get-ChildItem -LiteralPath $scenarioRoot -Force)) {
             Remove-Item -LiteralPath $scenarioRoot -Force
         }
+    } elseif ($installationModified -and -not $gameExited) {
+        $cleanupErrors.Add('Installed files were left untouched because the game process may still have DLLs mapped.')
     }
 
     if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {

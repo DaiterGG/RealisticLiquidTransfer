@@ -33,7 +33,7 @@ The script temporarily renames `QoL Unknown.dll` and/or `Together\CasualtiesMP.d
 
 ## Run the Glowfruit crafting comparison
 
-Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL enabled or disabled (Together remains enabled in both). Each script builds and temporarily installs the debug mod and recorder, enables the scenario, captures the relevant logs, closes the game at replay completion, and restores the previously installed files and settings:
+Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL enabled or disabled (Together remains enabled in both). Each script builds and temporarily installs the debug mod and recorder, enables the scenario, captures the relevant logs, closes the game at replay completion, waits for the process to exit before restoring files, and restores the previous settings. If the game cannot be stopped, the script does not replace mapped DLLs and keeps the backup path in its error:
 
 ```powershell
 & .\InGameTestRecorder\TestCraftWithQoL.ps1
