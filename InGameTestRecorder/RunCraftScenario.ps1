@@ -221,7 +221,7 @@ try {
     Write-Host 'Relevant game log:'
     $mainLogText -split "\r?\n" |
         Where-Object {
-            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Minigame Start entered|Scenario verified|Replay completed|Replay failed'
+            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario moved the pointer to the center Glowfruit source|Scenario right-clicked the center Glowfruit source|Minigame Start entered|Scenario verified|Replay completed|Replay failed'
         } |
         ForEach-Object { Write-Host $_ }
 

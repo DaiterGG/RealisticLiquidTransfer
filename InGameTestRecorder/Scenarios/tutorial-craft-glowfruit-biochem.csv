@@ -8,8 +8,7 @@ time_ms,action,x,y,button,key
 250,select-glowfruit-biochem,,,,
 500,click-craft-button,,,,
 500,wait-liquid-transfer-minigame,,,,
-750,move-to-middle-glowfruit,,,,
-1250,mouse-down,,,right,
+1250,click-middle-glowfruit,,,,
 1350,mouse-up,,,right,
 3850,key-down,,,,Escape
 3950,key-up,,,,Escape
