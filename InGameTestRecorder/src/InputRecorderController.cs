@@ -38,6 +38,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int ExitGame = 7;
     private const int OpenInventory = 8;
     private const int CaptureScreen = 9;
+    private const int MinimizeWindow = 10;
     private const int WindowWidth = 1024;
     private const int WindowHeight = 576;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
@@ -96,7 +97,6 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool worldGenerationPatchInstalled;
     private bool multiplayerDestroyPatchInstalled;
     private bool multiplayerDisabledButtonPatchInstalled;
-    private float nextUpdateDiagnostic;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -177,6 +177,20 @@ internal sealed class InputRecorderController : MonoBehaviour
         TryConfigureTestWindowAndStartScenario();
         MaintainUnattendedTestMode();
 
+        if (playbackScenario != null)
+        {
+            if (!unattendedTestMode
+                && Input.GetKeyDown(KeyCode.F10)
+                && IsControlPressed())
+            {
+                StopPlayback("Replay cancelled.", false);
+                return;
+            }
+
+            AdvancePlayback();
+            return;
+        }
+
         if (Input.GetKeyDown(KeyCode.F8) && IsControlPressed())
         {
             StartRecording();
@@ -203,31 +217,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             return;
         }
 
-        if (playbackScenario != null)
-        {
-            AdvancePlayback();
-            return;
-        }
-
         if (recordingScenario != null)
         {
             RecordInputFrame();
         }
-    }
-
-    private void Update()
-    {
-        Tick();
-        if (Time.realtimeSinceStartup >= nextUpdateDiagnostic)
-        {
-            nextUpdateDiagnostic = Time.realtimeSinceStartup + 5f;
-            logger.LogInfo($"Test loop state: {GetDiagnosticState()}.");
-        }
-    }
-
-    private void LateUpdate()
-    {
-        MaintainUnattendedTestMode();
     }
 
     internal void MaintainUnattendedTestMode()
@@ -1020,6 +1013,19 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == MinimizeWindow)
+            {
+                if (!NativeInput.MinimizeWindow(playbackWindow))
+                {
+                    StopPlayback("Replay failed: could not minimize the game window.", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                logger.LogInfo("Scenario minimized the game window for unfocused playback.");
+                continue;
+            }
+
             if (inputEvent.type == CaptureScreen)
             {
                 if (!TryCaptureScreen(out var captureError))
@@ -1324,6 +1330,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
+                && inputEvent.type != MinimizeWindow
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -1582,6 +1589,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForInventoryOpen:
             case OpenInventory:
             case CaptureScreen:
+            case MinimizeWindow:
             case ExitGame:
                 if (fields.Skip(2).Any(field => field.Length != 0))
                 {
@@ -1655,6 +1663,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForInventoryOpen: return "wait-inventory-open";
             case OpenInventory: return "open-inventory";
             case CaptureScreen: return "capture-screen";
+            case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
             default: throw new InvalidDataException($"Unknown input event type {type}.");
         }
@@ -1673,6 +1682,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;
             case "capture-screen": type = CaptureScreen; return true;
+            case "minimize-window": type = MinimizeWindow; return true;
             case "exit": type = ExitGame; return true;
             default: type = -1; return false;
         }
@@ -1875,6 +1885,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         private const uint SetWindowPosNoZOrder = 0x0004;
         private const uint SetWindowPosNoActivate = 0x0010;
         private const uint SetWindowPosShowWindow = 0x0040;
+        private const int ShowWindowMinimize = 6;
 
         internal static bool IsCurrentProcessWindow(IntPtr window)
         {
@@ -1888,6 +1899,17 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         internal static bool IsWindow(IntPtr window) => IsWindowHandle(window);
+
+        internal static bool MinimizeWindow(IntPtr window)
+        {
+            if (!IsCurrentProcessWindow(window))
+            {
+                return false;
+            }
+
+            ShowWindow(window, ShowWindowMinimize);
+            return IsWindowMinimized(window);
+        }
 
         internal static IntPtr GetCurrentProcessWindow()
         {
@@ -2056,8 +2078,14 @@ internal sealed class InputRecorderController : MonoBehaviour
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("user32.dll", SetLastError = true)]
+        [DllImport("user32.dll", EntryPoint = "IsWindow", SetLastError = true)]
         private static extern bool IsWindowHandle(IntPtr window);
+
+        [DllImport("user32.dll", EntryPoint = "IsIconic", SetLastError = true)]
+        private static extern bool IsWindowMinimized(IntPtr window);
+
+        [DllImport("user32.dll", EntryPoint = "ShowWindow", SetLastError = true)]
+        private static extern bool ShowWindow(IntPtr window, int command);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool IsWindowVisible(IntPtr window);

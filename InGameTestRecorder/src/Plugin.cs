@@ -14,6 +14,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private InputRecorderController controller;
     private ConfigEntry<string> autoRunScenario;
+    private float nextUpdateDiagnostic;
 
     private void Awake()
     {
@@ -29,6 +30,28 @@ public sealed class Plugin : BaseUnityPlugin
         Logger.LogInfo($"{PluginName} {PluginVersion} loaded.");
     }
 
+    private void Update()
+    {
+        EnableBackgroundExecution();
+        controller?.Tick();
+        if (Time.realtimeSinceStartup >= nextUpdateDiagnostic)
+        {
+            nextUpdateDiagnostic = Time.realtimeSinceStartup + 5f;
+            Logger.LogInfo($"Test loop state: {controller.GetDiagnosticState()}.");
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (string.IsNullOrWhiteSpace(autoRunScenario.Value))
+        {
+            return;
+        }
+
+        EnableBackgroundExecution();
+        controller?.MaintainUnattendedTestMode();
+    }
+
     private void OnApplicationFocus(bool hasFocus)
     {
         EnableBackgroundExecution();
@@ -38,6 +61,18 @@ public sealed class Plugin : BaseUnityPlugin
         }
 
         Logger.LogInfo("Game window lost focus; background testing remains enabled.");
+        controller?.OnApplicationFocus(false);
+    }
+
+    private void OnApplicationPause(bool pauseStatus)
+    {
+        if (!pauseStatus)
+        {
+            return;
+        }
+
+        EnableBackgroundExecution();
+        Logger.LogInfo("Game was suspended by the operating system; restoring unattended test mode.");
         controller?.OnApplicationFocus(false);
     }
 
