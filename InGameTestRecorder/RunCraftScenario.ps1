@@ -14,6 +14,7 @@ $gameRoot = [System.IO.Path]::GetFullPath($GamePath)
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pluginsRoot = Join-Path $gameRoot 'BepInEx\plugins'
 $configRoot = Join-Path $gameRoot 'BepInEx\config'
+$gameSettingsPath = Join-Path $env:USERPROFILE 'AppData\LocalLow\Orsoniks\CasualtiesUnknown\settings.json'
 $scenarioRoot = Join-Path $configRoot 'InGameTestRecorder\Scenarios'
 $scenarioPath = Join-Path $scenarioRoot "$scenarioName.csv"
 $configPath = Join-Path $configRoot 'com.liquidtransfer.ingametestrecorder.cfg'
@@ -50,11 +51,11 @@ if (Get-Process -Name 'CasualtiesUnknown' -ErrorAction SilentlyContinue) {
 }
 
 $managedFiles = @(
-    @{ Path = $rltPluginPath; BackupName = 'RealisticLiquidTransfer.dll'; Existed = $false }
-    @{ Path = $recorderPluginPath; BackupName = 'InGameTestRecorder.dll'; Existed = $false }
-    @{ Path = $configPath; BackupName = 'recorder.cfg'; Existed = $false }
-    @{ Path = $mainLogPath; BackupName = 'LogOutput.log'; Existed = $false }
-    @{ Path = $scenarioPath; BackupName = 'scenario.csv'; Existed = $false }
+    @{ Path = $rltPluginPath; BackupName = 'RealisticLiquidTransfer.dll'; Existed = $false; RestoreAfterTest = $true }
+    @{ Path = $recorderPluginPath; BackupName = 'InGameTestRecorder.dll'; Existed = $false; RestoreAfterTest = $false }
+    @{ Path = $configPath; BackupName = 'recorder.cfg'; Existed = $false; RestoreAfterTest = $true }
+    @{ Path = $mainLogPath; BackupName = 'LogOutput.log'; Existed = $false; RestoreAfterTest = $true }
+    @{ Path = $scenarioPath; BackupName = 'scenario.csv'; Existed = $false; RestoreAfterTest = $true }
 )
 
 $priorDebugLogPaths = @()
@@ -100,6 +101,27 @@ function Stop-GameProcess {
     }
 
     return -not [bool](Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)
+}
+
+function Set-GameFullscreenPreference {
+    if (-not (Test-Path -LiteralPath $gameSettingsPath -PathType Leaf)) {
+        Write-Host 'No saved game settings found; the game defaults to fullscreen.'
+        return
+    }
+
+    $gameSettings = Get-Content -LiteralPath $gameSettingsPath -Raw | ConvertFrom-Json
+    $fullscreenSettings = @($gameSettings | Where-Object { $_.name -eq 'fullscreen' })
+    if ($fullscreenSettings.Count -ne 1) {
+        throw "Expected one fullscreen preference in '$gameSettingsPath', found $($fullscreenSettings.Count)."
+    }
+
+    $fullscreenSettings[0].value = $true
+    $settingsJson = ConvertTo-Json -InputObject $gameSettings -Depth 100
+    [System.IO.File]::WriteAllText(
+        $gameSettingsPath,
+        $settingsJson,
+        [System.Text.UTF8Encoding]::new($false))
+    Write-Host 'Set the saved game display mode to fullscreen.'
 }
 
 try {
@@ -238,7 +260,11 @@ try {
     if ($backupRoot -and $installationModified -and $gameExited) {
         foreach ($managedFile in $managedFiles) {
             try {
-                if ($managedFile.Existed) {
+                if (-not $managedFile.RestoreAfterTest) {
+                    if (Test-Path -LiteralPath $managedFile.Path -PathType Leaf) {
+                        Remove-Item -LiteralPath $managedFile.Path -Force
+                    }
+                } elseif ($managedFile.Existed) {
                     Copy-Item `
                         -LiteralPath (Join-Path $backupRoot $managedFile.BackupName) `
                         -Destination $managedFile.Path `
@@ -255,6 +281,12 @@ try {
             (Test-Path -LiteralPath $scenarioRoot -PathType Container) -and
             -not (Get-ChildItem -LiteralPath $scenarioRoot -Force)) {
             Remove-Item -LiteralPath $scenarioRoot -Force
+        }
+
+        try {
+            Set-GameFullscreenPreference
+        } catch {
+            $cleanupErrors.Add("Could not set the game's saved display mode to fullscreen: $($_.Exception.Message)")
         }
     } elseif ($installationModified -and -not $gameExited) {
         $cleanupErrors.Add('Installed files were left untouched because the game process may still have DLLs mapped.')
