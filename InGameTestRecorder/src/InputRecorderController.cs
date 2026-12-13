@@ -3,6 +3,7 @@ using BepInEx.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -17,6 +18,8 @@ namespace InGameTestRecorder;
 internal sealed class InputRecorderController : MonoBehaviour
 {
     private const int ScenarioFormatVersion = 1;
+    private const string ScenarioCsvHeader = "recording,1,,,,";
+    private const string ScenarioCsvColumns = "time_ms,action,x,y,button,key";
     private const int MaximumScenarioEvents = 250000;
     private const int MaximumScenarioFileBytes = 32 * 1024 * 1024;
     private const float PanelWidth = 480f;
@@ -444,7 +447,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         try
         {
             Directory.CreateDirectory(ScenarioDirectory);
-            File.WriteAllText(path, JsonUtility.ToJson(scenario, true), new UTF8Encoding(false));
+            File.WriteAllText(path, SerializeScenarioCsv(scenario), new UTF8Encoding(false));
         }
         catch (IOException exception)
         {
@@ -576,12 +579,14 @@ internal sealed class InputRecorderController : MonoBehaviour
             return;
         }
 
-        if (!TryGetScenarioPath(scenarioNameField.text, out var path, out var pathError))
+        if (!TryGetScenarioPath(scenarioNameField.text, out var csvPath, out var pathError))
         {
             SetStatus(pathError, true);
             return;
         }
 
+        var legacyJsonPath = Path.ChangeExtension(csvPath, ".json");
+        var path = File.Exists(csvPath) ? csvPath : legacyJsonPath;
         TestScenario scenario;
         try
         {
@@ -598,7 +603,19 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return;
             }
 
-            scenario = JsonUtility.FromJson<TestScenario>(File.ReadAllText(path));
+            var scenarioText = File.ReadAllText(path);
+            if (string.Equals(Path.GetExtension(path), ".csv", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryParseScenarioCsv(scenarioText, out scenario, out var csvError))
+                {
+                    SetStatus(csvError, true);
+                    return;
+                }
+            }
+            else
+            {
+                scenario = JsonUtility.FromJson<TestScenario>(scenarioText);
+            }
         }
         catch (IOException exception)
         {
@@ -612,7 +629,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
         catch (ArgumentException exception)
         {
-            SetStatus($"Scenario JSON is invalid: {exception.Message}", true);
+            SetStatus($"Scenario file is invalid: {exception.Message}", true);
             return;
         }
 
@@ -827,7 +844,15 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             Directory.CreateDirectory(ScenarioDirectory);
             scenarioFiles.Clear();
-            scenarioFiles.AddRange(Directory.GetFiles(ScenarioDirectory, "*.json"));
+            scenarioFiles.AddRange(Directory.GetFiles(ScenarioDirectory, "*.csv"));
+            foreach (var legacyJsonPath in Directory.GetFiles(ScenarioDirectory, "*.json"))
+            {
+                var csvPath = Path.ChangeExtension(legacyJsonPath, ".csv");
+                if (!File.Exists(csvPath))
+                {
+                    scenarioFiles.Add(legacyJsonPath);
+                }
+            }
             scenarioFiles.Sort(StringComparer.OrdinalIgnoreCase);
             selectedScenarioIndex = scenarioFiles.Count - 1;
             if (selectedScenarioIndex >= 0)
@@ -901,9 +926,260 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        path = Path.Combine(ScenarioDirectory, name + ".json");
+        path = Path.Combine(ScenarioDirectory, name + ".csv");
         error = null;
         return true;
+    }
+
+    private static string SerializeScenarioCsv(TestScenario scenario)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine(ScenarioCsvHeader);
+        builder.Append("name,").Append(scenario.name).AppendLine(",,,,");
+        builder.Append("resolution,")
+            .Append(scenario.recordedWidth.ToString(CultureInfo.InvariantCulture))
+            .Append(',')
+            .Append(scenario.recordedHeight.ToString(CultureInfo.InvariantCulture))
+            .AppendLine(",,,");
+        builder.AppendLine(ScenarioCsvColumns);
+
+        foreach (var inputEvent in scenario.events)
+        {
+            var fields = new[]
+            {
+                inputEvent.timeMilliseconds.ToString(CultureInfo.InvariantCulture),
+                GetActionName(inputEvent.type),
+                inputEvent.type == MouseMove
+                    ? inputEvent.x.ToString("R", CultureInfo.InvariantCulture)
+                    : string.Empty,
+                inputEvent.type == MouseMove
+                    ? inputEvent.y.ToString("R", CultureInfo.InvariantCulture)
+                    : string.Empty,
+                inputEvent.type == MouseDown || inputEvent.type == MouseUp
+                    ? GetMouseButtonName(inputEvent.button)
+                    : string.Empty,
+                inputEvent.type == KeyDown || inputEvent.type == KeyUp
+                    ? ((KeyCode)inputEvent.keyCode).ToString()
+                    : string.Empty
+            };
+            builder.AppendLine(string.Join(",", fields));
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool TryParseScenarioCsv(
+        string contents,
+        out TestScenario scenario,
+        out string error)
+    {
+        scenario = null;
+        using (var reader = new StringReader(contents))
+        {
+            if (reader.ReadLine()?.TrimStart('\uFEFF') != ScenarioCsvHeader)
+            {
+                error = "Unsupported scenario CSV format or version.";
+                return false;
+            }
+
+            var nameLine = reader.ReadLine()?.Split(',');
+            if (nameLine == null
+                || nameLine.Length != 6
+                || nameLine[0] != "name"
+                || !IsValidScenarioName(nameLine[1])
+                || nameLine.Skip(2).Any(field => field.Length != 0))
+            {
+                error = "Scenario CSV has an invalid name row.";
+                return false;
+            }
+
+            var resolutionLine = reader.ReadLine()?.Split(',');
+            if (resolutionLine == null
+                || resolutionLine.Length != 6
+                || resolutionLine[0] != "resolution"
+                || !int.TryParse(resolutionLine[1], NumberStyles.None, CultureInfo.InvariantCulture, out var width)
+                || !int.TryParse(resolutionLine[2], NumberStyles.None, CultureInfo.InvariantCulture, out var height)
+                || width <= 0
+                || height <= 0
+                || resolutionLine.Skip(3).Any(field => field.Length != 0))
+            {
+                error = "Scenario CSV has an invalid resolution row.";
+                return false;
+            }
+
+            if (reader.ReadLine() != ScenarioCsvColumns)
+            {
+                error = "Scenario CSV is missing the expected event columns.";
+                return false;
+            }
+
+            scenario = new TestScenario
+            {
+                formatVersion = ScenarioFormatVersion,
+                name = nameLine[1],
+                recordedWidth = width,
+                recordedHeight = height,
+                events = new List<TestInputEvent>()
+            };
+
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                if (scenario.events.Count >= MaximumScenarioEvents)
+                {
+                    error = "Scenario CSV exceeds the supported event limit.";
+                    scenario = null;
+                    return false;
+                }
+
+                if (!TryParseScenarioEvent(line, out var inputEvent))
+                {
+                    error = $"Invalid event row near item {scenario.events.Count + 1}.";
+                    scenario = null;
+                    return false;
+                }
+
+                scenario.events.Add(inputEvent);
+            }
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static bool TryParseScenarioEvent(string line, out TestInputEvent inputEvent)
+    {
+        inputEvent = null;
+        var fields = line.Split(',');
+        if (fields.Length != 6
+            || !long.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var time)
+            || time < 0
+            || !TryParseActionName(fields[1], out var type))
+        {
+            return false;
+        }
+
+        var parsedEvent = new TestInputEvent
+        {
+            timeMilliseconds = time,
+            type = type
+        };
+        switch (type)
+        {
+            case MouseMove:
+                if (!float.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out parsedEvent.x)
+                    || !float.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out parsedEvent.y)
+                    || fields[4].Length != 0
+                    || fields[5].Length != 0)
+                {
+                    return false;
+                }
+
+                break;
+            case MouseDown:
+            case MouseUp:
+                if (fields[2].Length != 0
+                    || fields[3].Length != 0
+                    || !TryParseMouseButtonName(fields[4], out parsedEvent.button)
+                    || fields[5].Length != 0)
+                {
+                    return false;
+                }
+
+                break;
+            case KeyDown:
+            case KeyUp:
+                if (fields[2].Length != 0
+                    || fields[3].Length != 0
+                    || fields[4].Length != 0
+                    || !Enum.TryParse(fields[5], out KeyCode keyCode)
+                    || !TryGetVirtualKey((int)keyCode, out _))
+                {
+                    return false;
+                }
+
+                parsedEvent.keyCode = (int)keyCode;
+                break;
+            default:
+                return false;
+        }
+
+        inputEvent = parsedEvent;
+        return true;
+    }
+
+    private static bool IsValidScenarioName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 64 || name.Contains("..") || name[0] == '.')
+        {
+            return false;
+        }
+
+        foreach (var character in name)
+        {
+            if (!(char.IsLetterOrDigit(character)
+                || character == '-'
+                || character == '_'
+                || character == '.'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string GetActionName(int type)
+    {
+        switch (type)
+        {
+            case MouseMove: return "move";
+            case MouseDown: return "mouse-down";
+            case MouseUp: return "mouse-up";
+            case KeyDown: return "key-down";
+            case KeyUp: return "key-up";
+            default: throw new InvalidDataException($"Unknown input event type {type}.");
+        }
+    }
+
+    private static bool TryParseActionName(string action, out int type)
+    {
+        switch (action)
+        {
+            case "move": type = MouseMove; return true;
+            case "mouse-down": type = MouseDown; return true;
+            case "mouse-up": type = MouseUp; return true;
+            case "key-down": type = KeyDown; return true;
+            case "key-up": type = KeyUp; return true;
+            default: type = -1; return false;
+        }
+    }
+
+    private static string GetMouseButtonName(int button)
+    {
+        switch (button)
+        {
+            case 0: return "left";
+            case 1: return "right";
+            case 2: return "middle";
+            default: throw new InvalidDataException($"Unknown mouse button {button}.");
+        }
+    }
+
+    private static bool TryParseMouseButtonName(string name, out int button)
+    {
+        switch (name)
+        {
+            case "left": button = 0; return true;
+            case "right": button = 1; return true;
+            case "middle": button = 2; return true;
+            default: button = -1; return false;
+        }
     }
 
     private void SetStatus(string message, bool isError)
