@@ -1,6 +1,6 @@
 recording,1,,,,
 name,tutorial-craft-glowfruit-biochem,,,,
-resolution,1024,576,,,
+resolution,640,360,,,
 time_ms,action,x,y,button,key
 0,wait-basic-tutorial,,,,
 0,open-crafting,,,,
@@ -11,6 +11,6 @@ time_ms,action,x,y,button,key
 750,move-to-middle-glowfruit,,,,
 1250,mouse-down,,,right,
 1350,mouse-up,,,right,
-5350,key-down,,,,Escape
-5450,key-up,,,,Escape
-5450,wait-liquid-transfer-minigame-closed,,,,
+3850,key-down,,,,Escape
+3950,key-up,,,,Escape
+3950,wait-liquid-transfer-minigame-closed,,,,

@@ -47,10 +47,11 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForLiquidTransferMinigameClosed = 16;
     private const int MoveToMiddleGlowfruit = 17;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
-    private const int WindowWidth = 1024;
-    private const int WindowHeight = 576;
+    private const int WindowWidth = 640;
+    private const int WindowHeight = 360;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
     private const int InventoryTimeoutMilliseconds = 15000;
+    private const int MinigameCloseTimeoutMilliseconds = 3000;
     private const string UnfocusPauseControllerType = "QoL_Unknown.EnhancedMenuController";
     private const string UnfocusPauseMethod = "RequestPauseForApplicationUnfocus";
     private const string MultiplayerUiType = "Together.UIBullshit";
@@ -997,7 +998,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 waitingConditionType = inputEvent.type;
                 var timeoutMilliseconds = inputEvent.type == WaitForBasicTutorial
                     ? BasicTutorialTimeoutMilliseconds
-                    : InventoryTimeoutMilliseconds;
+                    : inputEvent.type == WaitForLiquidTransferMinigameClosed
+                        ? MinigameCloseTimeoutMilliseconds
+                        : InventoryTimeoutMilliseconds;
                 conditionDeadlineTicks = now
                     + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
                 logger.LogInfo(
@@ -1198,8 +1201,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             .GetComponentsInChildren<RectTransform>(true)
             .Where(transform =>
                 transform.gameObject.activeInHierarchy
-                && (transform.name == "SourceContainer"
-                    || transform.name.StartsWith("GlowfruitSource", StringComparison.Ordinal)))
+                && IsGlowfruitSourceTransformName(transform.name))
             .OrderBy(transform => Mathf.Abs(transform.anchoredPosition.x))
             .ThenByDescending(transform => transform.anchoredPosition.y)
             .FirstOrDefault();
@@ -1241,6 +1243,12 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (PlayerCamera.uiScale <= 0f || !MinigameBase.main.minigameScreen)
+        {
+            error = "the game UI scale or minigame screen is unavailable.";
+            return false;
+        }
+
         if (!NativeInput.PostMouseMove(
                 playbackWindow,
                 normalizedX,
@@ -1253,10 +1261,26 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         playbackMouseX = normalizedX;
         playbackMouseY = normalizedY;
+        MinigameBase.main.handPos =
+            ((Vector2)screenPosition - (Vector2)MinigameBase.main.minigameScreen.position)
+            / PlayerCamera.uiScale;
+        MinigameBase.main.handVelocity = Vector2.zero;
         logger.LogInfo(
             $"Scenario moved the pointer to the center Glowfruit source '{source.name}' "
             + $"at ({normalizedX:0.###}, {normalizedY:0.###}).");
         return true;
+    }
+
+    private static bool IsGlowfruitSourceTransformName(string name)
+    {
+        const string numberedSourcePrefix = "GlowfruitSource";
+        return name == "SourceContainer"
+            || (name.StartsWith(numberedSourcePrefix, StringComparison.Ordinal)
+                && int.TryParse(
+                    name.Substring(numberedSourcePrefix.Length),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out _));
     }
 
     private bool TryCaptureScreen(out string error)
@@ -1388,7 +1412,9 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         if (conditionType == WaitForLiquidTransferMinigameClosed)
         {
-            return MinigameBase.main && !MinigameBase.main.currentMinigame;
+            return !MinigameBase.main
+                || !MinigameBase.main.currentMinigame
+                || !MinigameBase.main.spawnedMiniGame;
         }
 
         return conditionType == WaitForLiquidTransferMinigame
