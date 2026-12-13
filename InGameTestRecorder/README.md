@@ -1,6 +1,10 @@
 # In-game Test Recorder
 
-Standalone BepInEx plugin for recording and replaying real mouse and keyboard input in Casualties Unknown. It does not depend on Realistic Liquid Transfer.
+## Test mod description
+
+In-game Test Recorder is a standalone BepInEx test/automation plugin for Casualties Unknown. It records and replays player input, and its CSV scenarios can also perform selected semantic actions and wait for game-state milestones. It can keep the game running in the background for unattended runs, log playback progress and results, and optionally capture a screenshot when a scenario requests one.
+
+The recorder is test tooling, not gameplay content: it does not implement liquid simulation or transfer results. The recorder itself does not require Realistic Liquid Transfer, though the included liquid-transfer scenarios exercise that mod. Those scenarios use a debug-enabled Realistic Liquid Transfer build to start Basic Training with a reproducible test inventory; the game and Realistic Liquid Transfer remain responsible for the actual minigame and liquid-transfer behavior.
 
 ## Build and install
 
