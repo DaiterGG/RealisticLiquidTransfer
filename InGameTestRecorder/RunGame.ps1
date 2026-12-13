@@ -4,6 +4,7 @@ param(
     [switch]$DisableQoL,
     [switch]$DisableTogether,
     [switch]$PassThru,
+    [string[]]$GameArguments = @(),
     [ValidateRange(1, 600)]
     [int]$StartupTimeoutSeconds = 120
 )
@@ -61,10 +62,16 @@ try {
     }
 
     $launchStartedUtc = [System.DateTime]::UtcNow
-    $gameProcess = Start-Process `
-        -FilePath $gameExecutable `
-        -WorkingDirectory $gameRoot `
-        -PassThru
+    $startParameters = @{
+        FilePath = $gameExecutable
+        WorkingDirectory = $gameRoot
+        PassThru = $true
+    }
+    if ($GameArguments.Count -gt 0) {
+        $startParameters.ArgumentList = $GameArguments
+    }
+
+    $gameProcess = Start-Process @startParameters
     Write-Host "Started Casualties Unknown (PID $($gameProcess.Id))."
 
     if ($renamedMods.Count -gt 0) {

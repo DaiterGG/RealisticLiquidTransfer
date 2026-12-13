@@ -168,6 +168,34 @@ internal static class DebugLaunchTutorialPatch
             + $"{overflowItemCount} placed above the player in a horizontal line).");
     }
 
+    internal static bool PrepareGlowfruitCraftLoadout(TutorialHandler tutorialHandler, Body body)
+    {
+        if (!SelectBasicTrainingCourse(tutorialHandler) || !body)
+        {
+            Plugin.LogError("Debug scenario: could not prepare the Basic Training player.");
+            return false;
+        }
+
+        overflowItemCount = 0;
+        overflowItemNextX = float.NaN;
+        var bottleAdded = GiveContainer(
+            body,
+            "waterbottle",
+            new[] { LiquidMix.WithAmount("biochem", 10f) });
+        var fruitAdded = GiveItem(body, "glowplantfruit");
+        if (!bottleAdded || !fruitAdded)
+        {
+            Plugin.LogError(
+                $"Debug scenario: Glowfruit crafting inventory setup failed "
+                + $"(bottleAdded={bottleAdded}, fruitAdded={fruitAdded}).");
+            return false;
+        }
+
+        Plugin.LogInfo(
+            "Debug scenario: equipped one Glowplant fruit and a waterbottle containing 10 mL biochem.");
+        return true;
+    }
+
     private static bool GiveItem(Body body, string itemId)
     {
         var prefab = Resources.Load<GameObject>(itemId);

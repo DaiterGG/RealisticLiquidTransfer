@@ -44,6 +44,14 @@ Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL en
 & .\InGameTestRecorder\TestCraftWithoutQoL.ps1
 ```
 
+To start a non-Steam Together host directly into Basic Training and run the minimal Glowfruit craft scenario, use:
+
+```powershell
+& .\InGameTestRecorder\RunNonSteamHostCraftScenario.ps1
+```
+
+The shared runner launches Together with `--mp-starthost --mp-immidiate-start --mp-setstarttutorial --mp-nosteam`, waits for an active non-Steam host world, equips one Glowplant fruit and a waterbottle containing 10 mL of Biochem, then performs and commits the craft. It supports the same `-GamePath`, `-DisableQoL`, and `-ScenarioTimeoutSeconds` options.
+
 Pass `-GamePath` to use another game installation, or `-ScenarioTimeoutSeconds` to adjust the replay deadline.
 
 ## Use
@@ -52,7 +60,7 @@ Open the recorder panel in game. Enter a scenario name and select **Record**. Pe
 
 Use the previous/next buttons to select saved scenarios, then select **Replay**. The recorder hides its panel while recording and replaying so it won't intercept the test inputs. Keyboard shortcuts are **Ctrl+F8** to record, **Ctrl+F9** to stop/save, and **Ctrl+F10** to replay or cancel.
 
-Scenarios are compact, editable CSV files under `BepInEx\config\InGameTestRecorder\Scenarios`. Each file starts with format/version, scenario name, and recorded resolution rows, followed by timestamped events. In addition to input events, scenarios may wait for `wait-basic-tutorial`, `wait-inventory-open`, `wait-crafting-open`, `wait-liquid-transfer-minigame`, or `wait-liquid-transfer-minigame-closed`; invoke `open-inventory` or `open-crafting`; select the Glowfruit Biochem recipe with `select-glowfruit-biochem`; invoke its native craft-button action with `click-craft-button`; target the horizontally centered fruit with `move-to-middle-glowfruit` or click it directly with `click-middle-glowfruit`; use `minimize-window` to continue unattended; request an optional `capture-screen`; and end with `exit`. For example:
+Scenarios are compact, editable CSV files under `BepInEx\config\InGameTestRecorder\Scenarios`. Each file starts with format/version, scenario name, and recorded resolution rows, followed by timestamped events. In addition to input events, scenarios may wait for `wait-basic-tutorial`, `wait-nonsteam-host-gameplay`, `wait-inventory-open`, `wait-crafting-open`, `wait-liquid-transfer-minigame`, or `wait-liquid-transfer-minigame-closed`; invoke `prepare-glowfruit-craft-loadout`, `open-inventory`, or `open-crafting`; select the Glowfruit Biochem recipe with `select-glowfruit-biochem`; invoke its native craft-button action with `click-craft-button`; target the horizontally centered fruit with `move-to-middle-glowfruit` or click it directly with `click-middle-glowfruit`; use `minimize-window` to continue unattended; request an optional `capture-screen`; and end with `exit`. For example:
 
 ```csv
 recording,1,,,,
@@ -72,3 +80,5 @@ The recorder runs the game in the background without requiring foreground focus.
 The included `Scenarios\tutorial-open-inventory.csv` expects Realistic Liquid Transfer to be built with `EnableDebugLogging=true`, which starts Basic Training on game launch. It waits until the tutorial world is ready, minimizes the game, opens the inventory, verifies it is open, waits two seconds, then exits. To run it automatically, set `Auto Run Scenario` under `[Playback]` in the recorder's BepInEx config to `tutorial-open-inventory`. The test build also starts in a 1024x576 window.
 
 The included `Scenarios\tutorial-craft-glowfruit-biochem.csv` uses the same debug Basic Training loadout. It opens crafting, selects the exact 10 mL Biochem recipe that consumes Glowplant fruit, invokes the game's craft-button action, then uses `click-middle-glowfruit` to right-click the source nearest the horizontal center. That action logs the target coordinates and pins the game's hand to the selected source through the right-button release. The scenario waits 2.5 seconds, presses Escape to finish the craft, and verifies the minigame closed. It runs in a compact 640x360 window.
+
+The `Scenarios\nonsteam-host-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostCraftScenario.ps1`; Together's supported launch flags start a non-Steam host and Basic Training before the scenario equips its focused crafting loadout.

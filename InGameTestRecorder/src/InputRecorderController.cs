@@ -47,10 +47,13 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForLiquidTransferMinigameClosed = 16;
     private const int MoveToMiddleGlowfruit = 17;
     private const int ClickMiddleGlowfruit = 18;
+    private const int WaitForNonSteamHostGameplay = 19;
+    private const int PrepareGlowfruitCraftLoadout = 20;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
+    private const int NonSteamHostTimeoutMilliseconds = 120000;
     private const int InventoryTimeoutMilliseconds = 15000;
     private const int MinigameCloseTimeoutMilliseconds = 3000;
     private const string UnfocusPauseControllerType = "QoL_Unknown.EnhancedMenuController";
@@ -128,6 +131,16 @@ internal sealed class InputRecorderController : MonoBehaviour
         RefreshScenarioFiles();
         SceneManager.sceneLoaded += OnSceneLoaded;
         TryConfigureTestWindowAndStartScenario();
+    }
+
+    private static bool GetStaticBoolean(Type type, string propertyName)
+    {
+        var property = type.GetProperty(
+            propertyName,
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        return property?.PropertyType == typeof(bool)
+            && property.GetValue(null, null) is bool value
+            && value;
     }
 
     internal void Shutdown()
@@ -1018,11 +1031,13 @@ internal sealed class InputRecorderController : MonoBehaviour
 
                 waitingForCondition = true;
                 waitingConditionType = inputEvent.type;
-                var timeoutMilliseconds = inputEvent.type == WaitForBasicTutorial
-                    ? BasicTutorialTimeoutMilliseconds
-                    : inputEvent.type == WaitForLiquidTransferMinigameClosed
-                        ? MinigameCloseTimeoutMilliseconds
-                        : InventoryTimeoutMilliseconds;
+                var timeoutMilliseconds = inputEvent.type == WaitForNonSteamHostGameplay
+                    ? NonSteamHostTimeoutMilliseconds
+                    : inputEvent.type == WaitForBasicTutorial
+                        ? BasicTutorialTimeoutMilliseconds
+                        : inputEvent.type == WaitForLiquidTransferMinigameClosed
+                            ? MinigameCloseTimeoutMilliseconds
+                            : InventoryTimeoutMilliseconds;
                 conditionDeadlineTicks = now
                     + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
                 logger.LogInfo(
@@ -1131,6 +1146,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 player.TryCraft();
                 playbackEventIndex++;
                 logger.LogInfo("Scenario invoked the game's craft-button action for the Glowfruit Biochem recipe.");
+                continue;
+            }
+
+            if (inputEvent.type == PrepareGlowfruitCraftLoadout)
+            {
+                if (!TryPrepareGlowfruitCraftLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
                 continue;
             }
 
@@ -1335,6 +1362,58 @@ internal sealed class InputRecorderController : MonoBehaviour
         return true;
     }
 
+    private bool TryPrepareGlowfruitCraftLoadout(out string error)
+    {
+        var world = WorldGeneration.world;
+        var tutorial = TutorialHandler.main;
+        var player = PlayerCamera.main;
+        if (!world || world.generatingWorld || !world.worldExists || !tutorial || !player || !player.body)
+        {
+            error = "the non-Steam host tutorial player is not ready for inventory setup.";
+            return false;
+        }
+
+        var launchSetupType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.DebugLaunchTutorialPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var prepareMethod = launchSetupType?.GetMethod(
+            "PrepareGlowfruitCraftLoadout",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        if (prepareMethod == null)
+        {
+            error = "the debug-enabled Realistic Liquid Transfer loadout helper is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
+                || !prepared)
+            {
+                error = "the Glowfruit crafting inventory could not be prepared.";
+                return false;
+            }
+        }
+        catch (System.Reflection.TargetInvocationException exception)
+        {
+            error = $"the Glowfruit crafting inventory setup failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the Glowfruit crafting inventory setup failed: {exception.Message}";
+            return false;
+        }
+
+        logger.LogInfo(
+            "Scenario prepared Basic Training with one Glowplant fruit and a 10 mL Biochem waterbottle.");
+        error = null;
+        return true;
+    }
+
     private static bool IsGlowfruitSourceTransformName(string name)
     {
         const string numberedSourcePrefix = "GlowfruitSource";
@@ -1466,6 +1545,23 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && tutorial.activeCourse is BasicCourse;
         }
 
+        if (conditionType == WaitForNonSteamHostGameplay)
+        {
+            var world = WorldGeneration.world;
+            var player = PlayerCamera.main;
+            var netType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+                .FirstOrDefault(type => type != null);
+            if (!world || world.generatingWorld || !world.worldExists || !player || !player.body || netType == null)
+            {
+                return false;
+            }
+
+            return GetStaticBoolean(netType, "IsRunning")
+                && GetStaticBoolean(netType, "IsHost")
+                && !GetStaticBoolean(netType, "IsRunningSteam");
+        }
+
         if (conditionType == WaitForInventoryOpen)
         {
             return PlayerCamera.main && PlayerCamera.main.radialOpen;
@@ -1499,6 +1595,7 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private static bool IsWaitCondition(int conditionType) =>
         conditionType == WaitForBasicTutorial
+        || conditionType == WaitForNonSteamHostGameplay
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
@@ -1509,6 +1606,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         switch (conditionType)
         {
             case WaitForBasicTutorial: return "Basic Training";
+            case WaitForNonSteamHostGameplay: return "non-Steam host gameplay";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
@@ -1522,6 +1620,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         switch (conditionType)
         {
             case WaitForBasicTutorial: return "Scenario reached the loaded Basic Training tutorial.";
+            case WaitForNonSteamHostGameplay:
+                return "Scenario verified the loaded tutorial is running as a non-Steam multiplayer host.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
@@ -1538,6 +1638,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             case WaitForBasicTutorial:
                 return "Replay failed: Basic Training did not finish loading before the timeout.";
+            case WaitForNonSteamHostGameplay:
+                return "Replay failed: non-Steam host gameplay did not become ready before the timeout.";
             case WaitForInventoryOpen:
                 return "Replay failed: inventory did not open before the timeout.";
             case WaitForCraftingOpen:
@@ -1962,6 +2064,7 @@ internal sealed class InputRecorderController : MonoBehaviour
 
                 break;
             case WaitForBasicTutorial:
+            case WaitForNonSteamHostGameplay:
             case WaitForInventoryOpen:
             case WaitForCraftingOpen:
             case OpenInventory:
@@ -1972,6 +2075,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed:
             case MoveToMiddleGlowfruit:
             case ClickMiddleGlowfruit:
+            case PrepareGlowfruitCraftLoadout:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -2071,6 +2175,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "key-down": type = KeyDown; return true;
             case "key-up": type = KeyUp; return true;
             case "wait-basic-tutorial": type = WaitForBasicTutorial; return true;
+            case "wait-nonsteam-host-gameplay": type = WaitForNonSteamHostGameplay; return true;
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;
             case "wait-crafting-open": type = WaitForCraftingOpen; return true;
@@ -2081,6 +2186,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
+            case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
             case "capture-screen": type = CaptureScreen; return true;
             case "minimize-window": type = MinimizeWindow; return true;
             case "exit": type = ExitGame; return true;

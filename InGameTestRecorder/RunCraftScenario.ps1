@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$GamePath = 'D:\SteamLibrary\steamapps\common\Casualties Unknown',
+    [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
+    [string]$ScenarioName = 'tutorial-craft-glowfruit-biochem',
+    [switch]$NonSteamHost,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -9,7 +12,6 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$scenarioName = 'tutorial-craft-glowfruit-biochem'
 $gameRoot = [System.IO.Path]::GetFullPath($GamePath)
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pluginsRoot = Join-Path $gameRoot 'BepInEx\plugins'
@@ -166,6 +168,13 @@ try {
 
     $runStartedUtc = [System.DateTime]::UtcNow
     $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
+    if ($NonSteamHost) {
+        $launcherParameters.GameArguments = @(
+            '--mp-starthost',
+            '--mp-immidiate-start',
+            '--mp-setstarttutorial',
+            '--mp-nosteam')
+    }
     if ($DisableQoL) {
         $launcherParameters.DisableQoL = $true
     }
@@ -221,7 +230,7 @@ try {
     Write-Host 'Relevant game log:'
     $mainLogText -split "\r?\n" |
         Where-Object {
-            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario moved the pointer to the center Glowfruit source|Scenario right-clicked the center Glowfruit source|Minigame Start entered|Scenario verified|Replay completed|Replay failed'
+            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario moved the pointer to the center Glowfruit source|Scenario right-clicked the center Glowfruit source|Scenario verified|non-Steam host|prepared Basic Training|Minigame Start entered|Replay completed|Replay failed'
         } |
         ForEach-Object { Write-Host $_ }
 
