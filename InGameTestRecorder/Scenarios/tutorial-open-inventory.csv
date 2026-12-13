@@ -1,0 +1,8 @@
+recording,1,,,,
+name,tutorial-open-inventory,,,,
+resolution,1024,576,,,
+time_ms,action,x,y,button,key
+0,wait-basic-tutorial,,,,
+0,open-inventory,,,,
+0,wait-inventory-open,,,,
+2000,exit,,,,

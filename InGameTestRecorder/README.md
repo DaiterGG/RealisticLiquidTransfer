@@ -24,7 +24,7 @@ Open the recorder panel in game. Enter a scenario name and select **Record**. Pe
 
 Use the previous/next buttons to select saved scenarios, then select **Replay**. The recorder hides its panel while recording and replaying so it won't intercept the test inputs. Keyboard shortcuts are **Ctrl+F8** to record, **Ctrl+F9** to stop/save, and **Ctrl+F10** to replay or cancel.
 
-Scenarios are compact, editable CSV files under `BepInEx\config\InGameTestRecorder\Scenarios`. Each file starts with format/version, scenario name, and recorded resolution rows, followed by timestamped events. For example:
+Scenarios are compact, editable CSV files under `BepInEx\config\InGameTestRecorder\Scenarios`. Each file starts with format/version, scenario name, and recorded resolution rows, followed by timestamped events. In addition to input events, scenarios may wait for `wait-basic-tutorial` or `wait-inventory-open`, invoke `open-inventory`, request an optional `capture-screen`, and end with `exit`. For example:
 
 ```csv
 recording,1,,,,
@@ -37,6 +37,8 @@ time_ms,action,x,y,button,key
 500,mouse-up,,,left,
 ```
 
-Times are milliseconds from recording start; mouse coordinates are normalized to the game client area. Older JSON recordings are still loadable, but new recordings are saved as CSV. Mouse coordinates adjust to the current resolution on replay. Replay uses Windows input injection, so the game must be focused; losing focus safely stops playback and releases inputs that the recorder pressed.
+Times are milliseconds from recording start; mouse coordinates are normalized to the game client area. Older JSON recordings are still loadable, but new recordings are saved as CSV. Mouse coordinates adjust to the current resolution on replay.
 
-This version replays recorded input but does not assert game-state outcomes. Random gameplay, loading time, and frame-rate differences can affect replay results.
+The recorder runs the game in the background without requiring foreground focus. Replayed keyboard and mouse events are posted directly to the game window; semantic inventory actions and checks operate on game state directly. Playback logs each wait, inventory state, and result. The `capture-screen` event is opt-in and writes PNGs to `Application.persistentDataPath\InGameTestRecorder\Captures`.
+
+The included `Scenarios\tutorial-open-inventory.csv` expects Realistic Liquid Transfer to be built with `EnableDebugLogging=true`, which starts Basic Training on game launch. It waits until the tutorial world is ready, opens the inventory, verifies it is open, waits two seconds, then exits. To run it automatically, set `Auto Run Scenario` under `[Playback]` in the recorder's BepInEx config to `tutorial-open-inventory`. The test build also starts in a 1024x576 window.

@@ -1,5 +1,8 @@
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
+using HarmonyLib;
+using System.Collections;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -15,6 +18,7 @@ using UnityEngine.UI;
 
 namespace InGameTestRecorder;
 
+[DefaultExecutionOrder(32000)]
 internal sealed class InputRecorderController : MonoBehaviour
 {
     private const int ScenarioFormatVersion = 1;
@@ -29,8 +33,31 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int MouseUp = 2;
     private const int KeyDown = 3;
     private const int KeyUp = 4;
+    private const int WaitForBasicTutorial = 5;
+    private const int WaitForInventoryOpen = 6;
+    private const int ExitGame = 7;
+    private const int OpenInventory = 8;
+    private const int CaptureScreen = 9;
+    private const int WindowWidth = 1024;
+    private const int WindowHeight = 576;
+    private const int BasicTutorialTimeoutMilliseconds = 120000;
+    private const int InventoryTimeoutMilliseconds = 15000;
+    private const string UnfocusPauseControllerType = "QoL_Unknown.EnhancedMenuController";
+    private const string UnfocusPauseMethod = "RequestPauseForApplicationUnfocus";
+    private const string MultiplayerUiType = "Together.UIBullshit";
+    private const string MultiplayerBackgroundMethod = "SecondUpdate";
+    private const string MultiplayerWorldType = "Together.WorldMP";
+    private const string MultiplayerWorldGenerationMethod = "Patched_FinishWorldGeneration";
+    private const string MultiplayerLifecycleType = "Together.Multiplayer";
+    private const string MultiplayerDestroyMethod = "OnDestroy";
+    private const string MultiplayerDisabledButtonType =
+        "KrokoshaCasualtiesMP_DISABLED_STATE.KrokoshaCasualtiesMP_DISABLED_BUTTON_HANDLER";
+    private const string MultiplayerDisabledButtonAwakeMethod = "Awake";
 
     private static readonly int[] KeyboardKeyCodes = GetKeyboardKeyCodes();
+    private static bool unattendedTestMode;
+    private static Harmony unattendedTestHarmony;
+
     private static readonly string ScenarioDirectory = Path.Combine(
         Paths.ConfigPath,
         "InGameTestRecorder",
@@ -56,34 +83,87 @@ internal sealed class InputRecorderController : MonoBehaviour
     private string status = "Ready";
     private Vector3 previousMousePosition;
     private IntPtr playbackWindow;
+    private ConfigEntry<string> autoRunScenario;
+    private bool waitingForCondition;
+    private int waitingConditionType;
+    private long conditionDeadlineTicks;
+    private float playbackMouseX = 0.5f;
+    private float playbackMouseY = 0.5f;
+    private bool testWindowConfigured;
+    private bool automaticScenarioStarted;
+    private bool unfocusPausePatchInstalled;
+    private bool multiplayerBackgroundPatchInstalled;
+    private bool worldGenerationPatchInstalled;
+    private bool multiplayerDestroyPatchInstalled;
+    private bool multiplayerDisabledButtonPatchInstalled;
+    private float nextUpdateDiagnostic;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
-    internal void Initialize(ManualLogSource pluginLogger)
+    internal void Initialize(ManualLogSource pluginLogger, ConfigEntry<string> configuredAutoRunScenario)
     {
         logger = pluginLogger;
+        autoRunScenario = configuredAutoRunScenario;
+        unattendedTestMode = !string.IsNullOrWhiteSpace(autoRunScenario.Value);
+        Application.runInBackground = true;
+        Screen.fullScreen = false;
+        Screen.SetResolution(WindowWidth, WindowHeight, false);
+        logger.LogInfo($"Recorder controller initialized; auto-run scenario='{autoRunScenario.Value}'.");
+        TryInstallUnattendedPatches();
         CreateInterface();
+        EnsureEventSystem();
         RefreshScenarioFiles();
         SceneManager.sceneLoaded += OnSceneLoaded;
+        TryConfigureTestWindowAndStartScenario();
     }
 
-    private void OnDestroy()
+    internal void Shutdown()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         ReleaseInjectedInputs();
+        unattendedTestMode = false;
     }
 
-    private void OnApplicationQuit()
+    internal string GetDiagnosticState()
     {
-        ReleaseInjectedInputs();
+        var world = WorldGeneration.world;
+        var player = PlayerCamera.main;
+        var tutorial = TutorialHandler.main;
+        return $"focused={Application.isFocused}, runInBackground={Application.runInBackground}, "
+            + $"playback={(playbackScenario != null ? playbackScenario.name : "none")}, "
+            + $"event={playbackEventIndex}/{playbackScenario?.events.Count ?? 0}, "
+            + $"waiting={waitingForCondition}, "
+            + $"worldReady={(world && world.worldExists && !world.generatingWorld)}, "
+            + $"tutorial='{(tutorial && tutorial.activeCourse ? tutorial.activeCourse.GetType().Name : "none")}', "
+            + $"inventoryOpen={(player && player.radialOpen)}, paused={PauseHandler.paused}, "
+            + $"timeScale={Time.timeScale:0.##}, "
+            + $"unfocusPausePatch={(unfocusPausePatchInstalled ? "installed" : "not-installed")}, "
+            + $"multiplayerBackgroundPatch={(multiplayerBackgroundPatchInstalled ? "installed" : "not-installed")}, "
+            + $"worldGenerationPatch={(worldGenerationPatchInstalled ? "installed" : "not-installed")}, "
+            + $"multiplayerDestroyPatch={(multiplayerDestroyPatchInstalled ? "installed" : "not-installed")}, "
+            + $"multiplayerDisabledButtonPatch={(multiplayerDisabledButtonPatchInstalled ? "installed" : "not-installed")}";
     }
 
-    private void OnApplicationFocus(bool hasFocus)
+    internal void OnApplicationFocus(bool hasFocus)
     {
-        if (!hasFocus && playbackScenario != null)
+        Application.runInBackground = true;
+        MaintainUnattendedTestMode();
+        TryConfigureTestWindowAndStartScenario();
+        if (hasFocus || string.IsNullOrWhiteSpace(autoRunScenario.Value))
         {
-            StopPlayback("Replay stopped because the game lost focus.", false);
+            return;
         }
+
+        if (PauseHandler.main)
+        {
+            PauseHandler.main.isPaused = false;
+        }
+
+        Time.timeScale = 1f;
+        logger.LogInfo(
+            $"Maintained unattended test mode on focus loss; "
+            + $"runInBackground={Application.runInBackground}, timeScale={Time.timeScale}, "
+            + $"gamePaused={PauseHandler.paused}, {DescribeGameState()}");
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -91,13 +171,12 @@ internal sealed class InputRecorderController : MonoBehaviour
         EnsureEventSystem();
     }
 
-    private void Start()
+    internal void Tick()
     {
-        EnsureEventSystem();
-    }
+        Application.runInBackground = true;
+        TryConfigureTestWindowAndStartScenario();
+        MaintainUnattendedTestMode();
 
-    private void Update()
-    {
         if (Input.GetKeyDown(KeyCode.F8) && IsControlPressed())
         {
             StartRecording();
@@ -134,6 +213,208 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             RecordInputFrame();
         }
+    }
+
+    private void Update()
+    {
+        Tick();
+        if (Time.realtimeSinceStartup >= nextUpdateDiagnostic)
+        {
+            nextUpdateDiagnostic = Time.realtimeSinceStartup + 5f;
+            logger.LogInfo($"Test loop state: {GetDiagnosticState()}.");
+        }
+    }
+
+    private void LateUpdate()
+    {
+        MaintainUnattendedTestMode();
+    }
+
+    internal void MaintainUnattendedTestMode()
+    {
+        if (!unattendedTestMode)
+        {
+            return;
+        }
+
+        Application.runInBackground = true;
+        TryInstallUnattendedPatches();
+        if ((!PauseHandler.main || !PauseHandler.paused) && Time.timeScale > 0f)
+        {
+            return;
+        }
+
+        if (PauseHandler.main)
+        {
+            PauseHandler.main.isPaused = false;
+        }
+
+        Time.timeScale = 1f;
+        logger.LogWarning("Restored game updates during unattended scenario playback.");
+    }
+
+    private void TryInstallUnattendedPatches()
+    {
+        if (!unattendedTestMode)
+        {
+            return;
+        }
+
+        TryPatch(
+            UnfocusPauseControllerType,
+            UnfocusPauseMethod,
+            ref unfocusPausePatchInstalled,
+            prefix: new HarmonyMethod(typeof(InputRecorderController), nameof(AllowUnfocusPause)),
+            postfix: null,
+            "QoL pause-on-unfocus");
+        TryPatch(
+            MultiplayerUiType,
+            MultiplayerBackgroundMethod,
+            ref multiplayerBackgroundPatchInstalled,
+            prefix: null,
+            postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(KeepBackgroundEnabled)),
+            "multiplayer background reset");
+        TryPatch(
+            MultiplayerWorldType,
+            MultiplayerWorldGenerationMethod,
+            ref worldGenerationPatchInstalled,
+            prefix: null,
+            postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(KeepWorldGenerationInBackground)),
+            "multiplayer world-generation background reset");
+        TryPatch(
+            MultiplayerLifecycleType,
+            MultiplayerDestroyMethod,
+            ref multiplayerDestroyPatchInstalled,
+            prefix: null,
+            postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(KeepBackgroundEnabled)),
+            "multiplayer shutdown background reset");
+        TryPatch(
+            MultiplayerDisabledButtonType,
+            MultiplayerDisabledButtonAwakeMethod,
+            ref multiplayerDisabledButtonPatchInstalled,
+            prefix: null,
+            postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(KeepBackgroundEnabled)),
+            "multiplayer disabled-button background reset");
+    }
+
+    private void TryPatch(
+        string typeName,
+        string methodName,
+        ref bool installed,
+        HarmonyMethod prefix,
+        HarmonyMethod postfix,
+        string description)
+    {
+        if (installed)
+        {
+            return;
+        }
+
+        var targetType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(typeName, false))
+            .FirstOrDefault(type => type != null);
+        if (targetType == null)
+        {
+            return;
+        }
+
+        var targetMethod = AccessTools.Method(targetType, methodName, Type.EmptyTypes);
+        if (targetMethod == null)
+        {
+            logger.LogError(
+                $"Found {typeName}, but could not find {methodName}; "
+                + $"{description} may affect the unattended test.");
+            installed = true;
+            return;
+        }
+
+        try
+        {
+            unattendedTestHarmony ??= new Harmony("com.liquidtransfer.ingametestrecorder.unfocused");
+            unattendedTestHarmony.Patch(targetMethod, prefix: prefix, postfix: postfix);
+            installed = true;
+            logger.LogInfo($"Guarded {description} while the unattended test is active.");
+        }
+        catch (Exception exception)
+        {
+            installed = true;
+            logger.LogError($"Could not guard {description}: {exception}");
+        }
+    }
+
+    private static bool AllowUnfocusPause()
+    {
+        return !unattendedTestMode;
+    }
+
+    private static void KeepBackgroundEnabled()
+    {
+        if (unattendedTestMode)
+        {
+            Application.runInBackground = true;
+        }
+    }
+
+    private static void KeepWorldGenerationInBackground(ref IEnumerator __result)
+    {
+        if (unattendedTestMode && __result != null)
+        {
+            __result = KeepBackgroundEnabledWhileRunning(__result);
+        }
+    }
+
+    private static IEnumerator KeepBackgroundEnabledWhileRunning(IEnumerator coroutine)
+    {
+        while (true)
+        {
+            var hasNext = coroutine.MoveNext();
+            Application.runInBackground = true;
+            if (!hasNext)
+            {
+                yield break;
+            }
+
+            yield return coroutine.Current;
+        }
+    }
+
+    private void TryConfigureTestWindowAndStartScenario()
+    {
+        if (testWindowConfigured)
+        {
+            return;
+        }
+
+        playbackWindow = NativeInput.GetCurrentProcessWindow();
+        if (playbackWindow == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (!NativeInput.ConfigureTestWindow(playbackWindow, WindowWidth, WindowHeight, out var error))
+        {
+            testWindowConfigured = true;
+            SetStatus(error, true);
+            return;
+        }
+
+        testWindowConfigured = true;
+        logger.LogInfo($"Configured windowed test run at {WindowWidth}x{WindowHeight}.");
+        if (automaticScenarioStarted)
+        {
+            return;
+        }
+
+        automaticScenarioStarted = true;
+        if (string.IsNullOrWhiteSpace(autoRunScenario.Value))
+        {
+            logger.LogInfo("Automatic scenario playback is disabled.");
+            return;
+        }
+
+        scenarioNameField.text = autoRunScenario.Value.Trim();
+        logger.LogInfo($"Starting configured scenario '{scenarioNameField.text}'.");
+        StartPlaybackFromSelection();
     }
 
     private void CreateInterface()
@@ -639,16 +920,19 @@ internal sealed class InputRecorderController : MonoBehaviour
             return;
         }
 
-        playbackWindow = NativeInput.GetForegroundWindow();
+        playbackWindow = NativeInput.GetCurrentProcessWindow();
         if (!NativeInput.IsCurrentProcessWindow(playbackWindow))
         {
-            SetStatus("Focus the game window before replaying.", true);
+            SetStatus("Could not locate the game window for input replay.", true);
             return;
         }
 
         playbackScenario = scenario;
         playbackEventIndex = 0;
         playbackStartMilliseconds = Stopwatch.GetTimestamp();
+        waitingForCondition = false;
+        playbackMouseX = 0.5f;
+        playbackMouseY = 0.5f;
         injectedKeysDown.Clear();
         injectedMouseButtonsDown.Clear();
         panel.SetActive(false);
@@ -658,18 +942,104 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private void AdvancePlayback()
     {
-        if (NativeInput.GetForegroundWindow() != playbackWindow)
+        if (!NativeInput.IsWindow(playbackWindow))
         {
-            StopPlayback("Replay stopped because the game lost focus.", false);
+            StopPlayback("Replay stopped because the game window is no longer available.", true);
             return;
         }
 
-        var elapsedMilliseconds = (Stopwatch.GetTimestamp() - playbackStartMilliseconds)
-            * 1000L / Stopwatch.Frequency;
-        while (playbackEventIndex < playbackScenario.events.Count
-            && playbackScenario.events[playbackEventIndex].timeMilliseconds <= elapsedMilliseconds)
+        if (waitingForCondition)
         {
+            var now = Stopwatch.GetTimestamp();
+            if (IsPlaybackConditionMet(waitingConditionType))
+            {
+                logger.LogInfo(GetConditionSuccessMessage(waitingConditionType));
+                waitingForCondition = false;
+                playbackEventIndex++;
+                playbackStartMilliseconds = now;
+            }
+            else if (now >= conditionDeadlineTicks)
+            {
+                StopPlayback(GetConditionTimeoutMessage(waitingConditionType), true);
+                return;
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        while (playbackEventIndex < playbackScenario.events.Count)
+        {
+            var now = Stopwatch.GetTimestamp();
+            var elapsedMilliseconds = (now - playbackStartMilliseconds)
+                * 1000L / Stopwatch.Frequency;
             var inputEvent = playbackScenario.events[playbackEventIndex];
+            if (inputEvent.timeMilliseconds > elapsedMilliseconds)
+            {
+                break;
+            }
+
+            if (inputEvent.type == WaitForBasicTutorial || inputEvent.type == WaitForInventoryOpen)
+            {
+                if (IsPlaybackConditionMet(inputEvent.type))
+                {
+                    logger.LogInfo(GetConditionSuccessMessage(inputEvent.type));
+                    playbackEventIndex++;
+                    playbackStartMilliseconds = now;
+                    continue;
+                }
+
+                waitingForCondition = true;
+                waitingConditionType = inputEvent.type;
+                var timeoutMilliseconds = inputEvent.type == WaitForBasicTutorial
+                    ? BasicTutorialTimeoutMilliseconds
+                    : InventoryTimeoutMilliseconds;
+                conditionDeadlineTicks = now
+                    + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
+                logger.LogInfo(
+                    $"Scenario waiting for {(inputEvent.type == WaitForBasicTutorial ? "Basic Training" : "inventory open")}.");
+                return;
+            }
+
+            if (inputEvent.type == OpenInventory)
+            {
+                var player = PlayerCamera.main;
+                var world = WorldGeneration.world;
+                if (!player || !world || world.generatingWorld || !world.worldExists)
+                {
+                    StopPlayback("Replay failed: cannot open inventory before the tutorial world is ready.", true);
+                    return;
+                }
+
+                player.radialOpen = true;
+                playbackEventIndex++;
+                logger.LogInfo(
+                    $"Scenario opened the player inventory; worldReady={world.worldExists && !world.generatingWorld}, "
+                    + $"radialOpen={player.radialOpen}.");
+                continue;
+            }
+
+            if (inputEvent.type == CaptureScreen)
+            {
+                if (!TryCaptureScreen(out var captureError))
+                {
+                    StopPlayback($"Replay failed: {captureError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ExitGame)
+            {
+                var scenarioName = playbackScenario.name;
+                StopPlayback($"Scenario '{scenarioName}' passed; exiting the game.", false);
+                Application.Quit();
+                return;
+            }
+
             if (!ApplyEvent(inputEvent, out var error))
             {
                 StopPlayback($"Replay failed: {error}", true);
@@ -685,24 +1055,83 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
     }
 
+    private static string DescribeGameState()
+    {
+        var world = WorldGeneration.world;
+        var player = PlayerCamera.main;
+        var tutorial = TutorialHandler.main;
+        return $"scene='{SceneManager.GetActiveScene().name}', "
+            + $"worldReady={(world && world.worldExists && !world.generatingWorld)}, "
+            + $"tutorial='{(tutorial && tutorial.activeCourse ? tutorial.activeCourse.GetType().Name : "none")}', "
+            + $"inventoryOpen={(player && player.radialOpen)}, "
+            + $"playerReady={player && player.body}.";
+    }
+
+    private bool TryCaptureScreen(out string error)
+    {
+        var captureDirectory = Path.Combine(
+            Application.persistentDataPath,
+            "InGameTestRecorder",
+            "Captures");
+        var capturePath = Path.Combine(
+            captureDirectory,
+            $"{playbackScenario.name}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+        try
+        {
+            Directory.CreateDirectory(captureDirectory);
+            ScreenCapture.CaptureScreenshot(capturePath);
+        }
+        catch (IOException exception)
+        {
+            error = $"Could not request screen capture: {exception.Message}";
+            return false;
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            error = $"Could not request screen capture: {exception.Message}";
+            return false;
+        }
+
+        logger.LogInfo(
+            $"Scenario requested a screen capture at '{capturePath}'; {DescribeGameState()}");
+        error = null;
+        return true;
+    }
+
     private bool ApplyEvent(TestInputEvent inputEvent, out string error)
     {
         switch (inputEvent.type)
         {
             case MouseMove:
-                return NativeInput.SetClientCursorPosition(
+                playbackMouseX = inputEvent.x;
+                playbackMouseY = inputEvent.y;
+                return NativeInput.PostMouseMove(
                     playbackWindow,
                     inputEvent.x,
                     inputEvent.y,
+                    GetInjectedMouseButtonMask(),
                     out error);
             case MouseDown:
             case MouseUp:
-                if (!NativeInput.SetMouseButton(inputEvent.button, inputEvent.type == MouseDown, out error))
+                var isMouseDown = inputEvent.type == MouseDown;
+                var buttonMask = GetInjectedMouseButtonMask();
+                var buttonFlag = GetMouseButtonMask(inputEvent.button);
+                buttonMask = isMouseDown
+                    ? buttonMask | buttonFlag
+                    : buttonMask & ~buttonFlag;
+                if (!NativeInput.PostMouseButton(
+                    playbackWindow,
+                    inputEvent.button,
+                    isMouseDown,
+                    buttonMask,
+                    playbackMouseX,
+                    playbackMouseY,
+                    out error))
                 {
                     return false;
                 }
 
-                if (inputEvent.type == MouseDown)
+                if (isMouseDown)
                 {
                     injectedMouseButtonsDown.Add(inputEvent.button);
                 }
@@ -714,7 +1143,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return true;
             case KeyDown:
             case KeyUp:
-                if (!NativeInput.SetKey(inputEvent.keyCode, inputEvent.type == KeyDown, out error))
+                if (!NativeInput.PostKey(
+                    playbackWindow,
+                    inputEvent.keyCode,
+                    inputEvent.type == KeyDown,
+                    out error))
                 {
                     return false;
                 }
@@ -735,13 +1168,65 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
     }
 
+    private static bool IsPlaybackConditionMet(int conditionType)
+    {
+        if (conditionType == WaitForBasicTutorial)
+        {
+            var world = WorldGeneration.world;
+            var tutorial = TutorialHandler.main;
+            return world
+                && world.worldExists
+                && !world.generatingWorld
+                && PlayerCamera.main
+                && tutorial
+                && tutorial.activeCourse is BasicCourse;
+        }
+
+        return conditionType == WaitForInventoryOpen
+            && PlayerCamera.main
+            && PlayerCamera.main.radialOpen;
+    }
+
+    private static string GetConditionSuccessMessage(int conditionType) =>
+        conditionType == WaitForBasicTutorial
+            ? "Scenario reached the loaded Basic Training tutorial."
+            : "Scenario verified that the inventory is open.";
+
+    private static string GetConditionTimeoutMessage(int conditionType) =>
+        conditionType == WaitForBasicTutorial
+            ? "Replay failed: Basic Training did not finish loading before the timeout."
+            : "Replay failed: inventory did not open before the timeout.";
+
+    private int GetInjectedMouseButtonMask()
+    {
+        var mask = 0;
+        foreach (var button in injectedMouseButtonsDown)
+        {
+            mask |= GetMouseButtonMask(button);
+        }
+
+        return mask;
+    }
+
+    private static int GetMouseButtonMask(int button)
+    {
+        switch (button)
+        {
+            case 0: return 0x0001;
+            case 1: return 0x0002;
+            case 2: return 0x0010;
+            default: throw new ArgumentOutOfRangeException(nameof(button));
+        }
+    }
+
     private void StopPlayback(string message, bool isError)
     {
         var wasPlaying = playbackScenario != null;
+        ReleaseInjectedInputs();
         playbackScenario = null;
         playbackEventIndex = 0;
+        waitingForCondition = false;
         playbackWindow = IntPtr.Zero;
-        ReleaseInjectedInputs();
         if (panel)
         {
             panel.SetActive(true);
@@ -758,7 +1243,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     {
         foreach (var keyCode in injectedKeysDown.ToArray())
         {
-            if (!NativeInput.SetKey(keyCode, false, out var error))
+            if (!NativeInput.PostKey(playbackWindow, keyCode, false, out var error))
             {
                 logger?.LogError($"Could not release replayed key {keyCode}: {error}");
             }
@@ -766,7 +1251,15 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         foreach (var button in injectedMouseButtonsDown.ToArray())
         {
-            if (!NativeInput.SetMouseButton(button, false, out var error))
+            var buttonMask = GetInjectedMouseButtonMask() & ~GetMouseButtonMask(button);
+            if (!NativeInput.PostMouseButton(
+                playbackWindow,
+                button,
+                false,
+                buttonMask,
+                playbackMouseX,
+                playbackMouseY,
+                out var error))
             {
                 logger?.LogError($"Could not release replayed mouse button {button}: {error}");
             }
@@ -827,7 +1320,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                     return false;
                 }
             }
-            else
+            else if (inputEvent.type != WaitForBasicTutorial
+                && inputEvent.type != WaitForInventoryOpen
+                && inputEvent.type != OpenInventory
+                && inputEvent.type != CaptureScreen
+                && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
                 return false;
@@ -1081,6 +1578,17 @@ internal sealed class InputRecorderController : MonoBehaviour
                 }
 
                 break;
+            case WaitForBasicTutorial:
+            case WaitForInventoryOpen:
+            case OpenInventory:
+            case CaptureScreen:
+            case ExitGame:
+                if (fields.Skip(2).Any(field => field.Length != 0))
+                {
+                    return false;
+                }
+
+                break;
             case MouseDown:
             case MouseUp:
                 if (fields[2].Length != 0
@@ -1143,6 +1651,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case MouseUp: return "mouse-up";
             case KeyDown: return "key-down";
             case KeyUp: return "key-up";
+            case WaitForBasicTutorial: return "wait-basic-tutorial";
+            case WaitForInventoryOpen: return "wait-inventory-open";
+            case OpenInventory: return "open-inventory";
+            case CaptureScreen: return "capture-screen";
+            case ExitGame: return "exit";
             default: throw new InvalidDataException($"Unknown input event type {type}.");
         }
     }
@@ -1156,6 +1669,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "mouse-up": type = MouseUp; return true;
             case "key-down": type = KeyDown; return true;
             case "key-up": type = KeyUp; return true;
+            case "wait-basic-tutorial": type = WaitForBasicTutorial; return true;
+            case "wait-inventory-open": type = WaitForInventoryOpen; return true;
+            case "open-inventory": type = OpenInventory; return true;
+            case "capture-screen": type = CaptureScreen; return true;
+            case "exit": type = ExitGame; return true;
             default: type = -1; return false;
         }
     }
@@ -1345,15 +1863,18 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private static class NativeInput
     {
-        private const uint InputMouse = 0;
-        private const uint InputKeyboard = 1;
-        private const uint MouseLeftDown = 0x0002;
-        private const uint MouseLeftUp = 0x0004;
-        private const uint MouseRightDown = 0x0008;
-        private const uint MouseRightUp = 0x0010;
-        private const uint MouseMiddleDown = 0x0020;
-        private const uint MouseMiddleUp = 0x0040;
-        private const uint KeyUpFlag = 0x0002;
+        private const uint WindowMessageMouseMove = 0x0200;
+        private const uint WindowMessageLeftButtonDown = 0x0201;
+        private const uint WindowMessageLeftButtonUp = 0x0202;
+        private const uint WindowMessageRightButtonDown = 0x0204;
+        private const uint WindowMessageRightButtonUp = 0x0205;
+        private const uint WindowMessageMiddleButtonDown = 0x0207;
+        private const uint WindowMessageMiddleButtonUp = 0x0208;
+        private const uint WindowMessageKeyDown = 0x0100;
+        private const uint WindowMessageKeyUp = 0x0101;
+        private const uint SetWindowPosNoZOrder = 0x0004;
+        private const uint SetWindowPosNoActivate = 0x0010;
+        private const uint SetWindowPosShowWindow = 0x0040;
 
         internal static bool IsCurrentProcessWindow(IntPtr window)
         {
@@ -1366,10 +1887,61 @@ internal sealed class InputRecorderController : MonoBehaviour
             return processId == (uint)Process.GetCurrentProcess().Id;
         }
 
-        internal static bool SetClientCursorPosition(
+        internal static bool IsWindow(IntPtr window) => IsWindowHandle(window);
+
+        internal static IntPtr GetCurrentProcessWindow()
+        {
+            var process = Process.GetCurrentProcess();
+            process.Refresh();
+            if (IsCurrentProcessWindow(process.MainWindowHandle))
+            {
+                return process.MainWindowHandle;
+            }
+
+            var result = IntPtr.Zero;
+            EnumWindows((window, _) =>
+            {
+                if (!IsCurrentProcessWindow(window) || !IsWindowVisible(window))
+                {
+                    return true;
+                }
+
+                result = window;
+                return false;
+            }, IntPtr.Zero);
+            return result;
+        }
+
+        internal static bool ConfigureTestWindow(IntPtr window, int width, int height, out string error)
+        {
+            if (!GetWindowRect(window, out var rect))
+            {
+                error = $"Could not read the game window bounds (Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            if (!SetWindowPos(
+                window,
+                IntPtr.Zero,
+                rect.Left,
+                rect.Top,
+                width,
+                height,
+                SetWindowPosNoZOrder | SetWindowPosNoActivate | SetWindowPosShowWindow))
+            {
+                error = $"Could not resize the game window (Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        internal static bool PostMouseMove(
             IntPtr window,
             float normalizedX,
             float normalizedY,
+            int buttonMask,
             out string error)
         {
             if (!GetClientRect(window, out var clientRect))
@@ -1380,20 +1952,15 @@ internal sealed class InputRecorderController : MonoBehaviour
 
             var width = clientRect.Right - clientRect.Left;
             var height = clientRect.Bottom - clientRect.Top;
-            var point = new NativePoint
+            var x = Mathf.Clamp(Mathf.RoundToInt(normalizedX * width), 0, Math.Max(width - 1, 0));
+            var y = Mathf.Clamp(Mathf.RoundToInt((1f - normalizedY) * height), 0, Math.Max(height - 1, 0));
+            if (!PostMessage(
+                window,
+                WindowMessageMouseMove,
+                new IntPtr(buttonMask),
+                MakeLParam(x, y)))
             {
-                X = Mathf.Clamp(Mathf.RoundToInt(normalizedX * width), 0, Math.Max(width - 1, 0)),
-                Y = Mathf.Clamp(Mathf.RoundToInt((1f - normalizedY) * height), 0, Math.Max(height - 1, 0))
-            };
-            if (!ClientToScreen(window, ref point))
-            {
-                error = $"Could not map game coordinates to the desktop (Win32 {Marshal.GetLastWin32Error()}).";
-                return false;
-            }
-
-            if (!SetCursorPos(point.X, point.Y))
-            {
-                error = $"Could not move the cursor (Win32 {Marshal.GetLastWin32Error()}).";
+                error = $"Could not post mouse movement to the game window (Win32 {Marshal.GetLastWin32Error()}).";
                 return false;
             }
 
@@ -1401,23 +1968,48 @@ internal sealed class InputRecorderController : MonoBehaviour
             return true;
         }
 
-        internal static bool SetMouseButton(int button, bool down, out string error)
+        internal static bool PostMouseButton(
+            IntPtr window,
+            int button,
+            bool down,
+            int buttonMask,
+            float normalizedX,
+            float normalizedY,
+            out string error)
         {
-            uint flags;
+            uint message;
             switch (button)
             {
-                case 0: flags = down ? MouseLeftDown : MouseLeftUp; break;
-                case 1: flags = down ? MouseRightDown : MouseRightUp; break;
-                case 2: flags = down ? MouseMiddleDown : MouseMiddleUp; break;
+                case 0: message = down ? WindowMessageLeftButtonDown : WindowMessageLeftButtonUp; break;
+                case 1: message = down ? WindowMessageRightButtonDown : WindowMessageRightButtonUp; break;
+                case 2: message = down ? WindowMessageMiddleButtonDown : WindowMessageMiddleButtonUp; break;
                 default:
                     error = $"Unsupported mouse button {button}.";
                     return false;
             }
 
-            return SendMouse(flags, out error);
+            if (!GetClientRect(window, out var clientRect))
+            {
+                error = $"Could not read the game window size (Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            var width = clientRect.Right - clientRect.Left;
+            var height = clientRect.Bottom - clientRect.Top;
+            var x = Mathf.Clamp(Mathf.RoundToInt(normalizedX * width), 0, Math.Max(width - 1, 0));
+            var y = Mathf.Clamp(Mathf.RoundToInt((1f - normalizedY) * height), 0, Math.Max(height - 1, 0));
+            if (!PostMessage(window, WindowMessageMouseMove, new IntPtr(buttonMask), MakeLParam(x, y))
+                || !PostMessage(window, message, new IntPtr(buttonMask), MakeLParam(x, y)))
+            {
+                error = $"Could not post mouse input to the game window (Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            error = null;
+            return true;
         }
 
-        internal static bool SetKey(int keyCode, bool down, out string error)
+        internal static bool PostKey(IntPtr window, int keyCode, bool down, out string error)
         {
             if (!TryGetVirtualKey(keyCode, out var virtualKey))
             {
@@ -1425,40 +2017,13 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return false;
             }
 
-            var input = new NativeInputData
+            if (!PostMessage(
+                window,
+                down ? WindowMessageKeyDown : WindowMessageKeyUp,
+                new IntPtr(virtualKey),
+                IntPtr.Zero))
             {
-                Type = InputKeyboard,
-                Data = new NativeInputUnion
-                {
-                    Keyboard = new NativeKeyboardInput
-                    {
-                        VirtualKey = virtualKey,
-                        Flags = down ? 0u : KeyUpFlag
-                    }
-                }
-            };
-
-            return Send(input, out error);
-        }
-
-        private static bool SendMouse(uint flags, out string error)
-        {
-            var input = new NativeInputData
-            {
-                Type = InputMouse,
-                Data = new NativeInputUnion
-                {
-                    Mouse = new NativeMouseInput { Flags = flags }
-                }
-            };
-            return Send(input, out error);
-        }
-
-        private static bool Send(NativeInputData input, out string error)
-        {
-            if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(NativeInputData))) != 1)
-            {
-                error = $"Windows rejected simulated input (Win32 {Marshal.GetLastWin32Error()}).";
+                error = $"Could not post keyboard input to the game window (Win32 {Marshal.GetLastWin32Error()}).";
                 return false;
             }
 
@@ -1466,8 +2031,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             return true;
         }
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern IntPtr GetForegroundWindow();
+        private static IntPtr MakeLParam(int x, int y) =>
+            new IntPtr((y << 16) | (x & 0xFFFF));
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
@@ -1476,13 +2041,31 @@ internal sealed class InputRecorderController : MonoBehaviour
         private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool ClientToScreen(IntPtr window, ref NativePoint point);
+        private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SetCursorPos(int x, int y);
+        private static extern bool SetWindowPos(
+            IntPtr window,
+            IntPtr insertAfter,
+            int x,
+            int y,
+            int width,
+            int height,
+            uint flags);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern uint SendInput(uint count, NativeInputData[] inputs, int inputSize);
+        private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool IsWindowHandle(IntPtr window);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool IsWindowVisible(IntPtr window);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr lParam);
+
+        private delegate bool EnumWindowsCallback(IntPtr window, IntPtr lParam);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeRect
@@ -1491,51 +2074,6 @@ internal sealed class InputRecorderController : MonoBehaviour
             public int Top;
             public int Right;
             public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativePoint
-        {
-            public int X;
-            public int Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeInputData
-        {
-            public uint Type;
-            public NativeInputUnion Data;
-        }
-
-        [StructLayout(LayoutKind.Explicit)]
-        private struct NativeInputUnion
-        {
-            [FieldOffset(0)]
-            public NativeMouseInput Mouse;
-
-            [FieldOffset(0)]
-            public NativeKeyboardInput Keyboard;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeMouseInput
-        {
-            public int X;
-            public int Y;
-            public uint MouseData;
-            public uint Flags;
-            public uint Time;
-            public IntPtr ExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeKeyboardInput
-        {
-            public ushort VirtualKey;
-            public ushort ScanCode;
-            public uint Flags;
-            public uint Time;
-            public IntPtr ExtraInfo;
         }
     }
 }
