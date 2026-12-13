@@ -65,19 +65,51 @@ if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
     )
 }
 
+function Invoke-ReleaseBuild {
+    param(
+        [Parameter(Mandatory)]
+        [string]$ProjectPath,
+        [string[]]$AdditionalProperties = @()
+    )
+
+    $buildArguments = @('build', $ProjectPath, '-c', 'Release', "-p:GamePath=$gameRoot") + $AdditionalProperties
+    & dotnet @buildArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Build of '$ProjectPath' failed with exit code $LASTEXITCODE."
+    }
+}
+
+function Stop-GameProcess {
+    param(
+        [Parameter(Mandatory)]
+        [int]$ProcessId,
+        [ValidateRange(1, 120)]
+        [int]$TimeoutSeconds = 30
+    )
+
+    if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+        Stop-Process -Id $ProcessId -Force -ErrorAction Stop
+    }
+
+    try {
+        Wait-Process -Id $ProcessId -Timeout $TimeoutSeconds -ErrorAction Stop
+    } catch {
+        if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+            return $false
+        }
+    }
+
+    return -not [bool](Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)
+}
+
 try {
     Push-Location $repoRoot
     try {
         $debugBuildAttempted = $true
-        & dotnet build '.\RealisticLiquidTransfer.csproj' -c Release "-p:GamePath=$gameRoot" '-p:EnableDebugLogging=true'
-        if ($LASTEXITCODE -ne 0) {
-            throw "Debug mod build failed with exit code $LASTEXITCODE."
-        }
-
-        & dotnet build '.\InGameTestRecorder\InGameTestRecorder.csproj' -c Release "-p:GamePath=$gameRoot"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Recorder build failed with exit code $LASTEXITCODE."
-        }
+        Invoke-ReleaseBuild `
+            -ProjectPath '.\RealisticLiquidTransfer.csproj' `
+            -AdditionalProperties @('-p:EnableDebugLogging=true')
+        Invoke-ReleaseBuild -ProjectPath '.\InGameTestRecorder\InGameTestRecorder.csproj'
     } finally {
         Pop-Location
     }
@@ -155,17 +187,8 @@ try {
         Start-Sleep -Seconds 1
     }
 
-    if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
-        Stop-Process -Id $gameProcessId -Force
-    }
-    if ($gameProcessId) {
-        try {
-            Wait-Process -Id $gameProcessId -Timeout 30 -ErrorAction Stop
-        } catch {
-            if (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue) {
-                throw "Game process $gameProcessId did not exit; refusing to restore files while it may still have DLLs mapped."
-            }
-        }
+    if ($gameProcessId -and -not (Stop-GameProcess -ProcessId $gameProcessId)) {
+        throw "Game process $gameProcessId did not exit; refusing to restore files while it may still have DLLs mapped."
     }
 
     if (Test-Path -LiteralPath $mainLogPath -PathType Leaf) {
@@ -200,21 +223,15 @@ try {
 } finally {
     $cleanupErrors = [System.Collections.Generic.List[string]]::new()
     $gameExited = $true
-    if ($gameProcessId -and (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
-        try {
-            Stop-Process -Id $gameProcessId -Force
-        } catch {
-            $cleanupErrors.Add("Could not stop game process ${gameProcessId}: $($_.Exception.Message)")
-        }
-    }
     if ($gameProcessId) {
         try {
-            Wait-Process -Id $gameProcessId -Timeout 30 -ErrorAction Stop
-        } catch {
-            if (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue) {
-                $gameExited = $false
+            $gameExited = Stop-GameProcess -ProcessId $gameProcessId
+            if (-not $gameExited) {
                 $cleanupErrors.Add("Game process $gameProcessId did not exit within 30 seconds.")
             }
+        } catch {
+            $gameExited = $false
+            $cleanupErrors.Add("Could not stop game process ${gameProcessId}: $($_.Exception.Message)")
         }
     }
 
@@ -258,10 +275,9 @@ try {
     if ($debugBuildAttempted) {
         Push-Location $repoRoot
         try {
-            & dotnet build '.\RealisticLiquidTransfer.csproj' -c Release "-p:GamePath=$gameRoot" '-p:EnableDebugLogging=false'
-            if ($LASTEXITCODE -ne 0) {
-                $cleanupErrors.Add("Could not restore the normal Release build (exit code $LASTEXITCODE).")
-            }
+            Invoke-ReleaseBuild `
+                -ProjectPath '.\RealisticLiquidTransfer.csproj' `
+                -AdditionalProperties @('-p:EnableDebugLogging=false')
         } catch {
             $cleanupErrors.Add("Could not restore the normal Release build: $($_.Exception.Message)")
         } finally {
