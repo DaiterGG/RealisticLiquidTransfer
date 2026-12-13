@@ -35,11 +35,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private readonly float customCraftLiquidAmount;
     private readonly string customCraftSecondaryLiquidId;
     private readonly float customCraftSecondaryLiquidAmount;
-    private readonly System.Action<bool[]> glowfruitCraftCommit;
+    private readonly System.Action<GlowfruitMinigameOutcome[]> glowfruitCraftCommit;
     private readonly string[] glowfruitBiochemLiquidIds;
     private float simulatedCerealParticleAmount;
-    private bool[] glowfruitUsedSources;
-    private float[] glowfruitTrackingAmounts;
 
     private bool transferCommitted;
     private static int escapeHandledFrame = -1;
@@ -198,7 +196,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     internal LiquidTransferMinigame(
         int glowfruitCount,
         WaterContainerItem glowfruitOutputContainer,
-        System.Action<bool[]> craftCommit)
+        System.Action<GlowfruitMinigameOutcome[]> craftCommit)
     {
         if (glowfruitCount < 1 || glowfruitCount > 5)
         {
@@ -234,29 +232,46 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         secondOriginalLiquidComposition = System.Array.Empty<LiquidProfileEntry>();
         glowfruitCraftCommit = craftCommit
             ?? throw new System.ArgumentNullException(nameof(craftCommit));
-        glowfruitUsedSources = new bool[glowfruitCount];
     }
 
-    private void TrackGlowfruitCraftUsage()
+    private GlowfruitMinigameOutcome[] CaptureGlowfruitOutcomes()
     {
-        if (glowfruitCraftCommit == null
-            || liquidSimulation == null
-            || glowfruitTrackingAmounts == null)
+        if (liquidSimulation == null || glowfruitSequences == null)
         {
-            return;
+            throw new System.InvalidOperationException(
+                "The Glowfruit minigame is missing its simulation or source sequence state.");
         }
 
-        liquidSimulation.GetFinalSimulatedLiquidAmounts(glowfruitTrackingAmounts);
+        liquidSimulation.GetFinalSimulatedLiquidAmounts(finalSimulatedLiquidAmounts);
         var stride = liquidSimulation.LiquidTypeBufferLength;
+        var outcomes = new GlowfruitMinigameOutcome[glowfruitBiochemLiquidIds.Length];
         for (var index = 0; index < glowfruitBiochemLiquidIds.Length; index++)
         {
             var liquidType = FindLiquidType(glowfruitBiochemLiquidIds[index]);
-            if (liquidType >= 0
-                && GetSimulatedAmount(glowfruitTrackingAmounts, 0, liquidType, stride) > 0.001f)
+            var spawnedMilliliters = glowfruitSequences[index]?.SpawnedMilliliters ?? 0;
+            if (spawnedMilliliters == 0)
             {
-                glowfruitUsedSources[index] = true;
+                outcomes[index] = new GlowfruitMinigameOutcome(0, 0f);
+                continue;
             }
+
+            if (liquidType < 0)
+            {
+                throw new System.InvalidOperationException(
+                    $"The simulation is missing Glowfruit source liquid '{glowfruitBiochemLiquidIds[index]}'.");
+            }
+
+            var retainedMilliliters = GetSimulatedAmount(
+                finalSimulatedLiquidAmounts,
+                0,
+                liquidType,
+                stride);
+            outcomes[index] = new GlowfruitMinigameOutcome(
+                spawnedMilliliters,
+                retainedMilliliters);
         }
+
+        return outcomes;
     }
 
     private static LiquidProfileEntry[] CreateRequiredLiquidProfile(
@@ -355,12 +370,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
         if (glowfruitCraftCommit != null)
         {
-            var usedSources = (bool[])glowfruitUsedSources.Clone();
+            var outcomes = CaptureGlowfruitOutcomes();
             transferCommitted = true;
             Plugin.LogDiagnostic(
-                $"Committing Glowfruit minigame: shown={usedSources.Length}, "
-                + $"used={System.Array.FindAll(usedSources, used => used).Length}.");
-            glowfruitCraftCommit(usedSources);
+                $"Committing Glowfruit minigame: shown={outcomes.Length}, "
+                + $"started={System.Array.FindAll(outcomes, outcome => outcome.SpawnedMilliliters > 0).Length}, "
+                + $"retained={System.Array.FindAll(outcomes, outcome => outcome.RetainedMilliliters > 0.001f).Length}.");
+            glowfruitCraftCommit(outcomes);
             return;
         }
 

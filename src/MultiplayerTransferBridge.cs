@@ -19,6 +19,18 @@ internal enum TransferCommitRoute
     Unavailable
 }
 
+internal readonly struct NativeCraftCommitResult
+{
+    internal NativeCraftCommitResult(bool accepted, ushort resultSyncId)
+    {
+        Accepted = accepted;
+        ResultSyncId = resultSyncId;
+    }
+
+    internal bool Accepted { get; }
+    internal ushort ResultSyncId { get; }
+}
+
 internal readonly struct LiquidAmount
 {
     internal LiquidAmount(string liquidId, float amount)
@@ -75,6 +87,14 @@ internal static class MultiplayerTransferBridge
     private static MethodInfo itemReachCheck;
     private static MethodInfo nativeCerealCraftClick;
     private static MethodInfo clientSendSimpleMessageToServer;
+    private static MethodInfo nativeCraftCommit;
+    private static MethodInfo nativeCraftReadReceipt;
+    private static FieldInfo nativeCraftSession;
+    private static FieldInfo nativeCraftNextAttempt;
+    private static FieldInfo nativeCraftReceiptSession;
+    private static FieldInfo nativeCraftReceiptAttempt;
+    private static FieldInfo nativeCraftReceiptAccepted;
+    private static FieldInfo nativeCraftReceiptResultId;
     private static byte drainWaterContainerMessageId;
     private static Type deliveryMethodType;
     private static object reliableOrdered;
@@ -82,13 +102,29 @@ internal static class MultiplayerTransferBridge
     private static Assembly failedAssembly;
     private static Assembly nativeCerealCraftGuardAttemptedAssembly;
     private static Assembly nativeCerealCraftGuardAssembly;
+    private static Assembly nativeCraftResultCaptureAttemptedAssembly;
+    private static Assembly nativeCraftResultCaptureAssembly;
     private static int nativeCerealCraftSubmissionDepth;
+    private static readonly Dictionary<ulong, NativeCraftCommitResult> NativeCraftResults =
+        new Dictionary<ulong, NativeCraftCommitResult>();
+    private static readonly List<ulong> NativeCraftResultOrder = new List<ulong>();
     private static Assembly minigameSyncCompatibilityAttemptedAssembly;
     private static string lastDetectionState;
     private static string lastRouteState;
 
     internal static bool IsNativeCerealCraftGuardInstalled =>
         nativeCerealCraftGuardAssembly != null;
+
+    internal static bool CanSubmitGlowfruitCraft(TransferCommitRoute route)
+    {
+        return route == TransferCommitRoute.Local
+            || ((route == TransferCommitRoute.Host || route == TransferCommitRoute.Client)
+                && initialized
+                && nativeCerealCraftClick != null
+                && nativeCraftSession != null
+                && nativeCraftNextAttempt != null
+                && nativeCraftResultCaptureAssembly == multiplayerAssembly);
+    }
 
     internal static bool IsMultiplayerSessionRunning
     {
@@ -128,6 +164,7 @@ internal static class MultiplayerTransferBridge
         }
 
         PatchNativeCerealCraftGuard(harmony, assembly);
+        PatchNativeCraftResultCapture(harmony, assembly);
         if (assembly == minigameSyncCompatibilityAttemptedAssembly)
         {
             return;
@@ -214,6 +251,111 @@ internal static class MultiplayerTransferBridge
             Plugin.ReportNetworkError(
                 $"Could not guard Together's native cereal craft entry point: {exception}");
         }
+    }
+
+    private static void PatchNativeCraftResultCapture(
+        HarmonyLib.Harmony harmony,
+        Assembly assembly)
+    {
+        if (assembly == nativeCraftResultCaptureAttemptedAssembly)
+        {
+            return;
+        }
+
+        nativeCraftResultCaptureAttemptedAssembly = assembly;
+        try
+        {
+            var commitPostfix = typeof(MultiplayerTransferBridge).GetMethod(
+                nameof(CaptureNativeCraftCommitResult),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            var receiptPostfix = typeof(MultiplayerTransferBridge).GetMethod(
+                nameof(CaptureNativeCraftReceiptResult),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            if (nativeCraftCommit == null
+                || nativeCraftReadReceipt == null
+                || nativeCraftReceiptSession == null
+                || nativeCraftReceiptAttempt == null
+                || nativeCraftReceiptAccepted == null
+                || nativeCraftReceiptResultId == null
+                || commitPostfix == null
+                || receiptPostfix == null)
+            {
+                throw new MissingMethodException(
+                    "Together's native craft result details are unavailable.");
+            }
+
+            harmony.Patch(
+                nativeCraftCommit,
+                postfix: new HarmonyLib.HarmonyMethod(commitPostfix));
+            harmony.Patch(
+                nativeCraftReadReceipt,
+                postfix: new HarmonyLib.HarmonyMethod(receiptPostfix));
+            nativeCraftResultCaptureAssembly = assembly;
+            DebugLog.Write(
+                "Installed native craft-result capture for authoritative Glowfruit reconciliation.");
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkWarning(
+                $"Could not capture Together's native craft results for Glowfruit crafting: {exception}");
+        }
+    }
+
+    private static void CaptureNativeCraftCommitResult(object __result, object[] __args)
+    {
+        if (__args == null || __args.Length < 3)
+        {
+            return;
+        }
+
+        RecordNativeCraftResult(
+            __result,
+            Convert.ToUInt32(__args[1]),
+            Convert.ToUInt32(__args[2]));
+    }
+
+    private static void CaptureNativeCraftReceiptResult(object __result)
+    {
+        if (__result == null || nativeCraftReceiptSession == null || nativeCraftReceiptAttempt == null)
+        {
+            return;
+        }
+
+        RecordNativeCraftResult(
+            __result,
+            Convert.ToUInt32(nativeCraftReceiptSession.GetValue(__result)),
+            Convert.ToUInt32(nativeCraftReceiptAttempt.GetValue(__result)));
+    }
+
+    private static void RecordNativeCraftResult(object receipt, uint session, uint attempt)
+    {
+        if (receipt == null
+            || nativeCraftReceiptAccepted == null
+            || nativeCraftReceiptResultId == null)
+        {
+            return;
+        }
+
+        var result = new NativeCraftCommitResult(
+            Convert.ToBoolean(nativeCraftReceiptAccepted.GetValue(receipt)),
+            Convert.ToUInt16(nativeCraftReceiptResultId.GetValue(receipt)));
+        var key = CreateNativeCraftResultKey(session, attempt);
+        if (!NativeCraftResults.ContainsKey(key))
+        {
+            NativeCraftResultOrder.Add(key);
+        }
+
+        NativeCraftResults[key] = result;
+        while (NativeCraftResultOrder.Count > 128)
+        {
+            NativeCraftResults.Remove(NativeCraftResultOrder[0]);
+            NativeCraftResultOrder.RemoveAt(0);
+        }
+    }
+
+    private static ulong CreateNativeCraftResultKey(uint session, uint attempt)
+    {
+        return ((ulong)session << 32) | attempt;
     }
 
     private static bool PreventPrematureNativeCerealCraft(PlayerCamera cam)
@@ -334,6 +476,42 @@ internal static class MultiplayerTransferBridge
                     craftCommitType,
                     "TryClick",
                     parameters => parameters.Length == 1 && parameters[0].ParameterType == typeof(PlayerCamera));
+            nativeCraftCommit = craftCommitType == null
+                ? null
+                : FindStaticMethod(
+                    craftCommitType,
+                    "Commit",
+                    parameters => parameters.Length == 5
+                        && parameters[1].ParameterType == typeof(uint)
+                        && parameters[2].ParameterType == typeof(uint)
+                        && parameters[3].ParameterType == typeof(Recipe)
+                        && parameters[4].ParameterType == typeof(ushort[]));
+            nativeCraftReadReceipt = craftCommitType == null
+                ? null
+                : FindStaticMethod(
+                    craftCommitType,
+                    "ReadReceipt",
+                    parameters => parameters.Length == 1);
+            nativeCraftSession = craftCommitType?.GetField(
+                "_session",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            nativeCraftNextAttempt = craftCommitType?.GetField(
+                "_next",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            var nativeCraftReceiptType = nativeCraftReadReceipt?.ReturnType
+                ?? nativeCraftCommit?.ReturnType;
+            nativeCraftReceiptSession = nativeCraftReceiptType?.GetField(
+                "session",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            nativeCraftReceiptAttempt = nativeCraftReceiptType?.GetField(
+                "attempt",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            nativeCraftReceiptAccepted = nativeCraftReceiptType?.GetField(
+                "accepted",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            nativeCraftReceiptResultId = nativeCraftReceiptType?.GetField(
+                "resultId",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             clientSendSimpleMessageToServer = FindStaticMethod(
                 multiplayerType,
                 "Client_SendSimpleMessageToServer",
@@ -368,6 +546,8 @@ internal static class MultiplayerTransferBridge
                 + $"server send-to={DescribeMethod(serverSendTo)}; "
                 + $"item reach check={DescribeMethod(itemReachCheck)}; "
                 + $"native cereal craft={DescribeMethod(nativeCerealCraftClick)}; "
+                + $"native craft commit={DescribeMethod(nativeCraftCommit)}; "
+                + $"native craft receipt={DescribeMethod(nativeCraftReadReceipt)}; "
                 + $"native drain send={DescribeMethod(clientSendSimpleMessageToServer)}; "
                 + $"drain message ID={drainWaterContainerMessageId}.");
 
@@ -519,6 +699,123 @@ internal static class MultiplayerTransferBridge
                 $"Could not submit native multiplayer container drain for syncId={syncId}: {exception}");
             return false;
         }
+    }
+
+    internal static bool TrySendClientContainerLiquidDrain(
+        WaterContainerItem container,
+        string liquidId,
+        float amount)
+    {
+        var route = GetRoute();
+        if (!container
+            || container.stack == null
+            || string.IsNullOrWhiteSpace(liquidId)
+            || float.IsNaN(amount)
+            || float.IsInfinity(amount)
+            || amount <= 0.001f
+            || !initialized
+            || route != TransferCommitRoute.Client
+            || !TryCaptureClientSyncIdentity(container, out var syncId, out var version))
+        {
+            return false;
+        }
+
+        var expected = CaptureComposition(container);
+        var remainingDrain = amount;
+        var target = new List<LiquidAmount>(expected.Count);
+        foreach (var entry in expected)
+        {
+            var targetAmount = entry.Amount;
+            if (string.Equals(entry.LiquidId, liquidId, StringComparison.Ordinal))
+            {
+                var drain = Mathf.Min(targetAmount, remainingDrain);
+                targetAmount -= drain;
+                remainingDrain -= drain;
+            }
+
+            if (targetAmount > 0.001f)
+            {
+                target.Add(new LiquidAmount(entry.LiquidId, targetAmount));
+            }
+        }
+
+        if (remainingDrain > 0.02f)
+        {
+            return false;
+        }
+
+        return SendCommit(new LiquidTransferCommitRequest
+        {
+            RequestId = Guid.NewGuid(),
+            DrainOnly = true,
+            Receiver = new ContainerLiquidChange
+            {
+                SyncId = syncId,
+                Version = version,
+                Expected = expected,
+                Target = target
+            }
+        });
+    }
+
+    internal static bool TrySubmitGlowfruitCraft(PlayerCamera camera, Recipe recipe, out ulong resultKey)
+    {
+        resultKey = 0;
+        var route = GetRoute();
+        if (!camera
+            || recipe == null
+            || (route != TransferCommitRoute.Host && route != TransferCommitRoute.Client)
+            || !CanSubmitGlowfruitCraft(route))
+        {
+            return false;
+        }
+
+        var nextAttempt = Convert.ToUInt32(nativeCraftNextAttempt.GetValue(null));
+        var previousRecipe = camera.selectedRecipe;
+        camera.selectedRecipe = recipe.index;
+        try
+        {
+            nativeCerealCraftSubmissionDepth++;
+            try
+            {
+                nativeCerealCraftClick.Invoke(null, new object[] { camera });
+            }
+            finally
+            {
+                nativeCerealCraftSubmissionDepth--;
+                camera.selectedRecipe = previousRecipe;
+            }
+
+            var nextAttemptAfterClick = Convert.ToUInt32(nativeCraftNextAttempt.GetValue(null));
+            if (nextAttemptAfterClick == nextAttempt)
+            {
+                return false;
+            }
+
+            var session = Convert.ToUInt32(nativeCraftSession.GetValue(null));
+            resultKey = CreateNativeCraftResultKey(session, nextAttempt);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkError(
+                $"Could not submit native multiplayer Glowfruit crafting: {exception}");
+            return false;
+        }
+    }
+
+    internal static bool TryGetGlowfruitCraftResult(
+        ulong resultKey,
+        out NativeCraftCommitResult result)
+    {
+        if (NativeCraftResults.TryGetValue(resultKey, out result))
+        {
+            NativeCraftResults.Remove(resultKey);
+            return true;
+        }
+
+        result = default;
+        return false;
     }
 
     private static string GetNativeCraftAttemptState()

@@ -160,7 +160,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     secondOriginalContainerAmount)),
             Vector2.zero,
             0f,
-                    IsSyringeSprite(secondOriginalContainerSpriteName));
+            IsSyringeSprite(secondOriginalContainerSpriteName));
         if (glowfruitCraftCommit != null)
         {
             additionalGlowfruitContainers =
@@ -229,13 +229,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     secondOriginalContainerCapacity,
                     referenceArea,
                     "glow1");
-            }
-
-            var glowfruitScale = LiquidSimulation.GlowfruitContainerScaleMultiplier;
-            sourceContainer.Transform.localScale *= glowfruitScale;
-            foreach (var glowfruitContainer in additionalGlowfruitContainers)
-            {
-                glowfruitContainer.Transform.localScale *= glowfruitScale;
             }
         }
         if (drainOnly)
@@ -366,8 +359,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                         glowfruitBiochemLiquidIds[0],
                         0f,
                         new Color32(179, 255, 37, 255))
-                },
-                isGlowfruitSource: true);
+                });
             for (var index = 0; index < additionalGlowfruitContainers.Length; index++)
             {
                 containerSetups[index + 2] = CreateSimulationContainerSetup(
@@ -380,8 +372,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                             glowfruitBiochemLiquidIds[index + 1],
                             0f,
                             new Color32(179, 255, 37, 255))
-                    },
-                    isGlowfruitSource: true);
+                    });
             }
 
             liquidSimulation = new LiquidSimulation(
@@ -470,10 +461,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         targetLiquidAmounts = new float[amountBufferLength];
         currentContainerInflowAmounts = new float[liquidSimulation.ContainerCount];
         currentContainerLiquidAmounts = new float[liquidSimulation.ContainerCount];
-        if (glowfruitCraftCommit != null)
-        {
-            glowfruitTrackingAmounts = new float[amountBufferLength];
-        }
         if (receivingContainer.IsSyringe)
         {
             receivingSyringe = CreateSyringeVisual(
@@ -581,39 +568,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         ContainerVisual visual,
         float capacity,
         LiquidProfileEntry[] composition,
-        LiquidProfileEntry[] registeredLiquidTypes = null,
-        bool isGlowfruitSource = false)
+        LiquidProfileEntry[] registeredLiquidTypes = null)
     {
-        var openingWidth = Vector2.Distance(
-            visual.LeftOpeningPoint,
-            visual.RightOpeningPoint);
-        var boundary = new ContainerBoundaryData(
-            visual.HasOpening,
-            visual.OpeningCenterPoint.x,
-            visual.OpeningCenterPoint.y,
-            openingWidth,
-            visual.CenterWallPoints,
-            visual.InteriorWallPoints);
-        if (isGlowfruitSource)
-        {
-            boundary = boundary.ScaleGeometry(
-                ContainerBoundaryData.GlowfruitBoundaryExpansion,
-                ContainerBoundaryData.GlowfruitBoundaryExpansion);
-        }
-
         return new LiquidSimulationContainerSetup(
             visual.Transform,
-            boundary.WallCenterlinePoints,
+            visual.CenterWallPoints,
             capacity,
             composition,
-            boundary.OpeningWidth,
-            boundary.OpeningPosition
-                - new Vector2(boundary.OpeningWidth * 0.5f, 0f),
-            boundary.OpeningPosition
-                + new Vector2(boundary.OpeningWidth * 0.5f, 0f),
-            isGlowfruitSource
-                ? System.Array.Empty<Vector2[]>()
-                : boundary.InnerWallPoints,
+            Vector2.Distance(visual.LeftOpeningPoint, visual.RightOpeningPoint),
+            visual.LeftOpeningPoint,
+            visual.RightOpeningPoint,
+            visual.InteriorWallPoints,
             registeredLiquidTypes);
     }
 
@@ -868,7 +833,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         UpdateDebugContainerLines();
         UpdateGlowfruitBiochemSequences(Time.unscaledDeltaTime);
         liquidSimulation.Tick(Time.unscaledDeltaTime);
-        TrackGlowfruitCraftUsage();
     }
 
     private void StartGlowfruitBiochemSequence(List<RaycastResult> uiCasts)

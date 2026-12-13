@@ -1,9 +1,23 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
 namespace RealisticLiquidTransfer;
+
+internal readonly struct GlowfruitMinigameOutcome
+{
+    internal GlowfruitMinigameOutcome(int spawnedMilliliters, float retainedMilliliters)
+    {
+        SpawnedMilliliters = Mathf.Clamp(spawnedMilliliters, 0, 10);
+        RetainedMilliliters = Mathf.Clamp(retainedMilliliters, 0f, SpawnedMilliliters);
+    }
+
+    internal int SpawnedMilliliters { get; }
+    internal float RetainedMilliliters { get; }
+    internal float LostMilliliters => SpawnedMilliliters - RetainedMilliliters;
+}
 
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.TryCraft))]
 [HarmonyBefore("org.bepinex.plugins.qol.bulkcrafting")]
@@ -23,10 +37,18 @@ internal static class GlowfruitCraftingPatch
             return true;
         }
 
-        if (MultiplayerTransferBridge.GetRoute() != TransferCommitRoute.Local
+        var route = MultiplayerTransferBridge.GetRoute();
+        if ((route != TransferCommitRoute.Local
+                && route != TransferCommitRoute.Host
+                && route != TransferCommitRoute.Client)
             || !__instance
             || !MinigameBase.main
             || MinigameBase.main.currentMinigame)
+        {
+            return true;
+        }
+
+        if (!MultiplayerTransferBridge.CanSubmitGlowfruitCraft(route))
         {
             return true;
         }
@@ -51,15 +73,13 @@ internal static class GlowfruitCraftingPatch
             return true;
         }
 
-        var session = glowfruits.ToArray();
         var minigame = new LiquidTransferMinigame(
-            session.Length,
+            glowfruits.Count,
             outputContainer,
-            usedSources => CommitGlowfruitCraft(
+            outcomes => CommitGlowfruitCraft(
                 __instance,
                 recipe,
-                session,
-                usedSources));
+                outcomes));
         try
         {
             manager.StartMinigame(minigame, null);
@@ -237,79 +257,489 @@ internal static class GlowfruitCraftingPatch
             && (!item.TryGetComponent<Container>(out var container) || container.itemCount == 0);
     }
 
+    private const float MultiplayerCraftSyncTimeoutSeconds = 15f;
+    private const float GlowfruitCraftAmountTolerance = 0.02f;
+
+    private sealed class GlowfruitOutputSnapshot
+    {
+        internal readonly Dictionary<int, GlowfruitOutputState> Items =
+            new Dictionary<int, GlowfruitOutputState>();
+    }
+
+    private readonly struct GlowfruitOutputState
+    {
+        internal GlowfruitOutputState(Item item, WaterContainerItem container, float amount)
+        {
+            Item = item;
+            Container = container;
+            Amount = amount;
+        }
+
+        internal Item Item { get; }
+        internal WaterContainerItem Container { get; }
+        internal float Amount { get; }
+    }
+
+    private readonly struct GlowfruitOutputDelta
+    {
+        internal GlowfruitOutputDelta(WaterContainerItem container, float amount)
+        {
+            Container = container;
+            Amount = amount;
+        }
+
+        internal WaterContainerItem Container { get; }
+        internal float Amount { get; }
+    }
+
     private static void CommitGlowfruitCraft(
         PlayerCamera camera,
         Recipe recipe,
-        Item[] shownGlowfruits,
-        bool[] usedSources)
+        GlowfruitMinigameOutcome[] outcomes)
     {
-        if (!camera || !IsGlowfruitRecipe(recipe))
+        if (!camera || !IsGlowfruitRecipe(recipe) || outcomes == null)
         {
             return;
         }
 
-        var currentlyEligible = FindEligibleGlowfruits(
-            camera.body,
-            recipe.items[0],
-            int.MaxValue);
-        var eligibleIds = new HashSet<int>();
-        foreach (var item in currentlyEligible)
+        var route = MultiplayerTransferBridge.GetRoute();
+        if (route == TransferCommitRoute.Local)
         {
-            eligibleIds.Add(item.GetInstanceID());
+            CommitGlowfruitCraftLocally(camera, recipe, outcomes);
+            return;
         }
 
-        var usedGlowfruits = new List<Item>();
-        for (var index = 0; index < shownGlowfruits.Length; index++)
+        if ((route == TransferCommitRoute.Host || route == TransferCommitRoute.Client)
+            && MultiplayerTransferBridge.CanSubmitGlowfruitCraft(route))
         {
-            if (index < usedSources.Length
-                && usedSources[index]
-                && shownGlowfruits[index]
-                && eligibleIds.Contains(shownGlowfruits[index].GetInstanceID()))
+            camera.StartCoroutine(CommitGlowfruitCraftMultiplayer(camera, recipe, outcomes, route));
+            return;
+        }
+
+        Plugin.ReportNetworkError(
+            $"Glowfruit crafting could not commit on multiplayer route {route}; no result was applied.");
+    }
+
+    private static void CommitGlowfruitCraftLocally(
+        PlayerCamera camera,
+        Recipe recipe,
+        GlowfruitMinigameOutcome[] outcomes)
+    {
+        if (camera != PlayerCamera.main)
+        {
+            throw new InvalidOperationException(
+                "The local Glowfruit craft is not running on PlayerCamera.main.");
+        }
+
+        for (var index = 0; index < outcomes.Length; index++)
+        {
+            var outcome = outcomes[index];
+            if (outcome.SpawnedMilliliters == 0 || !GameCanFindGlowfruit(recipe))
             {
-                usedGlowfruits.Add(shownGlowfruits[index]);
+                Plugin.LogDiagnostic(
+                    $"Skipping Glowfruit source {index + 1}: spawned={outcome.SpawnedMilliliters} ml, "
+                    + "next eligible fruit unavailable.");
+                continue;
             }
-        }
 
-        if (usedGlowfruits.Count == 0)
-        {
-            camera.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return;
+            var before = CaptureGlowfruitOutputSnapshot(camera.body);
+            recipe.TryMake();
+            var outputs = FindGlowfruitOutputDeltas(camera.body, before);
+            var produced = SumGlowfruitOutput(outputs);
+            var requestedDrain = Mathf.Min(10f, outcome.LostMilliliters);
+            var drained = DrainGlowfruitOutputs(outputs, requestedDrain);
+            Plugin.LogDiagnostic(
+                $"Glowfruit source {index + 1}: spawned={outcome.SpawnedMilliliters} ml, "
+                + $"retained={outcome.RetainedMilliliters:F3} ml, minigameLoss="
+                + $"{outcome.LostMilliliters:F3} ml, gameYield={produced:F3} ml, "
+                + $"drained={drained:F3} ml.");
         }
+    }
 
-        var ingredient = recipe.items[0];
-        foreach (var item in usedGlowfruits)
+    private static IEnumerator CommitGlowfruitCraftMultiplayer(
+        PlayerCamera camera,
+        Recipe recipe,
+        GlowfruitMinigameOutcome[] outcomes,
+        TransferCommitRoute route)
+    {
+        for (var index = 0; index < outcomes.Length; index++)
         {
-            if (ingredient.specific)
+            var outcome = outcomes[index];
+            if (outcome.SpawnedMilliliters == 0 || !GameCanFindGlowfruit(recipe))
             {
-                ingredient.UseItem(item);
+                Plugin.LogDiagnostic(
+                    $"Skipping multiplayer Glowfruit source {index + 1}: "
+                    + $"spawned={outcome.SpawnedMilliliters} ml, next eligible fruit unavailable.");
+                continue;
+            }
+
+            var before = CaptureGlowfruitOutputSnapshot(camera.body);
+            if (!MultiplayerTransferBridge.TrySubmitGlowfruitCraft(
+                    camera,
+                    recipe,
+                    out var resultKey))
+            {
+                Plugin.LogDiagnostic(
+                    $"Skipping multiplayer Glowfruit source {index + 1}: "
+                    + "Together did not submit a craft attempt.");
+                continue;
+            }
+
+            var deadline = Time.unscaledTime + MultiplayerCraftSyncTimeoutSeconds;
+            NativeCraftCommitResult craftResult;
+            while (!MultiplayerTransferBridge.TryGetGlowfruitCraftResult(resultKey, out craftResult))
+            {
+                if (Time.unscaledTime >= deadline)
+                {
+                    ReportMultiplayerGlowfruitFailure(
+                        camera,
+                        $"The {route} did not confirm Glowfruit craft {index + 1} in time.");
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            if (!craftResult.Accepted)
+            {
+                Plugin.LogDiagnostic(
+                    $"Skipping multiplayer Glowfruit source {index + 1}: "
+                    + "Together rejected the craft attempt.");
+                continue;
+            }
+
+            if (craftResult.ResultSyncId == 0)
+            {
+                Plugin.LogDiagnostic(
+                    $"Glowfruit source {index + 1} produced no liquid through the game's skill check.");
+                continue;
+            }
+
+            WaterContainerItem output = null;
+            float actualOutput = 0f;
+            if (route == TransferCommitRoute.Host)
+            {
+                var outputs = FindGlowfruitOutputDeltas(camera.body, before);
+                if (outputs.Count != 1)
+                {
+                    ReportMultiplayerGlowfruitFailure(
+                        camera,
+                        $"The host could not identify the output for Glowfruit craft {index + 1}.");
+                    yield break;
+                }
+
+                output = outputs[0].Container;
+                actualOutput = outputs[0].Amount;
             }
             else
             {
-                item.condition -= ingredient.minimumCondition;
-                if (ingredient.destroyItem)
+                while (!TryFindGlowfruitOutputBySyncId(
+                    camera.body,
+                    before,
+                    craftResult.ResultSyncId,
+                    out output,
+                    out actualOutput))
                 {
-                    camera.body.DropItem(item);
-                    UnityEngine.Object.Destroy(item.gameObject);
+                    if (Time.unscaledTime >= deadline)
+                    {
+                        ReportMultiplayerGlowfruitFailure(
+                            camera,
+                            $"The {route} did not synchronize the output for Glowfruit craft {index + 1}.");
+                        yield break;
+                    }
+
+                    yield return null;
+                }
+            }
+
+            var drainAmount = Mathf.Min(
+                10f,
+                Mathf.Min(outcome.LostMilliliters, actualOutput));
+            if (drainAmount > 0.001f)
+            {
+                if (route == TransferCommitRoute.Host)
+                {
+                    DrainBiochemExactly(output, drainAmount);
+                }
+                else
+                {
+                    var amountBeforeDrain = GetBiochemAmount(output);
+                    if (!MultiplayerTransferBridge.TrySendClientContainerLiquidDrain(
+                            output,
+                            BiochemLiquidId,
+                            drainAmount))
+                    {
+                        ReportMultiplayerGlowfruitFailure(
+                            camera,
+                            $"The {route} could not submit the drain for Glowfruit craft {index + 1}.");
+                        yield break;
+                    }
+
+                    var expectedMaximum = amountBeforeDrain - drainAmount + GlowfruitCraftAmountTolerance;
+                    deadline = Time.unscaledTime + MultiplayerCraftSyncTimeoutSeconds;
+                    while (GetBiochemAmount(output) > expectedMaximum)
+                    {
+                        if (Time.unscaledTime >= deadline)
+                        {
+                            ReportMultiplayerGlowfruitFailure(
+                                camera,
+                                $"The {route} did not synchronize the drain for Glowfruit craft {index + 1}.");
+                            yield break;
+                        }
+
+                        yield return null;
+                    }
+                }
+            }
+
+            Plugin.LogDiagnostic(
+                $"Multiplayer Glowfruit source {index + 1}: gameYield={actualOutput:F3} ml, "
+                + $"minigameLoss={outcome.LostMilliliters:F3} ml, "
+                + $"drained={drainAmount:F3} ml, route={route}.");
+        }
+    }
+
+    private static bool GameCanFindGlowfruit(Recipe recipe)
+    {
+        var ingredients = recipe.GetItemsForRecipe();
+        return ingredients != null
+            && ingredients.Count == recipe.items.Count
+            && ingredients.Count > 0
+            && IsEligibleGlowfruit(ingredients[0], recipe.items[0]);
+    }
+
+    private static GlowfruitOutputSnapshot CaptureGlowfruitOutputSnapshot(Body body)
+    {
+        var snapshot = new GlowfruitOutputSnapshot();
+        foreach (var item in GetGlowfruitOutputItems(body))
+        {
+            if (item
+                && item.TryGetComponent<WaterContainerItem>(out var container)
+                && container.stack != null)
+            {
+                snapshot.Items[item.GetInstanceID()] = new GlowfruitOutputState(
+                    item,
+                    container,
+                    GetBiochemAmount(container));
+            }
+        }
+
+        return snapshot;
+    }
+
+    private static List<GlowfruitOutputDelta> FindGlowfruitOutputDeltas(
+        Body body,
+        GlowfruitOutputSnapshot before)
+    {
+        var outputs = new List<GlowfruitOutputDelta>();
+        foreach (var item in GetGlowfruitOutputItems(body, before))
+        {
+            if (!item
+                || !item.TryGetComponent<WaterContainerItem>(out var container)
+                || container.stack == null)
+            {
+                continue;
+            }
+
+            var amount = GetBiochemAmount(container);
+            var instanceId = item.GetInstanceID();
+            var addedAmount = 0f;
+            if (before.Items.TryGetValue(instanceId, out var oldState))
+            {
+                addedAmount = amount - oldState.Amount;
+            }
+            else if (string.Equals(item.id, "craftingbottle", StringComparison.Ordinal))
+            {
+                addedAmount = amount;
+            }
+
+            if (addedAmount > 0.001f)
+            {
+                outputs.Add(new GlowfruitOutputDelta(container, addedAmount));
+            }
+        }
+
+        return outputs;
+    }
+
+    private static List<Item> GetGlowfruitOutputItems(
+        Body body,
+        GlowfruitOutputSnapshot knownOutputs = null)
+    {
+        var items = new List<Item>();
+        var seenInstanceIds = new HashSet<int>();
+        AddCandidates(body ? body.GetAllItemsThorough() : null, items, seenInstanceIds);
+        if (knownOutputs != null)
+        {
+            foreach (var state in knownOutputs.Items.Values)
+            {
+                if (state.Item && seenInstanceIds.Add(state.Item.GetInstanceID()))
+                {
+                    items.Add(state.Item);
                 }
             }
         }
 
-        for (var index = 0; index < usedGlowfruits.Count; index++)
+        if (!body)
         {
-            recipe.result.SpawnResult(recipe.INT);
+            return items;
         }
 
-        Sound.Play("combine", camera.body.transform.position);
-        if (!recipe.hasMadeBefore)
+        foreach (var item in UnityEngine.Object.FindObjectsOfType<Item>())
         {
-            recipe.hasMadeBefore = true;
-            camera.body.happiness++;
-            camera.body.skills.AddExp(2, 10f);
+            if (item
+                && string.Equals(item.id, "craftingbottle", StringComparison.Ordinal)
+                && (item.transform.position - body.transform.position).sqrMagnitude <= 100f
+                && seenInstanceIds.Add(item.GetInstanceID()))
+            {
+                items.Add(item);
+            }
         }
 
-        camera.PlayUISound(PlayerCamera.UISoundType.Click);
-        Plugin.LogDiagnostic(
-            $"Glowfruit crafting completed: used={usedGlowfruits.Count}; "
-            + $"vanilla SpawnResult calls={usedGlowfruits.Count}.");
+        return items;
+    }
+
+    private static bool TryFindGlowfruitOutputBySyncId(
+        Body body,
+        GlowfruitOutputSnapshot before,
+        ushort syncId,
+        out WaterContainerItem output,
+        out float addedAmount)
+    {
+        output = null;
+        addedAmount = 0f;
+        if (syncId == 0)
+        {
+            return false;
+        }
+
+        foreach (var item in GetGlowfruitOutputItems(body, before))
+        {
+            if (!item
+                || !item.TryGetComponent<WaterContainerItem>(out var container)
+                || container.stack == null
+                || !MultiplayerTransferBridge.TryCaptureClientSyncIdentity(
+                    container,
+                    out var itemSyncId,
+                    out _)
+                || itemSyncId != syncId)
+            {
+                continue;
+            }
+
+            var beforeAmount = before.Items.TryGetValue(item.GetInstanceID(), out var oldState)
+                ? oldState.Amount
+                : 0f;
+            addedAmount = GetBiochemAmount(container) - beforeAmount;
+            if (addedAmount <= 0.001f)
+            {
+                return false;
+            }
+
+            output = container;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static float SumGlowfruitOutput(List<GlowfruitOutputDelta> outputs)
+    {
+        var total = 0f;
+        foreach (var output in outputs)
+        {
+            total += output.Amount;
+        }
+
+        return total;
+    }
+
+    private static float DrainGlowfruitOutputs(
+        List<GlowfruitOutputDelta> outputs,
+        float requestedAmount)
+    {
+        var remaining = Mathf.Clamp(requestedAmount, 0f, 10f);
+        var drained = 0f;
+        foreach (var output in outputs)
+        {
+            if (remaining <= 0.001f)
+            {
+                break;
+            }
+
+            var drain = Mathf.Min(remaining, output.Amount);
+            var actualDrain = DrainBiochemExactly(output.Container, drain);
+            remaining = Mathf.Max(0f, remaining - actualDrain);
+            drained += actualDrain;
+        }
+
+        return drained;
+    }
+
+    private static float DrainBiochemExactly(WaterContainerItem container, float amount)
+    {
+        if (!container || container.stack == null || amount <= 0.001f)
+        {
+            return 0f;
+        }
+
+        var initialAmount = GetBiochemAmount(container);
+        var remaining = Mathf.Min(initialAmount, amount);
+        foreach (var stack in container.stack)
+        {
+            if (stack == null
+                || !string.Equals(stack.liquidId, BiochemLiquidId, StringComparison.Ordinal)
+                || remaining <= 0.001f)
+            {
+                continue;
+            }
+
+            var removed = Mathf.Min(stack.amount, remaining);
+            stack.amount -= removed;
+            remaining -= removed;
+        }
+
+        if (remaining > 0.001f)
+        {
+            throw new InvalidOperationException(
+                $"Could not drain {amount:F3} ml of biochem from the crafted output.");
+        }
+
+        container.stack.RemoveAll(stack => stack == null || stack.amount <= 0.001f);
+        container.UpdateCondition();
+        return initialAmount - GetBiochemAmount(container);
+    }
+
+    private static float GetBiochemAmount(WaterContainerItem container)
+    {
+        if (!container || container.stack == null)
+        {
+            return 0f;
+        }
+
+        var amount = 0f;
+        foreach (var stack in container.stack)
+        {
+            if (stack != null
+                && string.Equals(stack.liquidId, BiochemLiquidId, StringComparison.Ordinal)
+                && stack.amount > 0f
+                && !float.IsNaN(stack.amount)
+                && !float.IsInfinity(stack.amount))
+            {
+                amount += stack.amount;
+            }
+        }
+
+        return amount;
+    }
+
+    private static void ReportMultiplayerGlowfruitFailure(PlayerCamera camera, string message)
+    {
+        Plugin.ReportNetworkError(message);
+        if (camera)
+        {
+            camera.DoAlert(message);
+            camera.PlayUISound(PlayerCamera.UISoundType.Deny);
+        }
     }
 }
