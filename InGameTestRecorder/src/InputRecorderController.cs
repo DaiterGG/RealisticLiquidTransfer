@@ -39,6 +39,12 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int OpenInventory = 8;
     private const int CaptureScreen = 9;
     private const int MinimizeWindow = 10;
+    private const int WaitForCraftingOpen = 11;
+    private const int OpenCrafting = 12;
+    private const int SelectGlowfruitBiochem = 13;
+    private const int ClickCraftButton = 14;
+    private const int WaitForLiquidTransferMinigame = 15;
+    private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 1024;
     private const int WindowHeight = 576;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
@@ -136,6 +142,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"worldReady={(world && world.worldExists && !world.generatingWorld)}, "
             + $"tutorial='{(tutorial && tutorial.activeCourse ? tutorial.activeCourse.GetType().Name : "none")}', "
             + $"inventoryOpen={(player && player.radialOpen)}, paused={PauseHandler.paused}, "
+            + $"craftingOpen={(player && player.craftingPanel && player.craftingPanel.activeSelf)}, "
+            + $"minigame='{(MinigameBase.main && MinigameBase.main.currentMinigame ? MinigameBase.main.currentMinigame.GetType().Name : "none")}', "
             + $"timeScale={Time.timeScale:0.##}, "
             + $"unfocusPausePatch={(unfocusPausePatchInstalled ? "installed" : "not-installed")}, "
             + $"multiplayerBackgroundPatch={(multiplayerBackgroundPatchInstalled ? "installed" : "not-installed")}, "
@@ -973,7 +981,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 break;
             }
 
-            if (inputEvent.type == WaitForBasicTutorial || inputEvent.type == WaitForInventoryOpen)
+            if (IsWaitCondition(inputEvent.type))
             {
                 if (IsPlaybackConditionMet(inputEvent.type))
                 {
@@ -991,7 +999,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 conditionDeadlineTicks = now
                     + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
                 logger.LogInfo(
-                    $"Scenario waiting for {(inputEvent.type == WaitForBasicTutorial ? "Basic Training" : "inventory open")}.");
+                    $"Scenario waiting for {GetConditionName(inputEvent.type)}.");
                 return;
             }
 
@@ -1010,6 +1018,92 @@ internal sealed class InputRecorderController : MonoBehaviour
                 logger.LogInfo(
                     $"Scenario opened the player inventory; worldReady={world.worldExists && !world.generatingWorld}, "
                     + $"radialOpen={player.radialOpen}.");
+                continue;
+            }
+
+            if (inputEvent.type == OpenCrafting)
+            {
+                var player = PlayerCamera.main;
+                var world = WorldGeneration.world;
+                if (!player || !world || world.generatingWorld || !world.worldExists)
+                {
+                    StopPlayback("Replay failed: cannot open crafting before the tutorial world is ready.", true);
+                    return;
+                }
+
+                if (!player.craftingPanel.activeSelf)
+                {
+                    player.OpenCraftScreen();
+                }
+
+                if (!player.craftingPanel.activeSelf)
+                {
+                    StopPlayback("Replay failed: the game's crafting UI did not open.", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                logger.LogInfo("Scenario opened the game's crafting UI.");
+                continue;
+            }
+
+            if (inputEvent.type == SelectGlowfruitBiochem)
+            {
+                var player = PlayerCamera.main;
+                if (!player || !player.craftingPanel.activeSelf || Recipes.recipes == null)
+                {
+                    StopPlayback("Replay failed: cannot select the Glowfruit Biochem recipe while crafting is closed.", true);
+                    return;
+                }
+
+                var matchingRecipes = Recipes.recipes
+                    .Where(IsGlowfruitBiochemRecipe)
+                    .ToList();
+                if (matchingRecipes.Count != 1)
+                {
+                    StopPlayback(
+                        $"Replay failed: expected one Glowfruit Biochem recipe, found {matchingRecipes.Count}.",
+                        true);
+                    return;
+                }
+
+                var recipe = matchingRecipes[0];
+                var ingredients = recipe.GetItemsForRecipe();
+                if (ingredients == null || ingredients.Count != 1 || !ingredients[0])
+                {
+                    StopPlayback("Replay failed: no usable Glowplant fruit is available for crafting.", true);
+                    return;
+                }
+
+                player.SelectRecipe(recipe.index);
+                if (player.selectedRecipe != recipe.index)
+                {
+                    StopPlayback("Replay failed: the Glowfruit Biochem recipe could not be selected.", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                logger.LogInfo(
+                    $"Scenario selected '{recipe.fullName}' using ingredient '{ingredients[0].id}'.");
+                continue;
+            }
+
+            if (inputEvent.type == ClickCraftButton)
+            {
+                var player = PlayerCamera.main;
+                if (!player
+                    || !player.craftingPanel.activeSelf
+                    || player.selectedRecipe < 0
+                    || player.selectedRecipe >= (Recipes.recipes?.Count ?? 0)
+                    || !IsGlowfruitBiochemRecipe(Recipes.recipes[player.selectedRecipe]))
+                {
+                    StopPlayback("Replay failed: the Glowfruit Biochem recipe is not selected in the crafting UI.", true);
+                    return;
+                }
+
+                player.TryCraft();
+                playbackEventIndex++;
+                logger.LogInfo("Scenario invoked the game's craft-button action for the Glowfruit Biochem recipe.");
                 continue;
             }
 
@@ -1070,6 +1164,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"worldReady={(world && world.worldExists && !world.generatingWorld)}, "
             + $"tutorial='{(tutorial && tutorial.activeCourse ? tutorial.activeCourse.GetType().Name : "none")}', "
             + $"inventoryOpen={(player && player.radialOpen)}, "
+            + $"craftingOpen={(player && player.craftingPanel && player.craftingPanel.activeSelf)}, "
+            + $"minigame='{(MinigameBase.main && MinigameBase.main.currentMinigame ? MinigameBase.main.currentMinigame.GetType().Name : "none")}', "
             + $"playerReady={player && player.body}.";
     }
 
@@ -1188,20 +1284,96 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && tutorial.activeCourse is BasicCourse;
         }
 
-        return conditionType == WaitForInventoryOpen
-            && PlayerCamera.main
-            && PlayerCamera.main.radialOpen;
+        if (conditionType == WaitForInventoryOpen)
+        {
+            return PlayerCamera.main && PlayerCamera.main.radialOpen;
+        }
+
+        if (conditionType == WaitForCraftingOpen)
+        {
+            return PlayerCamera.main
+                && PlayerCamera.main.craftingPanel
+                && PlayerCamera.main.craftingPanel.activeSelf;
+        }
+
+        return conditionType == WaitForLiquidTransferMinigame
+            && IsLiquidTransferMinigameOpen();
     }
 
-    private static string GetConditionSuccessMessage(int conditionType) =>
-        conditionType == WaitForBasicTutorial
-            ? "Scenario reached the loaded Basic Training tutorial."
-            : "Scenario verified that the inventory is open.";
+    private static bool IsLiquidTransferMinigameOpen() =>
+        MinigameBase.main
+        && MinigameBase.main.currentMinigame
+        && string.Equals(
+            MinigameBase.main.currentMinigame.GetType().Name,
+            LiquidTransferMinigameTypeName,
+            StringComparison.Ordinal);
 
-    private static string GetConditionTimeoutMessage(int conditionType) =>
+    private static bool IsWaitCondition(int conditionType) =>
         conditionType == WaitForBasicTutorial
-            ? "Replay failed: Basic Training did not finish loading before the timeout."
-            : "Replay failed: inventory did not open before the timeout.";
+        || conditionType == WaitForInventoryOpen
+        || conditionType == WaitForCraftingOpen
+        || conditionType == WaitForLiquidTransferMinigame;
+
+    private static string GetConditionName(int conditionType)
+    {
+        switch (conditionType)
+        {
+            case WaitForBasicTutorial: return "Basic Training";
+            case WaitForInventoryOpen: return "inventory open";
+            case WaitForCraftingOpen: return "crafting UI open";
+            case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
+            default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
+        }
+    }
+
+    private static string GetConditionSuccessMessage(int conditionType)
+    {
+        switch (conditionType)
+        {
+            case WaitForBasicTutorial: return "Scenario reached the loaded Basic Training tutorial.";
+            case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
+            case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
+            case WaitForLiquidTransferMinigame:
+                return "Scenario verified that the liquid-transfer minigame opened.";
+            default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
+        }
+    }
+
+    private static string GetConditionTimeoutMessage(int conditionType)
+    {
+        switch (conditionType)
+        {
+            case WaitForBasicTutorial:
+                return "Replay failed: Basic Training did not finish loading before the timeout.";
+            case WaitForInventoryOpen:
+                return "Replay failed: inventory did not open before the timeout.";
+            case WaitForCraftingOpen:
+                return "Replay failed: crafting UI did not open before the timeout.";
+            case WaitForLiquidTransferMinigame:
+                return "Replay failed: the liquid-transfer minigame did not open before the timeout.";
+            default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
+        }
+    }
+
+    private static bool IsGlowfruitBiochemRecipe(Recipe recipe)
+    {
+        if (recipe?.result == null
+            || !recipe.result.isLiquid
+            || !string.Equals(recipe.result.id, "biochem", StringComparison.Ordinal)
+            || !Mathf.Approximately(recipe.result.resultCondition, 10f)
+            || recipe.result.amount != 1
+            || recipe.INT != 4
+            || recipe.items == null
+            || recipe.items.Count != 1)
+        {
+            return false;
+        }
+
+        var ingredient = recipe.items[0];
+        return ingredient != null
+            && !ingredient.isLiquid
+            && string.Equals(ingredient.specificId, "glowplantfruit", StringComparison.Ordinal);
+    }
 
     private int GetInjectedMouseButtonMask()
     {
@@ -1331,6 +1503,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
                 && inputEvent.type != MinimizeWindow
+                && inputEvent.type != WaitForCraftingOpen
+                && inputEvent.type != OpenCrafting
+                && inputEvent.type != SelectGlowfruitBiochem
+                && inputEvent.type != ClickCraftButton
+                && inputEvent.type != WaitForLiquidTransferMinigame
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -1587,7 +1764,12 @@ internal sealed class InputRecorderController : MonoBehaviour
                 break;
             case WaitForBasicTutorial:
             case WaitForInventoryOpen:
+            case WaitForCraftingOpen:
             case OpenInventory:
+            case OpenCrafting:
+            case SelectGlowfruitBiochem:
+            case ClickCraftButton:
+            case WaitForLiquidTransferMinigame:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -1662,6 +1844,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial: return "wait-basic-tutorial";
             case WaitForInventoryOpen: return "wait-inventory-open";
             case OpenInventory: return "open-inventory";
+            case WaitForCraftingOpen: return "wait-crafting-open";
+            case OpenCrafting: return "open-crafting";
+            case SelectGlowfruitBiochem: return "select-glowfruit-biochem";
+            case ClickCraftButton: return "click-craft-button";
+            case WaitForLiquidTransferMinigame: return "wait-liquid-transfer-minigame";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -1681,6 +1868,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-basic-tutorial": type = WaitForBasicTutorial; return true;
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;
+            case "wait-crafting-open": type = WaitForCraftingOpen; return true;
+            case "open-crafting": type = OpenCrafting; return true;
+            case "select-glowfruit-biochem": type = SelectGlowfruitBiochem; return true;
+            case "click-craft-button": type = ClickCraftButton; return true;
+            case "wait-liquid-transfer-minigame": type = WaitForLiquidTransferMinigame; return true;
             case "capture-screen": type = CaptureScreen; return true;
             case "minimize-window": type = MinimizeWindow; return true;
             case "exit": type = ExitGame; return true;

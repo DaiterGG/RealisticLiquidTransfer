@@ -1,0 +1,10 @@
+recording,1,,,,
+name,tutorial-craft-glowfruit-biochem,,,,
+resolution,1024,576,,,
+time_ms,action,x,y,button,key
+0,wait-basic-tutorial,,,,
+0,open-crafting,,,,
+0,wait-crafting-open,,,,
+250,select-glowfruit-biochem,,,,
+500,click-craft-button,,,,
+500,wait-liquid-transfer-minigame,,,,
