@@ -29,7 +29,7 @@ Copy `InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll` into the game
 & .\InGameTestRecorder\RunGame.ps1 -DisableQoL -DisableTogether
 ```
 
-The script temporarily renames `QoL Unknown.dll` and/or `Together\CasualtiesMP.dll` to `.dll.disabled` before launch. It waits for BepInEx's `Chainloader startup complete` log entry, then restores the DLL names for later runs; the already-running game keeps the selected mod combination. Together's supporting libraries are left untouched. If startup cannot be confirmed, it waits for the game to exit before restoring the names. Override the default installation path with `-GamePath`.
+The script temporarily renames `QoL Unknown.dll` and/or `Together\CasualtiesMP.dll` before launch. It waits for BepInEx's `Chainloader startup complete` log entry, then restores the DLL names for later runs; the already-running game keeps the selected mod combination. Existing `.disabled` files are preserved, using a unique temporary suffix if needed. Together's supporting libraries are left untouched. If startup cannot be confirmed, it waits for the game to exit before restoring the names. Override the default installation path with `-GamePath`.
 
 ## Use
 

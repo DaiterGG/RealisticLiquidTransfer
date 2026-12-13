@@ -32,38 +32,30 @@ $mods = @(
     }
 )
 
-foreach ($mod in $mods) {
-    $disabledPath = "$($mod.Path).disabled"
-    if ((Test-Path -LiteralPath $mod.Path -PathType Leaf) -and
-        (Test-Path -LiteralPath $disabledPath -PathType Leaf)) {
-        throw "Both enabled and disabled DLLs exist for $($mod.Name): '$($mod.Path)' and '$disabledPath'."
-    }
-}
-
 $renamedMods = [System.Collections.Generic.List[object]]::new()
 $gameProcess = $null
 
 try {
     foreach ($mod in $mods) {
-        $disabledPath = "$($mod.Path).disabled"
         $pluginExists = Test-Path -LiteralPath $mod.Path -PathType Leaf
-        $disabledExists = Test-Path -LiteralPath $disabledPath -PathType Leaf
 
         if ($mod.Disabled) {
             if ($pluginExists) {
+                $disabledPath = "$($mod.Path).disabled"
+                if (Test-Path -LiteralPath $disabledPath -PathType Leaf) {
+                    $disabledPath = "$($mod.Path).disabled-run-$([guid]::NewGuid().ToString('N'))"
+                }
+
                 Move-Item -LiteralPath $mod.Path -Destination $disabledPath
                 Write-Host "Disabled $($mod.Name) for this game run."
-            } elseif (-not $disabledExists) {
-                Write-Warning "$($mod.Name) plugin DLL was not found; it cannot be disabled."
-                continue
+                $renamedMods.Add([pscustomobject]@{
+                    Name = $mod.Name
+                    Path = $mod.Path
+                    DisabledPath = $disabledPath
+                })
             } else {
-                Write-Host "$($mod.Name) is already disabled for this launch."
+                Write-Warning "$($mod.Name) plugin DLL is not present; leaving existing files untouched."
             }
-
-            $renamedMods.Add($mod)
-        } elseif ($disabledExists) {
-            Move-Item -LiteralPath $disabledPath -Destination $mod.Path
-            Write-Host "Restored $($mod.Name) before launch."
         }
     }
 
@@ -111,7 +103,7 @@ try {
     }
 } finally {
     foreach ($mod in $renamedMods) {
-        $disabledPath = "$($mod.Path).disabled"
+        $disabledPath = $mod.DisabledPath
         if (Test-Path -LiteralPath $disabledPath -PathType Leaf) {
             if (Test-Path -LiteralPath $mod.Path -PathType Leaf) {
                 throw "Cannot restore $($mod.Name): both '$($mod.Path)' and '$disabledPath' exist."
