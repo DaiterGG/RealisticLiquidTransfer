@@ -18,6 +18,19 @@ dotnet build .\InGameTestRecorder\InGameTestRecorder.csproj -c Release /p:GamePa
 
 Copy `InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll` into the game's `BepInEx\plugins` folder.
 
+## Launch with selected mods
+
+`RunGame.ps1` launches the installed game with both QoL Unknown and Together enabled by default. Disable either plugin for one run with `-DisableQoL` or `-DisableTogether`; use both switches to disable both:
+
+```powershell
+& .\InGameTestRecorder\RunGame.ps1
+& .\InGameTestRecorder\RunGame.ps1 -DisableQoL
+& .\InGameTestRecorder\RunGame.ps1 -DisableTogether
+& .\InGameTestRecorder\RunGame.ps1 -DisableQoL -DisableTogether
+```
+
+The script temporarily renames `QoL Unknown.dll` and/or `Together\CasualtiesMP.dll` to `.dll.disabled` before launch. It waits for BepInEx's `Chainloader startup complete` log entry, then restores the DLL names for later runs; the already-running game keeps the selected mod combination. Together's supporting libraries are left untouched. If startup cannot be confirmed, it waits for the game to exit before restoring the names. Override the default installation path with `-GamePath`.
+
 ## Use
 
 Open the recorder panel in game. Enter a scenario name and select **Record**. Perform the game actions to capture, including button clicks, drags, mouse movement, and supported keyboard keys. Press **Ctrl+F9** to stop and save.
