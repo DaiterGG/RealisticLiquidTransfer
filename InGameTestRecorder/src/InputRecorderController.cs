@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
@@ -50,6 +51,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForNonSteamHostGameplay = 19;
     private const int PrepareGlowfruitCraftLoadout = 20;
     private const int FinishLiquidTransferMinigame = 21;
+    private const int WaitForNonSteamMultiplayerPair = 22;
+    private const int WaitForGlowfruitCraftLoadout = 23;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -101,6 +104,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private ConfigEntry<string> autoRunScenario;
     private bool waitingForCondition;
     private int waitingConditionType;
+    private StreamWriter playbackRunLog;
     private long conditionDeadlineTicks;
     private float playbackMouseX = 0.5f;
     private float playbackMouseY = 0.5f;
@@ -959,6 +963,15 @@ internal sealed class InputRecorderController : MonoBehaviour
         panel.SetActive(false);
         SetStatus($"Replaying '{scenario.name}'. Ctrl+F10 cancels.", false);
         logger.LogInfo($"Replaying scenario '{scenario.name}' ({scenario.events.Count} events).");
+        if (!TryOpenPlaybackRunLog(scenario.name, out var logError))
+        {
+            StopPlayback($"Replay failed: {logError}", true);
+            return;
+        }
+
+        WritePlaybackRunLog($"PID={Process.GetCurrentProcess().Id}");
+        WritePlaybackRunLog($"SCENARIO={scenario.name}");
+        WritePlaybackRunLog("STATUS=RUNNING");
     }
 
     private void AdvancePlayback()
@@ -975,6 +988,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             if (IsPlaybackConditionMet(waitingConditionType))
             {
                 logger.LogInfo(GetConditionSuccessMessage(waitingConditionType));
+                WritePlaybackRunLog(GetConditionSuccessMessage(waitingConditionType));
                 waitingForCondition = false;
                 playbackEventIndex++;
                 playbackStartMilliseconds = now;
@@ -1006,6 +1020,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (IsPlaybackConditionMet(inputEvent.type))
                 {
                     logger.LogInfo(GetConditionSuccessMessage(inputEvent.type));
+                    WritePlaybackRunLog(GetConditionSuccessMessage(inputEvent.type));
                     playbackEventIndex++;
                     playbackStartMilliseconds = now;
                     continue;
@@ -1014,6 +1029,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 waitingForCondition = true;
                 waitingConditionType = inputEvent.type;
                 var timeoutMilliseconds = inputEvent.type == WaitForNonSteamHostGameplay
+                    || inputEvent.type == WaitForNonSteamMultiplayerPair
+                    || inputEvent.type == WaitForGlowfruitCraftLoadout
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForBasicTutorial
                         ? BasicTutorialTimeoutMilliseconds
@@ -1024,6 +1041,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                     + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
                 logger.LogInfo(
                     $"Scenario waiting for {GetConditionName(inputEvent.type)}.");
+                WritePlaybackRunLog($"WAITING_FOR={GetConditionName(inputEvent.type)}");
                 return;
             }
 
@@ -1068,6 +1086,7 @@ internal sealed class InputRecorderController : MonoBehaviour
 
                 playbackEventIndex++;
                 logger.LogInfo("Scenario opened the game's crafting UI.");
+                WritePlaybackRunLog("Opened crafting UI.");
                 continue;
             }
 
@@ -1109,6 +1128,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 playbackEventIndex++;
                 logger.LogInfo(
                     $"Scenario selected '{recipe.fullName}' using ingredient '{ingredients[0].id}'.");
+                WritePlaybackRunLog(
+                    $"Selected recipe '{recipe.fullName}' using ingredient '{ingredients[0].id}'.");
                 continue;
             }
 
@@ -1128,6 +1149,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 player.TryCraft();
                 playbackEventIndex++;
                 logger.LogInfo("Scenario invoked the game's craft-button action for the Glowfruit Biochem recipe.");
+                WritePlaybackRunLog("Invoked the Glowfruit Biochem craft action.");
                 continue;
             }
 
@@ -1363,6 +1385,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         logger.LogInfo($"Scenario started the center Glowfruit source '{middleGlowfruitSource.name}'.");
+        WritePlaybackRunLog($"Started Glowfruit source '{middleGlowfruitSource.name}'.");
         return true;
     }
 
@@ -1401,6 +1424,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         logger.LogInfo("Scenario committed and closed the liquid-transfer minigame.");
+        WritePlaybackRunLog("Committed and closed the liquid-transfer minigame.");
         error = null;
         return true;
     }
@@ -1410,9 +1434,29 @@ internal sealed class InputRecorderController : MonoBehaviour
         var world = WorldGeneration.world;
         var tutorial = TutorialHandler.main;
         var player = PlayerCamera.main;
-        if (!world || world.generatingWorld || !world.worldExists || !tutorial || !player || !player.body)
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (!world || world.generatingWorld || !world.worldExists || !player || !player.body
+            || netType == null
+            || !GetStaticBoolean(netType, "IsRunning")
+            || GetStaticBoolean(netType, "IsRunningSteam"))
         {
-            error = "the non-Steam host tutorial player is not ready for inventory setup.";
+            error = "the non-Steam multiplayer player is not ready for inventory setup.";
+            return false;
+        }
+
+        if (!GetStaticBoolean(netType, "IsHost"))
+        {
+            logger.LogInfo("Scenario client is waiting for the host to prepare both Glowfruit craft loadouts.");
+            WritePlaybackRunLog("Client waiting for host-authoritative Glowfruit craft loadouts.");
+            error = null;
+            return true;
+        }
+
+        if (!tutorial)
+        {
+            error = "the host tutorial handler is unavailable for inventory setup.";
             return false;
         }
 
@@ -1430,29 +1474,61 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        try
+        var multiplayerPlayerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+        var allPlayersProperty = multiplayerPlayerType?.GetProperty(
+            "AllPlayers",
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
         {
-            if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
-                || !prepared)
-            {
-                error = "the Glowfruit crafting inventory could not be prepared.";
-                return false;
-            }
-        }
-        catch (System.Reflection.TargetInvocationException exception)
-        {
-            error = $"the Glowfruit crafting inventory setup failed: "
-                + $"{exception.InnerException?.Message ?? exception.Message}";
-            return false;
-        }
-        catch (Exception exception)
-        {
-            error = $"the Glowfruit crafting inventory setup failed: {exception.Message}";
+            error = "the connected multiplayer player list is unavailable for host loadout setup.";
             return false;
         }
 
-        logger.LogInfo(
-            "Scenario prepared Basic Training with one Glowplant fruit and a 10 mL Biochem waterbottle.");
+        var preparedCount = 0;
+        foreach (var multiplayerPlayer in players)
+        {
+            var playerBody = GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer);
+            if (!playerBody)
+            {
+                error = "a connected multiplayer player does not have a ready body for loadout setup.";
+                return false;
+            }
+
+            try
+            {
+                if (prepareMethod.Invoke(null, new object[] { tutorial, playerBody }) is not bool prepared
+                    || !prepared)
+                {
+                    error = "the Glowfruit crafting inventory could not be prepared for every player.";
+                    return false;
+                }
+            }
+            catch (System.Reflection.TargetInvocationException exception)
+            {
+                error = $"the Glowfruit crafting inventory setup failed: "
+                    + $"{exception.InnerException?.Message ?? exception.Message}";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = $"the Glowfruit crafting inventory setup failed: {exception.Message}";
+                return false;
+            }
+
+            preparedCount++;
+        }
+
+        if (preparedCount == 0)
+        {
+            error = "the connected multiplayer player list was empty during host loadout setup.";
+            return false;
+        }
+
+        var loadoutMessage =
+            $"Scenario host prepared one Glowplant fruit and a 10 mL Biochem waterbottle for {preparedCount} player(s).";
+        logger.LogInfo(loadoutMessage);
+        WritePlaybackRunLog(
+            loadoutMessage);
         error = null;
         return true;
     }
@@ -1601,6 +1677,57 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && !GetStaticBoolean(netType, "IsRunningSteam");
         }
 
+        if (conditionType == WaitForNonSteamMultiplayerPair)
+        {
+            var world = WorldGeneration.world;
+            var player = PlayerCamera.main;
+            var netType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+                .FirstOrDefault(type => type != null);
+            if (!world || world.generatingWorld || !world.worldExists || !player || !player.body || netType == null
+                || !GetStaticBoolean(netType, "IsRunning")
+                || GetStaticBoolean(netType, "IsRunningSteam"))
+            {
+                return false;
+            }
+
+            var arguments = Environment.GetCommandLineArgs();
+            var hostRequested = arguments.Any(argument =>
+                string.Equals(argument, "--mp-starthost", StringComparison.OrdinalIgnoreCase));
+            var clientRequested = arguments.Any(argument =>
+                string.Equals(argument, "--mp-startclient", StringComparison.OrdinalIgnoreCase));
+            if (hostRequested == clientRequested || GetStaticBoolean(netType, "IsHost") != hostRequested)
+            {
+                return false;
+            }
+
+            var multiplayerPlayerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+            var allPlayersProperty = multiplayerPlayerType?.GetProperty(
+                "AllPlayers",
+                BindingFlags.Public | BindingFlags.Static);
+            if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
+            {
+                return false;
+            }
+
+            var playerCount = 0;
+            foreach (var multiplayerPlayer in players)
+            {
+                if (GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer)
+                    && ++playerCount >= 2)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (conditionType == WaitForGlowfruitCraftLoadout)
+        {
+            return HasGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null);
+        }
+
         if (conditionType == WaitForInventoryOpen)
         {
             return PlayerCamera.main && PlayerCamera.main.radialOpen;
@@ -1632,9 +1759,70 @@ internal sealed class InputRecorderController : MonoBehaviour
             LiquidTransferMinigameTypeName,
             StringComparison.Ordinal);
 
+    private static Body GetMultiplayerPlayerBody(Type playerType, object multiplayerPlayer)
+    {
+        if (playerType == null || multiplayerPlayer == null)
+        {
+            return null;
+        }
+
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic;
+        var bodyField = playerType.GetField("body", flags);
+        if (bodyField?.GetValue(multiplayerPlayer) is Body fieldBody)
+        {
+            return fieldBody;
+        }
+
+        var bodyProperty = playerType.GetProperty("body", flags);
+        return bodyProperty?.GetValue(multiplayerPlayer, null) as Body;
+    }
+
+    private static bool HasGlowfruitCraftLoadout(Body body)
+    {
+        if (!body || body.slots == null)
+        {
+            return false;
+        }
+
+        var fruitCount = 0;
+        var bottleCount = 0;
+        var biochemBottleCount = 0;
+        for (var index = 0; index < body.slots.Length; index++)
+        {
+            var item = body.GetItem(index);
+            if (!item)
+            {
+                continue;
+            }
+
+            if (string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal))
+            {
+                fruitCount++;
+            }
+            else if (string.Equals(item.id, "waterbottle", StringComparison.Ordinal))
+            {
+                bottleCount++;
+                var container = item.GetComponent<WaterContainerItem>();
+                if (container
+                    && Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+                    && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+                {
+                    biochemBottleCount++;
+                }
+            }
+        }
+
+        return fruitCount == 1 && bottleCount == 1 && biochemBottleCount == 1;
+    }
+
     private static bool IsWaitCondition(int conditionType) =>
         conditionType == WaitForBasicTutorial
         || conditionType == WaitForNonSteamHostGameplay
+        || conditionType == WaitForNonSteamMultiplayerPair
+        || conditionType == WaitForGlowfruitCraftLoadout
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
@@ -1646,6 +1834,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             case WaitForBasicTutorial: return "Basic Training";
             case WaitForNonSteamHostGameplay: return "non-Steam host gameplay";
+            case WaitForNonSteamMultiplayerPair: return "non-Steam host/client gameplay";
+            case WaitForGlowfruitCraftLoadout: return "Glowfruit craft loadout";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
@@ -1661,6 +1851,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial: return "Scenario reached the loaded Basic Training tutorial.";
             case WaitForNonSteamHostGameplay:
                 return "Scenario verified the loaded tutorial is running as a non-Steam multiplayer host.";
+            case WaitForNonSteamMultiplayerPair:
+                return "Scenario verified the non-Steam host/client session has two players.";
+            case WaitForGlowfruitCraftLoadout:
+                return "Scenario verified the local player has one Glowplant fruit and a 10 mL Biochem waterbottle.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
@@ -1679,6 +1873,10 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: Basic Training did not finish loading before the timeout.";
             case WaitForNonSteamHostGameplay:
                 return "Replay failed: non-Steam host gameplay did not become ready before the timeout.";
+            case WaitForNonSteamMultiplayerPair:
+                return "Replay failed: the non-Steam host/client session did not reach two players before the timeout.";
+            case WaitForGlowfruitCraftLoadout:
+                return "Replay failed: the host did not equip the local player's Glowfruit craft loadout before the timeout.";
             case WaitForInventoryOpen:
                 return "Replay failed: inventory did not open before the timeout.";
             case WaitForCraftingOpen:
@@ -1750,6 +1948,84 @@ internal sealed class InputRecorderController : MonoBehaviour
         if (wasPlaying)
         {
             logger.LogInfo(message);
+            var passed = !isError
+                && (message.StartsWith("Replay completed:", StringComparison.Ordinal)
+                    || (message.StartsWith("Scenario '", StringComparison.Ordinal)
+                        && message.EndsWith("' passed; exiting the game.", StringComparison.Ordinal)));
+            WritePlaybackRunLog($"RESULT={(passed ? "PASS" : "FAIL")} {message}");
+            ClosePlaybackRunLog();
+        }
+    }
+
+    private bool TryOpenPlaybackRunLog(string scenarioName, out string error)
+    {
+        try
+        {
+            var directory = Path.Combine(
+                Application.persistentDataPath,
+                "InGameTestRecorder",
+                "Runs");
+            Directory.CreateDirectory(directory);
+            var fileName = $"{scenarioName}-{Process.GetCurrentProcess().Id}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log";
+            var path = Path.Combine(directory, fileName);
+            playbackRunLog = new StreamWriter(
+                new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite),
+                new UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            playbackRunLog.WriteLine($"Run log: {path}");
+            error = null;
+            return true;
+        }
+        catch (IOException exception)
+        {
+            error = $"could not create the per-process scenario log: {exception.Message}";
+            return false;
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            error = $"could not create the per-process scenario log: {exception.Message}";
+            return false;
+        }
+    }
+
+    private void WritePlaybackRunLog(string message)
+    {
+        if (playbackRunLog == null)
+        {
+            return;
+        }
+
+        try
+        {
+            playbackRunLog.WriteLine($"{DateTime.Now:O} {message}");
+        }
+        catch (IOException exception)
+        {
+            logger?.LogError($"Writing scenario run log failed: {exception.Message}");
+            ClosePlaybackRunLog();
+        }
+        catch (ObjectDisposedException exception)
+        {
+            logger?.LogError($"Writing scenario run log failed: {exception.Message}");
+            ClosePlaybackRunLog();
+        }
+    }
+
+    private void ClosePlaybackRunLog()
+    {
+        try
+        {
+            playbackRunLog?.Dispose();
+        }
+        catch (IOException exception)
+        {
+            logger?.LogError($"Closing scenario run log failed: {exception.Message}");
+        }
+        finally
+        {
+            playbackRunLog = null;
         }
     }
 
@@ -1836,6 +2112,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             }
             else if (inputEvent.type != WaitForBasicTutorial
                 && inputEvent.type != WaitForNonSteamHostGameplay
+                && inputEvent.type != WaitForNonSteamMultiplayerPair
+                && inputEvent.type != WaitForGlowfruitCraftLoadout
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
@@ -2106,6 +2384,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 break;
             case WaitForBasicTutorial:
             case WaitForNonSteamHostGameplay:
+            case WaitForNonSteamMultiplayerPair:
+            case WaitForGlowfruitCraftLoadout:
             case WaitForInventoryOpen:
             case WaitForCraftingOpen:
             case OpenInventory:
@@ -2191,6 +2471,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case KeyUp: return "key-up";
             case WaitForBasicTutorial: return "wait-basic-tutorial";
             case WaitForInventoryOpen: return "wait-inventory-open";
+            case WaitForNonSteamMultiplayerPair: return "wait-nonsteam-multiplayer-pair";
+            case WaitForGlowfruitCraftLoadout: return "wait-glowfruit-craft-loadout";
             case OpenInventory: return "open-inventory";
             case WaitForCraftingOpen: return "wait-crafting-open";
             case OpenCrafting: return "open-crafting";
@@ -2219,6 +2501,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "key-up": type = KeyUp; return true;
             case "wait-basic-tutorial": type = WaitForBasicTutorial; return true;
             case "wait-nonsteam-host-gameplay": type = WaitForNonSteamHostGameplay; return true;
+            case "wait-nonsteam-multiplayer-pair": type = WaitForNonSteamMultiplayerPair; return true;
+            case "wait-glowfruit-craft-loadout": type = WaitForGlowfruitCraftLoadout; return true;
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;
             case "wait-crafting-open": type = WaitForCraftingOpen; return true;

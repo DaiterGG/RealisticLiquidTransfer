@@ -22,10 +22,11 @@ internal static class DebugLog
     {
         fallbackLogger = logger;
         var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+        var processId = Process.GetCurrentProcess().Id;
         filePath = Path.Combine(
             Paths.BepInExRootPath,
             "LogOutput",
-            $"RealisticLiquidTransfer-debug-{timestamp}.log");
+            $"RealisticLiquidTransfer-debug-{processId}-{timestamp}.log");
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath));
@@ -35,6 +36,7 @@ internal static class DebugLog
                 AutoFlush = true
             };
             Write($"--- Session started: {DateTime.Now:O} ---");
+            Write($"Process ID: {processId}");
             Write($"Debug log: {filePath}");
         }
         catch (IOException exception)

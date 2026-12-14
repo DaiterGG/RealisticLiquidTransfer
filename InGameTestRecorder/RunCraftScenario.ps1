@@ -4,6 +4,7 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
     [string]$ScenarioName = 'tutorial-craft-glowfruit-biochem',
     [switch]$NonSteamHost,
+    [switch]$HostClient,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -29,8 +30,24 @@ $recorderPluginPath = Join-Path $pluginsRoot 'InGameTestRecorder.dll'
 $rltBuildPath = Join-Path $repoRoot 'bin\Release\net48\RealisticLiquidTransfer.dll'
 $recorderBuildPath = Join-Path $repoRoot 'InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll'
 $sourceScenarioPath = Join-Path $PSScriptRoot "Scenarios\$scenarioName.csv"
-$profileName = if ($DisableQoL) { 'without QoL' } else { 'with QoL' }
+$profileName = if ($HostClient) {
+    'non-Steam host/client'
+} elseif ($DisableQoL) {
+    'without QoL'
+} else {
+    'with QoL'
+}
 $gameProcessId = $null
+$hostProcessId = $null
+$clientProcessId = $null
+$hostScenarioLogPath = $null
+$clientScenarioLogPath = $null
+$scenarioRunLogRoot = Join-Path (Split-Path -Parent $gameSettingsPath) 'InGameTestRecorder\Runs'
+$runLogDirectory = $null
+$runStartedUtc = [datetime]::MinValue
+$scenarioResult = $null
+$hostResult = $null
+$clientResult = $null
 $debugBuildAttempted = $false
 $installationModified = $false
 $scenarioRootExisted = Test-Path -LiteralPath $scenarioRoot -PathType Container
@@ -126,6 +143,72 @@ function Set-GameFullscreenPreference {
     Write-Host 'Set the saved game display mode to fullscreen.'
 }
 
+function Find-ScenarioRunLog {
+    param(
+        [Parameter(Mandatory)]
+        [int]$ProcessId,
+        [Parameter(Mandatory)]
+        [datetime]$StartedUtc
+    )
+
+    if (-not (Test-Path -LiteralPath $scenarioRunLogRoot -PathType Container)) {
+        return $null
+    }
+
+    Get-ChildItem -LiteralPath $scenarioRunLogRoot -Filter "$scenarioName-$ProcessId-*.log" -File |
+        Where-Object { $_.LastWriteTimeUtc -ge $StartedUtc } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+}
+
+function Copy-HostClientLogs {
+    if (-not $runLogDirectory) {
+        return
+    }
+
+    foreach ($entry in @(
+        @{ Role = 'host'; ProcessId = $hostProcessId; ScenarioLog = $hostScenarioLogPath }
+        @{ Role = 'client'; ProcessId = $clientProcessId; ScenarioLog = $clientScenarioLogPath }
+    )) {
+        if (-not $entry.ProcessId) {
+            continue
+        }
+
+        if ($entry.ScenarioLog -and (Test-Path -LiteralPath $entry.ScenarioLog -PathType Leaf)) {
+            Copy-Item -LiteralPath $entry.ScenarioLog -Destination (Join-Path $runLogDirectory "$($entry.Role)-scenario.log") -Force
+        }
+
+        $liquidLog = Get-ChildItem `
+            -LiteralPath $debugLogRoot `
+            -Filter "RealisticLiquidTransfer-debug-$($entry.ProcessId)-*.log" `
+            -File `
+            -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTimeUtc -ge $runStartedUtc } |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -First 1
+        if ($liquidLog) {
+            Copy-Item -LiteralPath $liquidLog.FullName -Destination (Join-Path $runLogDirectory "$($entry.Role)-liquid.log") -Force
+        }
+    }
+
+    $summary = @(
+        "Scenario: $scenarioName"
+        "Host PID: $hostProcessId"
+        "Client PID: $clientProcessId"
+        "Result: $scenarioResult"
+        "Host scenario log: $(Join-Path $runLogDirectory 'host-scenario.log')"
+        "Host liquid log: $(Join-Path $runLogDirectory 'host-liquid.log')"
+        "Host Unity log: $(Join-Path $runLogDirectory 'host-unity.log')"
+        "Client scenario log: $(Join-Path $runLogDirectory 'client-scenario.log')"
+        "Client liquid log: $(Join-Path $runLogDirectory 'client-liquid.log')"
+        "Client Unity log: $(Join-Path $runLogDirectory 'client-unity.log')"
+    )
+    [System.IO.File]::WriteAllLines(
+        (Join-Path $runLogDirectory 'summary.txt'),
+        $summary,
+        [System.Text.UTF8Encoding]::new($false))
+}
+
 try {
     Push-Location $repoRoot
     try {
@@ -167,67 +250,185 @@ try {
     [System.IO.File]::WriteAllText($configPath, $configText, [System.Text.UTF8Encoding]::new($false))
 
     $runStartedUtc = [System.DateTime]::UtcNow
-    $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
-    if ($NonSteamHost) {
-        $launcherParameters.GameArguments = @(
+    $sawScenarioStart = $false
+    $mainLogText = ''
+    if ($HostClient) {
+        $runLogDirectory = Join-Path $repoRoot (
+            'obj\liquid-multiplayer-scenarios\host-client-' +
+            [System.DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))
+        New-Item -ItemType Directory -Path $runLogDirectory -Force | Out-Null
+
+        $hostUnityLogPath = Join-Path $runLogDirectory 'host-unity.log'
+        $hostArguments = @(
+            '-screen-fullscreen', '0',
+            '-screen-width', '640',
+            '-screen-height', '360',
+            '-screen-position', '0', '0',
+            '-logFile', $hostUnityLogPath,
+            '--mp-ip-port', '127.0.0.1:7790',
+            '--mp-setname', 'RLT_Host',
+            '--mp-setrule', 'AllowJoinWhileInGame', '1',
             '--mp-starthost',
             '--mp-immidiate-start',
             '--mp-setstarttutorial',
-            '--mp-nosteam')
-    }
-    if ($DisableQoL) {
-        $launcherParameters.DisableQoL = $true
-    }
-    $launchedProcessId = & $launcherPath @launcherParameters
-    if (-not $launchedProcessId) {
-        throw 'Game launcher did not return a process ID.'
-    }
-    $gameProcessId = [int]$launchedProcessId
-
-    $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
-    $scenarioResult = $null
-    $sawScenarioStart = $false
-    $mainLogText = ''
-    while ([System.DateTime]::UtcNow -lt $deadline) {
-        if (-not (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
-            break
+            '--mp-nosteam',
+            '--mp-verbose')
+        $hostLauncherParameters = @{
+            GamePath = $gameRoot
+            PassThru = $true
+            GameArguments = $hostArguments
         }
-
-        if ((Test-Path -LiteralPath $mainLogPath -PathType Leaf) -and
-            (Get-Item -LiteralPath $mainLogPath).LastWriteTimeUtc -ge $runStartedUtc) {
-            try {
-                $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw -ErrorAction Stop
-            } catch [System.IO.IOException] {
-                Start-Sleep -Seconds 1
-                continue
+        if ($DisableQoL) {
+            $hostLauncherParameters.DisableQoL = $true
+        }
+        $hostLaunchedProcessId = & $launcherPath @hostLauncherParameters
+        if (-not $hostLaunchedProcessId) {
+            throw 'Game launcher did not return a host process ID.'
+        }
+        $hostProcessId = [int]$hostLaunchedProcessId
+        $clientUnityLogPath = Join-Path $runLogDirectory 'client-unity.log'
+        $clientArguments = @(
+            '-screen-fullscreen', '0',
+            '-screen-width', '640',
+            '-screen-height', '360',
+            '-screen-position', '660', '0',
+            '-logFile', $clientUnityLogPath,
+            '--mp-ip-port', '127.0.0.1:7790',
+            '--mp-setname', 'RLT_Client',
+            '--mp-startclient',
+            '--mp-nosteam',
+            '--mp-verbose')
+        $clientLauncherParameters = @{
+            GamePath = $gameRoot
+            PassThru = $true
+            GameArguments = $clientArguments
+        }
+        if ($DisableQoL) {
+            $clientLauncherParameters.DisableQoL = $true
+        }
+        $clientLaunchedProcessId = & $launcherPath @clientLauncherParameters
+        if (-not $clientLaunchedProcessId) {
+            throw 'Game launcher did not return a client process ID.'
+        }
+        $clientProcessId = [int]$clientLaunchedProcessId
+        $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
+        while ([System.DateTime]::UtcNow -lt $deadline) {
+            if (-not $hostScenarioLogPath) {
+                $hostScenarioLogPath = Find-ScenarioRunLog -ProcessId $hostProcessId -StartedUtc $runStartedUtc |
+                    Select-Object -ExpandProperty FullName -ErrorAction SilentlyContinue
+            }
+            if (-not $clientScenarioLogPath) {
+                $clientScenarioLogPath = Find-ScenarioRunLog -ProcessId $clientProcessId -StartedUtc $runStartedUtc |
+                    Select-Object -ExpandProperty FullName -ErrorAction SilentlyContinue
             }
 
-            if ($mainLogText -match [regex]::Escape("Starting configured scenario '$scenarioName'")) {
-                $sawScenarioStart = $true
+            foreach ($entry in @(
+                @{ ProcessId = $hostProcessId; LogPath = $hostScenarioLogPath; Role = 'host' }
+                @{ ProcessId = $clientProcessId; LogPath = $clientScenarioLogPath; Role = 'client' }
+            )) {
+                if (-not $entry.LogPath -or -not (Test-Path -LiteralPath $entry.LogPath -PathType Leaf)) {
+                    if (-not (Get-Process -Id $entry.ProcessId -ErrorAction SilentlyContinue)) {
+                        $scenarioResult = "$($entry.Role) process exited before creating its scenario log."
+                        break
+                    }
+
+                    continue
+                }
+
+                try {
+                    $runLogText = Get-Content -LiteralPath $entry.LogPath -Raw -ErrorAction Stop
+                } catch [System.IO.IOException] {
+                    continue
+                }
+
+                if ($runLogText -match 'RESULT=FAIL') {
+                    $scenarioResult = "$($entry.Role) replay failed; see $($entry.LogPath)"
+                    break
+                }
+                if ($runLogText -match 'RESULT=PASS') {
+                    if ($entry.Role -eq 'host') {
+                        $hostResult = 'completed'
+                    } else {
+                        $clientResult = 'completed'
+                    }
+                }
             }
-            if ($sawScenarioStart -and $mainLogText -match 'Replay completed:') {
+
+            if ($scenarioResult) {
+                break
+            }
+            if ($hostResult -eq 'completed' -and $clientResult -eq 'completed') {
                 $scenarioResult = 'completed'
                 break
             }
-            if ($sawScenarioStart -and
-                $mainLogText -match [regex]::Escape("Scenario '$scenarioName' passed; exiting the game.")) {
-                $scenarioResult = 'completed'
-                break
-            }
-            if ($sawScenarioStart -and $mainLogText -match 'Replay failed:') {
-                $scenarioResult = 'failed'
-                break
-            }
+
+            Start-Sleep -Seconds 1
         }
 
-        Start-Sleep -Seconds 1
+        if (-not $scenarioResult) {
+            $scenarioResult = 'timed out waiting for both host and client replays.'
+        }
+    } else {
+        $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
+        if ($NonSteamHost) {
+            $launcherParameters.GameArguments = @(
+                '--mp-starthost',
+                '--mp-immidiate-start',
+                '--mp-setstarttutorial',
+                '--mp-nosteam')
+        }
+        if ($DisableQoL) {
+            $launcherParameters.DisableQoL = $true
+        }
+        $launchedProcessId = & $launcherPath @launcherParameters
+        if (-not $launchedProcessId) {
+            throw 'Game launcher did not return a process ID.'
+        }
+        $gameProcessId = [int]$launchedProcessId
+
+        $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
+        $sawScenarioStart = $false
+        while ([System.DateTime]::UtcNow -lt $deadline) {
+            if (-not (Get-Process -Id $gameProcessId -ErrorAction SilentlyContinue)) {
+                break
+            }
+
+            if ((Test-Path -LiteralPath $mainLogPath -PathType Leaf) -and
+                (Get-Item -LiteralPath $mainLogPath).LastWriteTimeUtc -ge $runStartedUtc) {
+                try {
+                    $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw -ErrorAction Stop
+                } catch [System.IO.IOException] {
+                    Start-Sleep -Seconds 1
+                    continue
+                }
+
+                if ($mainLogText -match [regex]::Escape("Starting configured scenario '$scenarioName'")) {
+                    $sawScenarioStart = $true
+                }
+                if ($sawScenarioStart -and $mainLogText -match 'Replay completed:') {
+                    $scenarioResult = 'completed'
+                    break
+                }
+                if ($sawScenarioStart -and
+                    $mainLogText -match [regex]::Escape("Scenario '$scenarioName' passed; exiting the game.")) {
+                    $scenarioResult = 'completed'
+                    break
+                }
+                if ($sawScenarioStart -and $mainLogText -match 'Replay failed:') {
+                    $scenarioResult = 'failed'
+                    break
+                }
+            }
+
+            Start-Sleep -Seconds 1
+        }
     }
 
     if ($gameProcessId -and -not (Stop-GameProcess -ProcessId $gameProcessId)) {
         throw "Game process $gameProcessId did not exit; refusing to restore files while it may still have DLLs mapped."
     }
 
-    if (Test-Path -LiteralPath $mainLogPath -PathType Leaf) {
+    if (-not $HostClient -and (Test-Path -LiteralPath $mainLogPath -PathType Leaf)) {
         $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw
     }
     if ($sawScenarioStart) {
@@ -240,25 +441,31 @@ try {
     }
     $scenarioStatus = if ($scenarioResult) { $scenarioResult } else { 'timed out or game exited' }
     Write-Host "Crafting scenario ($profileName): $scenarioStatus."
-    Write-Host 'Relevant game log:'
-    $mainLogText -split "\r?\n" |
-        Where-Object {
-            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started the center Glowfruit source|Scenario verified|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
-        } |
-        ForEach-Object { Write-Host $_ }
+    if ($HostClient) {
+        Write-Host "Host PID $hostProcessId result: $hostResult."
+        Write-Host "Client PID $clientProcessId result: $clientResult."
+        Write-Host "Per-process logs: $runLogDirectory"
+    } else {
+        Write-Host 'Relevant game log:'
+        $mainLogText -split "\r?\n" |
+            Where-Object {
+                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started the center Glowfruit source|Scenario verified|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
+            } |
+            ForEach-Object { Write-Host $_ }
 
-    $debugLogs = @()
-    if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
-        $debugLogs = @(
-            Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
-                Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
-                Sort-Object LastWriteTime -Descending
-        )
-    }
-    if ($debugLogs.Count -gt 0) {
-        Write-Host 'Liquid transfer trace:'
-        Get-Content -LiteralPath $debugLogs[0].FullName |
-            Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Escape finish commit returned|EndMinigame'
+        $debugLogs = @()
+        if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
+            $debugLogs = @(
+                Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
+                    Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
+                    Sort-Object LastWriteTime -Descending
+            )
+        }
+        if ($debugLogs.Count -gt 0) {
+            Write-Host 'Liquid transfer trace:'
+            Get-Content -LiteralPath $debugLogs[0].FullName |
+                Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Escape finish commit returned|EndMinigame'
+        }
     }
 
     if ($scenarioResult -ne 'completed') {
@@ -267,15 +474,45 @@ try {
 } finally {
     $cleanupErrors = [System.Collections.Generic.List[string]]::new()
     $gameExited = $true
-    if ($gameProcessId) {
+    $processIdsToStop = if ($HostClient) {
+        @($clientProcessId, $hostProcessId)
+    } else {
+        @($gameProcessId)
+    }
+    foreach ($processIdToStop in $processIdsToStop) {
+        if (-not $processIdToStop) {
+            continue
+        }
+
         try {
-            $gameExited = Stop-GameProcess -ProcessId $gameProcessId
-            if (-not $gameExited) {
-                $cleanupErrors.Add("Game process $gameProcessId did not exit within 30 seconds.")
+            if (-not (Stop-GameProcess -ProcessId $processIdToStop)) {
+                $gameExited = $false
+                $cleanupErrors.Add("Game process $processIdToStop did not exit within 30 seconds.")
             }
         } catch {
             $gameExited = $false
-            $cleanupErrors.Add("Could not stop game process ${gameProcessId}: $($_.Exception.Message)")
+            $cleanupErrors.Add("Could not stop game process ${processIdToStop}: $($_.Exception.Message)")
+        }
+    }
+
+    if ($HostClient -and $runLogDirectory) {
+        try {
+            Copy-HostClientLogs
+            if ($scenarioResult -eq 'completed') {
+                foreach ($logName in @(
+                    'host-scenario.log',
+                    'host-liquid.log',
+                    'client-scenario.log',
+                    'client-liquid.log')) {
+                    if (-not (Test-Path -LiteralPath (Join-Path $runLogDirectory $logName) -PathType Leaf)) {
+                        $cleanupErrors.Add("Expected per-process run log '$logName' was not captured.")
+                    }
+                }
+            }
+
+            Write-Host "Host/client run logs: $runLogDirectory"
+        } catch {
+            $cleanupErrors.Add("Could not capture host/client run logs: $($_.Exception.Message)")
         }
     }
 
@@ -314,7 +551,7 @@ try {
         $cleanupErrors.Add('Installed files were left untouched because the game process may still have DLLs mapped.')
     }
 
-    if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
+    if ($gameExited -and (Test-Path -LiteralPath $debugLogRoot -PathType Container)) {
         Get-ChildItem -LiteralPath $debugLogRoot -Filter 'RealisticLiquidTransfer-debug-*.log' -File |
             Where-Object { $priorDebugLogPaths -notcontains $_.FullName } |
             ForEach-Object {
