@@ -2058,13 +2058,14 @@ internal sealed class InputRecorderController : MonoBehaviour
         var netType = AppDomain.CurrentDomain.GetAssemblies()
             .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
             .FirstOrDefault(type => type != null);
+        var multiplayerRunning = netType != null && GetStaticBoolean(netType, "IsRunning");
+        var nonSteamHost = multiplayerRunning
+            && GetStaticBoolean(netType, "IsHost")
+            && !GetStaticBoolean(netType, "IsRunningSteam");
         if (!world || world.generatingWorld || !world.worldExists || !player || !player.body
-            || netType == null
-            || !GetStaticBoolean(netType, "IsRunning")
-            || !GetStaticBoolean(netType, "IsHost")
-            || GetStaticBoolean(netType, "IsRunningSteam"))
+            || (multiplayerRunning && !nonSteamHost))
         {
-            error = "the non-Steam host is not ready for the multi-fruit loadout.";
+            error = "the local tutorial or non-Steam host is not ready for the multi-fruit loadout.";
             return false;
         }
 
@@ -2087,7 +2088,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
                 || !prepared)
             {
-                error = "the host could not prepare three Glowplant fruits without a Biochem bottle.";
+                error = "the player could not prepare three Glowplant fruits without a Biochem bottle.";
                 return false;
             }
         }
@@ -2113,10 +2114,10 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         multiGlowfruitCraftLoadoutPrepared = true;
-        logger.LogInfo(
-            "Scenario verified three Glowplant fruits and no existing Biochem output container.");
-        WritePlaybackRunLog(
-            "Verified three Glowplant fruits and no existing Biochem output container.");
+        var loadoutMessage =
+            "Scenario verified three Glowplant fruits and no existing Biochem output container.";
+        logger.LogInfo(loadoutMessage);
+        WritePlaybackRunLog(loadoutMessage);
         error = null;
         return true;
     }

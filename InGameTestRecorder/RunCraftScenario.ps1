@@ -5,6 +5,7 @@ param(
     [string]$ScenarioName = 'tutorial-craft-glowfruit-biochem',
     [switch]$NonSteamHost,
     [switch]$HostClient,
+    [switch]$TutorialMultiGlowfruit,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -58,6 +59,9 @@ $backupRoot = $null
 
 if (-not (Test-Path -LiteralPath $gameExecutable -PathType Leaf)) {
     throw "Game executable not found: $gameExecutable"
+}
+if ($TutorialMultiGlowfruit -and ($NonSteamHost -or $HostClient)) {
+    throw 'The local tutorial multi-fruit scenario cannot be combined with multiplayer launch modes.'
 }
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
@@ -481,6 +485,8 @@ try {
                 '--mp-immidiate-start',
                 '--mp-setstarttutorial',
                 '--mp-nosteam')
+        } elseif ($TutorialMultiGlowfruit) {
+            $launcherParameters.GameArguments = @('--rlt-multi-glowfruit')
         }
         if ($DisableQoL) {
             $launcherParameters.DisableQoL = $true

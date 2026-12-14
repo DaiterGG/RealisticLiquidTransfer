@@ -20,7 +20,7 @@ internal readonly struct GlowfruitMinigameOutcome
 }
 
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.TryCraft))]
-[HarmonyBefore("org.bepinex.plugins.qol.bulkcrafting")]
+[HarmonyBefore("org.bepinex.plugins.qol.bulkcrafting", "CasualtiesMP")]
 [HarmonyPriority(Priority.First)]
 internal static class GlowfruitCraftingPatch
 {

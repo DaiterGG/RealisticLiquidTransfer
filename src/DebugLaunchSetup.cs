@@ -60,6 +60,19 @@ internal static class DebugLaunchMenuPatch
         return false;
     }
 
+    internal static bool IsTutorialMultiGlowfruitScenarioLaunchRequested()
+    {
+        foreach (var argument in Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(argument, "--rlt-multi-glowfruit", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static void ConsumeBasicTrainingSetup()
     {
         BasicTrainingSetupPending = false;
@@ -101,6 +114,12 @@ internal static class DebugLaunchTutorialPatch
         if (DebugLaunchMenuPatch.IsMultiplayerHostLaunchRequested())
         {
             Plugin.LogInfo("Debug startup: skipped the default loadout for the multiplayer host scenario.");
+            return;
+        }
+
+        if (DebugLaunchMenuPatch.IsTutorialMultiGlowfruitScenarioLaunchRequested())
+        {
+            Plugin.LogInfo("Debug startup: skipped the default loadout for the local multi-fruit scenario.");
             return;
         }
 

@@ -62,6 +62,20 @@ To test several fruits in one host-only run, with no pre-existing Biochem bottle
 
 This scenario equips three Glowplant fruits, sets INT to the recipe threshold, starts every fruit source, and exits the minigame after all three 10 mL sequences finish. It verifies all three fruits are consumed, some liquid both spills and reaches the cup, and one newly created `craftingbottle` contains exactly the retained Biochem. The same post-exit fruit-count and liquid-accounting assertions run in the existing local-host and host/client Glowfruit scenarios.
 
+Run the same host-only, three-fruit scenario with QoL Unknown disabled:
+
+```powershell
+& .\InGameTestRecorder\RunNonSteamHostMultiGlowfruitCraftWithoutQoLScenario.ps1
+```
+
+For the equivalent single-player Basic Training run, without starting a multiplayer host:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialMultiGlowfruitCraftScenario.ps1
+```
+
+The local tutorial scenario prepares the same three-fruit, no-Biochem loadout, runs the same minigame actions, and checks all fruits and the newly created Biochem container after exit.
+
 To launch a local host and client together and have each craft with the same test loadout, use:
 
 ```powershell
