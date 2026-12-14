@@ -3,7 +3,7 @@ param(
     [string]$GamePath = 'D:\SteamLibrary\steamapps\common\Casualties Unknown',
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
-    [int]$ScenarioTimeoutSeconds = 300
+    [int]$ScenarioTimeoutSeconds = 90
 )
 
 $ErrorActionPreference = 'Stop'

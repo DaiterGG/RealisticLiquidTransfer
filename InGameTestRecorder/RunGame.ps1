@@ -5,6 +5,8 @@ param(
     [switch]$DisableTogether,
     [switch]$PassThru,
     [string[]]$GameArguments = @(),
+    [ValidateSet('Normal', 'Minimized', 'Maximized', 'Hidden')]
+    [string]$WindowStyle = 'Normal',
     [ValidateRange(1, 600)]
     [int]$StartupTimeoutSeconds = 120
 )
@@ -66,6 +68,7 @@ try {
         FilePath = $gameExecutable
         WorkingDirectory = $gameRoot
         PassThru = $true
+        WindowStyle = $WindowStyle
     }
     if ($GameArguments.Count -gt 0) {
         $startParameters.ArgumentList = $GameArguments

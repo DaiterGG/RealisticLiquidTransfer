@@ -49,6 +49,8 @@ $runStartedUtc = [datetime]::MinValue
 $scenarioResult = $null
 $hostResult = $null
 $clientResult = $null
+$hostPassObservedAt = $null
+$clientPassObservedAt = $null
 $debugBuildAttempted = $false
 $installationModified = $false
 $scenarioRootExisted = Test-Path -LiteralPath $scenarioRoot -PathType Container
@@ -160,6 +162,39 @@ function Find-ScenarioRunLog {
         Where-Object { $_.LastWriteTimeUtc -ge $StartedUtc } |
         Sort-Object LastWriteTimeUtc -Descending |
         Select-Object -First 1
+}
+
+function Test-GlowfruitCraftResult {
+    param(
+        [Parameter(Mandatory)]
+        [int]$ProcessId,
+        [Parameter(Mandatory)]
+        [string]$LogRoot,
+        [Parameter(Mandatory)]
+        [ValidateSet('Host', 'Client')]
+        [string]$ExpectedRoute
+    )
+
+    $liquidLog = Get-ChildItem `
+        -LiteralPath $LogRoot `
+        -Filter "RealisticLiquidTransfer-debug-$ProcessId-*.log" `
+        -File `
+        -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTimeUtc -ge $runStartedUtc } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+    if (-not $liquidLog) {
+        return $false
+    }
+
+    try {
+        $liquidLogText = Get-Content -LiteralPath $liquidLog.FullName -Raw -ErrorAction Stop
+    } catch [System.IO.IOException] {
+        return $false
+    }
+
+    $resultPattern = 'Multiplayer Glowfruit source \d+: gameYield=[\d.]+ ml, minigameLoss=[\d.]+ ml, drained=[\d.]+ ml, route=' + [regex]::Escape($ExpectedRoute)
+    return $liquidLogText -match $resultPattern
 }
 
 function Initialize-ClientGameRoot {
@@ -292,6 +327,34 @@ try {
         $hostUnityLogPath = Join-Path $runLogDirectory 'host-unity.log'
         $clientGameRoot = Join-Path $runLogDirectory 'client-game'
         Initialize-ClientGameRoot -DestinationPath $clientGameRoot
+        $clientUnityLogPath = Join-Path $runLogDirectory 'client-unity.log'
+        $clientArguments = @(
+            '-screen-fullscreen', '0',
+            '-screen-width', '640',
+            '-screen-height', '360',
+            '-screen-position', '660', '0',
+            '-logFile', $clientUnityLogPath,
+            '--mp-ip-port', '127.0.0.1:7790',
+            '--mp-setname', 'RLT_Client',
+            '--mp-immidiate-start',
+            '--mp-setstarttutorial',
+            '--mp-startclient',
+            '--mp-nosteam',
+            '--mp-verbose')
+        $clientLauncherParameters = @{
+            GamePath = $clientGameRoot
+            PassThru = $true
+            GameArguments = $clientArguments
+            WindowStyle = 'Minimized'
+        }
+        if ($DisableQoL) {
+            $clientLauncherParameters.DisableQoL = $true
+        }
+        $clientLaunchedProcessId = & $launcherPath @clientLauncherParameters
+        if (-not $clientLaunchedProcessId) {
+            throw 'Game launcher did not return a client process ID.'
+        }
+        $clientProcessId = [int]$clientLaunchedProcessId
         $hostArguments = @(
             '-screen-fullscreen', '0',
             '-screen-width', '640',
@@ -319,33 +382,6 @@ try {
             throw 'Game launcher did not return a host process ID.'
         }
         $hostProcessId = [int]$hostLaunchedProcessId
-        $clientUnityLogPath = Join-Path $runLogDirectory 'client-unity.log'
-        $clientArguments = @(
-            '-screen-fullscreen', '0',
-            '-screen-width', '640',
-            '-screen-height', '360',
-            '-screen-position', '660', '0',
-            '-logFile', $clientUnityLogPath,
-            '--mp-ip-port', '127.0.0.1:7790',
-            '--mp-setname', 'RLT_Client',
-            '--mp-immidiate-start',
-            '--mp-setstarttutorial',
-            '--mp-startclient',
-            '--mp-nosteam',
-            '--mp-verbose')
-        $clientLauncherParameters = @{
-            GamePath = $clientGameRoot
-            PassThru = $true
-            GameArguments = $clientArguments
-        }
-        if ($DisableQoL) {
-            $clientLauncherParameters.DisableQoL = $true
-        }
-        $clientLaunchedProcessId = & $launcherPath @clientLauncherParameters
-        if (-not $clientLaunchedProcessId) {
-            throw 'Game launcher did not return a client process ID.'
-        }
-        $clientProcessId = [int]$clientLaunchedProcessId
         $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
         while ([System.DateTime]::UtcNow -lt $deadline) {
             if (-not $hostScenarioLogPath) {
@@ -358,8 +394,20 @@ try {
             }
 
             foreach ($entry in @(
-                @{ ProcessId = $hostProcessId; LogPath = $hostScenarioLogPath; Role = 'host' }
-                @{ ProcessId = $clientProcessId; LogPath = $clientScenarioLogPath; Role = 'client' }
+                @{
+                    ProcessId = $hostProcessId
+                    LogPath = $hostScenarioLogPath
+                    Role = 'host'
+                    LiquidLogRoot = $debugLogRoot
+                    LiquidRoute = 'Host'
+                }
+                @{
+                    ProcessId = $clientProcessId
+                    LogPath = $clientScenarioLogPath
+                    Role = 'client'
+                    LiquidLogRoot = (Join-Path $clientGameRoot 'BepInEx\LogOutput')
+                    LiquidRoute = 'Client'
+                }
             )) {
                 if (-not $entry.LogPath -or -not (Test-Path -LiteralPath $entry.LogPath -PathType Leaf)) {
                     if (-not (Get-Process -Id $entry.ProcessId -ErrorAction SilentlyContinue)) {
@@ -381,11 +429,33 @@ try {
                     break
                 }
                 if ($runLogText -match 'RESULT=PASS') {
-                    if ($entry.Role -eq 'host') {
-                        $hostResult = 'completed'
-                    } else {
-                        $clientResult = 'completed'
+                    if ($entry.Role -eq 'host' -and -not $hostPassObservedAt) {
+                        $hostPassObservedAt = [System.DateTime]::UtcNow
+                    } elseif ($entry.Role -eq 'client' -and -not $clientPassObservedAt) {
+                        $clientPassObservedAt = [System.DateTime]::UtcNow
                     }
+
+                    if (Test-GlowfruitCraftResult `
+                            -ProcessId $entry.ProcessId `
+                            -LogRoot $entry.LiquidLogRoot `
+                            -ExpectedRoute $entry.LiquidRoute) {
+                        if ($entry.Role -eq 'host') {
+                            $hostResult = 'completed'
+                        } else {
+                            $clientResult = 'completed'
+                        }
+                    } elseif (
+                        ($entry.Role -eq 'host' -and
+                            ([System.DateTime]::UtcNow - $hostPassObservedAt).TotalSeconds -ge 5) -or
+                        ($entry.Role -eq 'client' -and
+                            ([System.DateTime]::UtcNow - $clientPassObservedAt).TotalSeconds -ge 5)) {
+                        $scenarioResult =
+                            "$($entry.Role) replay passed without a completed multiplayer Glowfruit result."
+                        break
+                    }
+                } elseif (-not (Get-Process -Id $entry.ProcessId -ErrorAction SilentlyContinue)) {
+                    $scenarioResult = "$($entry.Role) process exited without reporting a terminal replay result."
+                    break
                 }
             }
 
@@ -397,7 +467,7 @@ try {
                 break
             }
 
-            Start-Sleep -Seconds 1
+            Start-Sleep -Milliseconds 250
         }
 
         if (-not $scenarioResult) {

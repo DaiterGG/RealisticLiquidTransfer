@@ -379,10 +379,19 @@ internal static class GlowfruitCraftingPatch
                     recipe,
                     out var resultKey))
             {
+                if (route == TransferCommitRoute.Host
+                    && TryRecoverHostGlowfruitOutput(camera, before, outcome, index))
+                {
+                    continue;
+                }
+
                 Plugin.LogDiagnostic(
                     $"Skipping multiplayer Glowfruit source {index + 1}: "
                     + "Together did not submit a craft attempt.");
-                continue;
+                ReportMultiplayerGlowfruitFailure(
+                    camera,
+                    $"The {route} could not submit Glowfruit craft {index + 1}.");
+                yield break;
             }
 
             var deadline = Time.unscaledTime + MultiplayerCraftSyncTimeoutSeconds;
@@ -497,6 +506,30 @@ internal static class GlowfruitCraftingPatch
                 + $"minigameLoss={outcome.LostMilliliters:F3} ml, "
                 + $"drained={drainAmount:F3} ml, route={route}.");
         }
+    }
+
+    private static bool TryRecoverHostGlowfruitOutput(
+        PlayerCamera camera,
+        GlowfruitOutputSnapshot before,
+        GlowfruitMinigameOutcome outcome,
+        int index)
+    {
+        var outputs = FindGlowfruitOutputDeltas(camera.body, before);
+        if (outputs.Count != 1)
+        {
+            return false;
+        }
+
+        var output = outputs[0];
+        var drainAmount = Mathf.Min(
+            10f,
+            Mathf.Min(outcome.LostMilliliters, output.Amount));
+        var drained = DrainBiochemExactly(output.Container, drainAmount);
+        Plugin.LogDiagnostic(
+            $"Multiplayer Glowfruit source {index + 1}: gameYield={output.Amount:F3} ml, "
+            + $"minigameLoss={outcome.LostMilliliters:F3} ml, "
+            + $"drained={drained:F3} ml, route=Host (recovered committed output).");
+        return true;
     }
 
     private static bool GameCanFindGlowfruit(Recipe recipe)

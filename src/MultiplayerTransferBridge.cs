@@ -798,8 +798,8 @@ internal static class MultiplayerTransferBridge
         }
         catch (Exception exception)
         {
-            Plugin.ReportNetworkError(
-                $"Could not submit native multiplayer Glowfruit crafting: {exception}");
+            Plugin.ReportNetworkWarning(
+                $"Together's native multiplayer Glowfruit crafting threw: {exception}");
             return false;
         }
     }

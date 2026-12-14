@@ -1716,6 +1716,12 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return false;
             }
 
+            if (clientRequested)
+            {
+                // The client owns its local body; the host validates the complete roster.
+                return true;
+            }
+
             var multiplayerPlayerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
             var allPlayersProperty = multiplayerPlayerType?.GetProperty(
                 "AllPlayers",
@@ -2210,6 +2216,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             else if (inputEvent.type != WaitForBasicTutorial
                 && inputEvent.type != WaitForNonSteamHostGameplay
                 && inputEvent.type != WaitForNonSteamMultiplayerPair
+                && inputEvent.type != WaitForNonSteamClientLateJoin
+                && inputEvent.type != JoinNonSteamClientLateJoin
                 && inputEvent.type != WaitForGlowfruitCraftLoadout
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
