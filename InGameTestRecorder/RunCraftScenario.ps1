@@ -209,6 +209,11 @@ try {
                 $scenarioResult = 'completed'
                 break
             }
+            if ($sawScenarioStart -and
+                $mainLogText -match [regex]::Escape("Scenario '$scenarioName' passed; exiting the game.")) {
+                $scenarioResult = 'completed'
+                break
+            }
             if ($sawScenarioStart -and $mainLogText -match 'Replay failed:') {
                 $scenarioResult = 'failed'
                 break
@@ -225,12 +230,20 @@ try {
     if (Test-Path -LiteralPath $mainLogPath -PathType Leaf) {
         $mainLogText = Get-Content -LiteralPath $mainLogPath -Raw
     }
+    if ($sawScenarioStart) {
+        if ($mainLogText -match 'Replay completed:' -or
+            $mainLogText -match [regex]::Escape("Scenario '$scenarioName' passed; exiting the game.")) {
+            $scenarioResult = 'completed'
+        } elseif ($mainLogText -match 'Replay failed:') {
+            $scenarioResult = 'failed'
+        }
+    }
     $scenarioStatus = if ($scenarioResult) { $scenarioResult } else { 'timed out or game exited' }
     Write-Host "Crafting scenario ($profileName): $scenarioStatus."
     Write-Host 'Relevant game log:'
     $mainLogText -split "\r?\n" |
         Where-Object {
-            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario moved the pointer to the center Glowfruit source|Scenario right-clicked the center Glowfruit source|Scenario verified|non-Steam host|prepared Basic Training|Minigame Start entered|Replay completed|Replay failed'
+            $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started the center Glowfruit source|Scenario verified|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
         } |
         ForEach-Object { Write-Host $_ }
 

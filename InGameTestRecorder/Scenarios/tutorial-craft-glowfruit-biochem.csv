@@ -9,7 +9,5 @@ time_ms,action,x,y,button,key
 500,click-craft-button,,,,
 500,wait-liquid-transfer-minigame,,,,
 1250,click-middle-glowfruit,,,,
-1350,mouse-up,,,right,
-3850,key-down,,,,Escape
-3950,key-up,,,,Escape
-3950,wait-liquid-transfer-minigame-closed,,,,
+3850,finish-liquid-transfer-minigame,,,,
+3850,wait-liquid-transfer-minigame-closed,,,,

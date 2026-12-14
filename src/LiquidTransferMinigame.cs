@@ -850,19 +850,25 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         var sourceIndex = containerIndex - 1;
+        StartGlowfruitBiochemSequence(sourceIndex);
+    }
+
+    private bool StartGlowfruitBiochemSequence(int sourceIndex)
+    {
         if (glowfruitSequences == null || sourceIndex >= glowfruitSequences.Length)
         {
-            return;
+            return false;
         }
 
         var sequence = glowfruitSequences[sourceIndex];
         if (sequence.Started || sequence.Finished)
         {
-            return;
+            return false;
         }
 
         sequence.Started = true;
         liquidTransferAudio.PlayFruitTriggerSound();
+        return true;
     }
 
     private void UpdateGlowfruitBiochemSequences(float deltaTime)

@@ -18,6 +18,24 @@ internal sealed partial class LiquidTransferMinigame
     private readonly List<ContainerDebugLine> containerDebugLines =
         new List<ContainerDebugLine>();
 
+    internal bool TryStartGlowfruitBiochemSequenceForTest(RectTransform sourceTransform)
+    {
+        if (!sourceTransform || interactiveContainers == null)
+        {
+            return false;
+        }
+
+        for (var index = 1; index < interactiveContainers.Length; index++)
+        {
+            if (interactiveContainers[index].Transform == sourceTransform)
+            {
+                return StartGlowfruitBiochemSequence(index - 1);
+            }
+        }
+
+        return false;
+    }
+
     partial void InitializeDebugOptions()
     {
         CreateDebugOptionsPanel();

@@ -1,5 +1,6 @@
 #if LIQUID_TRANSFER_DEBUG_LOGGING
 using HarmonyLib;
+using System;
 using Object = UnityEngine.Object;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -46,6 +47,19 @@ internal static class DebugLaunchMenuPatch
         Plugin.LogInfo("Debug startup: loading tutorial because multiplayer is not running.");
     }
 
+    internal static bool IsMultiplayerHostLaunchRequested()
+    {
+        foreach (var argument in Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(argument, "--mp-starthost", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static void ConsumeBasicTrainingSetup()
     {
         BasicTrainingSetupPending = false;
@@ -84,6 +98,12 @@ internal static class DebugLaunchTutorialPatch
         }
 
         DebugLaunchMenuPatch.ConsumeBasicTrainingSetup();
+        if (DebugLaunchMenuPatch.IsMultiplayerHostLaunchRequested())
+        {
+            Plugin.LogInfo("Debug startup: skipped the default loadout for the multiplayer host scenario.");
+            return;
+        }
+
         SpawnDebugLoadout(body);
     }
 
@@ -181,8 +201,9 @@ internal static class DebugLaunchTutorialPatch
         var bottleAdded = GiveContainer(
             body,
             "waterbottle",
-            new[] { LiquidMix.WithAmount("biochem", 10f) });
-        var fruitAdded = GiveItem(body, "glowplantfruit");
+            new[] { LiquidMix.WithAmount("biochem", 10f) },
+            requireInventorySlot: true);
+        var fruitAdded = GiveItem(body, "glowplantfruit", requireInventorySlot: true);
         if (!bottleAdded || !fruitAdded)
         {
             Plugin.LogError(
@@ -196,7 +217,7 @@ internal static class DebugLaunchTutorialPatch
         return true;
     }
 
-    private static bool GiveItem(Body body, string itemId)
+    private static bool GiveItem(Body body, string itemId, bool requireInventorySlot = false)
     {
         var prefab = Resources.Load<GameObject>(itemId);
         if (!prefab)
@@ -217,6 +238,13 @@ internal static class DebugLaunchTutorialPatch
         var slotIndex = FindEmptySlot(body, item.Stats.onlyHoldInHands);
         if (slotIndex < 0)
         {
+            if (requireInventorySlot)
+            {
+                Object.Destroy(instance);
+                Plugin.LogError($"Debug scenario: no inventory slot is available for '{itemId}'.");
+                return false;
+            }
+
             PlaceOverflowItem(body, instance);
             Plugin.LogWarning($"Debug startup: inventory is full; spawned '{itemId}' above the player.");
             return true;
@@ -234,7 +262,11 @@ internal static class DebugLaunchTutorialPatch
         return true;
     }
 
-    private static bool GiveContainer(Body body, string itemId, LiquidMix[] mixture)
+    private static bool GiveContainer(
+        Body body,
+        string itemId,
+        LiquidMix[] mixture,
+        bool requireInventorySlot = false)
     {
         var prefab = Resources.Load<GameObject>(itemId);
         if (!prefab)
@@ -279,6 +311,13 @@ internal static class DebugLaunchTutorialPatch
 
         if (!inventorySlotAvailable)
         {
+            if (requireInventorySlot)
+            {
+                Object.Destroy(instance);
+                Plugin.LogError($"Debug scenario: no inventory slot is available for '{itemId}'.");
+                return false;
+            }
+
             PlaceOverflowItem(body, instance);
             Plugin.LogWarning(
                 $"Debug startup: inventory is full; spawned '{itemId}' above the player.");

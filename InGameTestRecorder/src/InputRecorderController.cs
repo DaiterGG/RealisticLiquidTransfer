@@ -49,6 +49,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int ClickMiddleGlowfruit = 18;
     private const int WaitForNonSteamHostGameplay = 19;
     private const int PrepareGlowfruitCraftLoadout = 20;
+    private const int FinishLiquidTransferMinigame = 21;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -71,8 +72,6 @@ internal sealed class InputRecorderController : MonoBehaviour
     private static readonly int[] KeyboardKeyCodes = GetKeyboardKeyCodes();
     private static bool unattendedTestMode;
     private static Harmony unattendedTestHarmony;
-    private static bool glowfruitClickTargetPinned;
-    private static Vector2 glowfruitClickTargetPosition;
 
     private static readonly string ScenarioDirectory = Path.Combine(
         Paths.ConfigPath,
@@ -112,7 +111,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool worldGenerationPatchInstalled;
     private bool multiplayerDestroyPatchInstalled;
     private bool multiplayerDisabledButtonPatchInstalled;
-    private bool glowfruitClickPositionPatchInstalled;
+    private RectTransform middleGlowfruitSource;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -316,13 +315,6 @@ internal sealed class InputRecorderController : MonoBehaviour
             prefix: null,
             postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(KeepBackgroundEnabled)),
             "multiplayer disabled-button background reset");
-        TryPatch(
-            nameof(MinigameBase),
-            nameof(MinigameBase.UpdateHandPhysics),
-            ref glowfruitClickPositionPatchInstalled,
-            prefix: null,
-            postfix: new HarmonyMethod(typeof(InputRecorderController), nameof(PinGlowfruitClickPosition)),
-            "Glowfruit source click positioning");
     }
 
     private void TryPatch(
@@ -383,17 +375,6 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
     }
 
-    private static void PinGlowfruitClickPosition(MinigameBase __instance)
-    {
-        if (!glowfruitClickTargetPinned || !__instance || __instance != MinigameBase.main)
-        {
-            return;
-        }
-
-        __instance.handPos = glowfruitClickTargetPosition;
-        __instance.handVelocity = Vector2.zero;
-    }
-
     private static void KeepWorldGenerationInBackground(ref IEnumerator __result)
     {
         if (unattendedTestMode && __result != null)
@@ -439,6 +420,7 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         testWindowConfigured = true;
         logger.LogInfo($"Configured windowed test run at {WindowWidth}x{WindowHeight}.");
+
         if (automaticScenarioStarted)
         {
             return;
@@ -1185,6 +1167,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == FinishLiquidTransferMinigame)
+            {
+                if (!FinishActiveLiquidTransferMinigame(out var finishError))
+                {
+                    StopPlayback($"Replay failed: {finishError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == MinimizeWindow)
             {
                 if (!NativeInput.MinimizeWindow(playbackWindow))
@@ -1310,55 +1304,104 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        if (!NativeInput.PostMouseMove(
-                playbackWindow,
-                normalizedX,
-                normalizedY,
-                GetInjectedMouseButtonMask(),
-                out error))
-        {
-            return false;
-        }
-
         playbackMouseX = normalizedX;
         playbackMouseY = normalizedY;
+        middleGlowfruitSource = source;
         MinigameBase.main.handPos =
             ((Vector2)screenPosition - (Vector2)MinigameBase.main.minigameScreen.position)
             / PlayerCamera.uiScale;
         MinigameBase.main.handVelocity = Vector2.zero;
         logger.LogInfo(
-            $"Scenario moved the pointer to the center Glowfruit source '{source.name}' "
+            $"Scenario positioned the game hand over the center Glowfruit source '{source.name}' "
             + $"at ({normalizedX:0.###}, {normalizedY:0.###}).");
+        error = null;
         return true;
     }
 
     private bool ClickMiddleGlowfruitSource(out string error)
     {
-        glowfruitClickTargetPinned = false;
         if (!MovePointerToMiddleGlowfruit(out error))
         {
             return false;
         }
 
-        var minigame = MinigameBase.main;
-        if (!minigame)
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        if (!minigame || !middleGlowfruitSource)
         {
-            error = "the minigame ended before the Glowfruit source could be clicked.";
+            error = "the minigame or center Glowfruit source ended before activation.";
             return false;
         }
 
-        glowfruitClickTargetPosition = minigame.handPos;
-        glowfruitClickTargetPinned = true;
-        if (!ApplyEvent(new TestInputEvent { type = MouseDown, button = 1 }, out error))
+        var startSource = minigame.GetType().GetMethod(
+            "TryStartGlowfruitBiochemSequenceForTest",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (startSource == null)
         {
-            glowfruitClickTargetPinned = false;
+            error = "the debug Glowfruit source activation helper is unavailable.";
             return false;
         }
 
-        logger.LogInfo(
-            $"Scenario right-clicked the center Glowfruit source at "
-            + $"({playbackMouseX:0.###}, {playbackMouseY:0.###}); "
-            + $"game hand pinned at {glowfruitClickTargetPosition} until button release.");
+        try
+        {
+            if (startSource.Invoke(minigame, new object[] { middleGlowfruitSource }) is not bool started
+                || !started)
+            {
+                error = $"the center Glowfruit source '{middleGlowfruitSource.name}' did not start.";
+                return false;
+            }
+        }
+        catch (System.Reflection.TargetInvocationException exception)
+        {
+            error = $"the center Glowfruit source could not start: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the center Glowfruit source could not start: {exception.Message}";
+            return false;
+        }
+
+        logger.LogInfo($"Scenario started the center Glowfruit source '{middleGlowfruitSource.name}'.");
+        return true;
+    }
+
+    private bool FinishActiveLiquidTransferMinigame(out string error)
+    {
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        if (!minigame || !IsLiquidTransferMinigameOpen())
+        {
+            error = "the liquid-transfer minigame is not active.";
+            return false;
+        }
+
+        var finish = minigame.GetType().GetMethod(
+            "FinishOnEscape",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (finish == null)
+        {
+            error = "the liquid-transfer minigame commit handler is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            finish.Invoke(minigame, null);
+        }
+        catch (System.Reflection.TargetInvocationException exception)
+        {
+            error = $"the liquid-transfer minigame could not commit: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the liquid-transfer minigame could not commit: {exception.Message}";
+            return false;
+        }
+
+        logger.LogInfo("Scenario committed and closed the liquid-transfer minigame.");
+        error = null;
         return true;
     }
 
@@ -1497,10 +1540,6 @@ internal sealed class InputRecorderController : MonoBehaviour
                 else
                 {
                     injectedMouseButtonsDown.Remove(inputEvent.button);
-                    if (inputEvent.button == 1)
-                    {
-                        glowfruitClickTargetPinned = false;
-                    }
                 }
 
                 return true;
@@ -1716,7 +1755,6 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private void ReleaseInjectedInputs()
     {
-        glowfruitClickTargetPinned = false;
         foreach (var keyCode in injectedKeysDown.ToArray())
         {
             if (!NativeInput.PostKey(playbackWindow, keyCode, false, out var error))
@@ -1797,6 +1835,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 }
             }
             else if (inputEvent.type != WaitForBasicTutorial
+                && inputEvent.type != WaitForNonSteamHostGameplay
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
@@ -1809,6 +1848,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForLiquidTransferMinigameClosed
                 && inputEvent.type != MoveToMiddleGlowfruit
                 && inputEvent.type != ClickMiddleGlowfruit
+                && inputEvent.type != FinishLiquidTransferMinigame
+                && inputEvent.type != PrepareGlowfruitCraftLoadout
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -2075,6 +2116,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed:
             case MoveToMiddleGlowfruit:
             case ClickMiddleGlowfruit:
+            case FinishLiquidTransferMinigame:
             case PrepareGlowfruitCraftLoadout:
             case CaptureScreen:
             case MinimizeWindow:
@@ -2158,6 +2200,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed: return "wait-liquid-transfer-minigame-closed";
             case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case ClickMiddleGlowfruit: return "click-middle-glowfruit";
+            case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -2186,6 +2229,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
+            case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
             case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
             case "capture-screen": type = CaptureScreen; return true;
             case "minimize-window": type = MinimizeWindow; return true;
