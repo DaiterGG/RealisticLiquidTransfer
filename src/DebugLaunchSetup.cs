@@ -217,6 +217,66 @@ internal static class DebugLaunchTutorialPatch
         return true;
     }
 
+    internal static bool PrepareMultiGlowfruitCraftLoadout(TutorialHandler tutorialHandler, Body body)
+    {
+        if (!SelectBasicTrainingCourse(tutorialHandler) || !body)
+        {
+            Plugin.LogError("Debug scenario: could not prepare the Basic Training player.");
+            return false;
+        }
+
+        var existingItems = body.GetAllItemsThorough();
+        foreach (var item in existingItems)
+        {
+            if (!item)
+            {
+                continue;
+            }
+
+            if (string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal))
+            {
+                Plugin.LogError("Debug scenario: the multi-fruit loadout requires an empty Glowplant inventory.");
+                return false;
+            }
+
+            if (item.TryGetComponent<WaterContainerItem>(out var container)
+                && container.stack != null
+                && container.stack.Count == 1
+                && container.stack[0] != null
+                && string.Equals(container.stack[0].liquidId, "biochem", StringComparison.Ordinal)
+                && container.stack[0].amount > 0f)
+            {
+                Plugin.LogError(
+                    "Debug scenario: the multi-fruit loadout requires no pre-existing Biochem container.");
+                return false;
+            }
+        }
+
+        overflowItemCount = 0;
+        overflowItemNextX = float.NaN;
+        const int fruitCount = 3;
+        for (var index = 0; index < fruitCount; index++)
+        {
+            if (!GiveItem(body, "glowplantfruit", requireInventorySlot: true))
+            {
+                Plugin.LogError(
+                    $"Debug scenario: could not equip all {fruitCount} Glowplant fruits.");
+                return false;
+            }
+        }
+
+        if (body.skills != null)
+        {
+            body.skills.INT = 4;
+            body.skills.UpdateExpBoundaries();
+        }
+
+        Plugin.LogInfo(
+            $"Debug scenario: equipped {fruitCount} Glowplant fruits without a Biochem container; "
+            + "set INT to 4 for full native yield.");
+        return true;
+    }
+
     private static bool GiveItem(Body body, string itemId, bool requireInventorySlot = false)
     {
         var prefab = Resources.Load<GameObject>(itemId);

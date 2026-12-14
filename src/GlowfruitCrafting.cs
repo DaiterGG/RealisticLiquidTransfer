@@ -27,6 +27,15 @@ internal static class GlowfruitCraftingPatch
     private const string GlowfruitItemId = "glowplantfruit";
     private const string BiochemLiquidId = "biochem";
     private const int MaximumGlowfruitCount = 5;
+    private static bool nativeCraftCommitInProgress;
+
+    internal static bool ShouldAllowNativeRecipeCraft(Recipe recipe)
+    {
+        return nativeCraftCommitInProgress
+            || !IsGlowfruitRecipe(recipe)
+            || !MinigameBase.main
+            || !(MinigameBase.main.currentMinigame is LiquidTransferMinigame);
+    }
 
     [HarmonyPrefix]
     private static bool Prefix(PlayerCamera __instance)
@@ -343,7 +352,17 @@ internal static class GlowfruitCraftingPatch
             }
 
             var before = CaptureGlowfruitOutputSnapshot(camera.body);
-            recipe.TryMake();
+            var wasCommitting = nativeCraftCommitInProgress;
+            nativeCraftCommitInProgress = true;
+            try
+            {
+                recipe.TryMake();
+            }
+            finally
+            {
+                nativeCraftCommitInProgress = wasCommitting;
+            }
+
             var outputs = FindGlowfruitOutputDeltas(camera.body, before);
             var produced = SumGlowfruitOutput(outputs);
             var requestedDrain = Mathf.Min(10f, outcome.LostMilliliters);
@@ -774,5 +793,22 @@ internal static class GlowfruitCraftingPatch
             camera.DoAlert(message);
             camera.PlayUISound(PlayerCamera.UISoundType.Deny);
         }
+    }
+}
+
+[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
+internal static class GlowfruitNativeRecipeCraftGuardPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(Recipe __instance)
+    {
+        if (GlowfruitCraftingPatch.ShouldAllowNativeRecipeCraft(__instance))
+        {
+            return true;
+        }
+
+        Plugin.LogDiagnostic(
+            "Blocked an external native Glowfruit craft while the liquid-transfer minigame was active.");
+        return false;
     }
 }

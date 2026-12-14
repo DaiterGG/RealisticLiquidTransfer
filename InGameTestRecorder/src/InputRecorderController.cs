@@ -55,6 +55,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForGlowfruitCraftLoadout = 23;
     private const int WaitForNonSteamClientLateJoin = 24;
     private const int JoinNonSteamClientLateJoin = 25;
+    private const int PrepareMultiGlowfruitCraftLoadout = 26;
+    private const int ArmGlowfruitCraftVerification = 27;
+    private const int ClickAllGlowfruitSources = 28;
+    private const int WaitForGlowfruitCraftVerified = 29;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -62,6 +66,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int NonSteamHostTimeoutMilliseconds = 120000;
     private const int InventoryTimeoutMilliseconds = 15000;
     private const int MinigameCloseTimeoutMilliseconds = 3000;
+    private const int GlowfruitCraftVerificationTimeoutMilliseconds = 30000;
+    private const int MultiGlowfruitCraftFruitCount = 3;
+    private const float GlowfruitCraftOutputMilliliters = 10f;
+    private const float GlowfruitCraftAmountTolerance = 0.05f;
     private const string UnfocusPauseControllerType = "QoL_Unknown.EnhancedMenuController";
     private const string UnfocusPauseMethod = "RequestPauseForApplicationUnfocus";
     private const string MultiplayerUiType = "Together.UIBullshit";
@@ -118,6 +126,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool multiplayerDestroyPatchInstalled;
     private bool multiplayerDisabledButtonPatchInstalled;
     private RectTransform middleGlowfruitSource;
+    private GlowfruitCraftVerification glowfruitCraftVerification;
+    private bool multiGlowfruitCraftLoadoutPrepared;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -1045,6 +1055,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                     || inputEvent.type == WaitForNonSteamClientLateJoin
                     || inputEvent.type == WaitForGlowfruitCraftLoadout
                     ? NonSteamHostTimeoutMilliseconds
+                    : inputEvent.type == WaitForGlowfruitCraftVerified
+                        ? GlowfruitCraftVerificationTimeoutMilliseconds
                     : inputEvent.type == WaitForBasicTutorial
                         ? BasicTutorialTimeoutMilliseconds
                         : inputEvent.type == WaitForLiquidTransferMinigameClosed
@@ -1178,6 +1190,30 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == PrepareMultiGlowfruitCraftLoadout)
+            {
+                if (!TryPrepareMultiGlowfruitCraftLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ArmGlowfruitCraftVerification)
+            {
+                if (!TryArmGlowfruitCraftVerification(out var verificationError))
+                {
+                    StopPlayback($"Replay failed: {verificationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == MoveToMiddleGlowfruit)
             {
                 if (!MovePointerToMiddleGlowfruit(out var moveError))
@@ -1193,6 +1229,18 @@ internal sealed class InputRecorderController : MonoBehaviour
             if (inputEvent.type == ClickMiddleGlowfruit)
             {
                 if (!ClickMiddleGlowfruitSource(out var clickError))
+                {
+                    StopPlayback($"Replay failed: {clickError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ClickAllGlowfruitSources)
+            {
+                if (!ClickAllGlowfruitSourcesForTest(out var clickError))
                 {
                     StopPlayback($"Replay failed: {clickError}", true);
                     return;
@@ -1399,6 +1447,77 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         logger.LogInfo($"Scenario started the center Glowfruit source '{middleGlowfruitSource.name}'.");
         WritePlaybackRunLog($"Started Glowfruit source '{middleGlowfruitSource.name}'.");
+        if (glowfruitCraftVerification != null)
+        {
+            glowfruitCraftVerification.StartedSources++;
+        }
+
+        return true;
+    }
+
+    private bool ClickAllGlowfruitSourcesForTest(out string error)
+    {
+        if (!IsLiquidTransferMinigameOpen()
+            || !MinigameBase.main.spawnedMiniGame
+            || glowfruitCraftVerification == null
+            || !glowfruitCraftVerification.RequireAllFruitsConsumed)
+        {
+            error = "the multi-fruit minigame or its armed verification state is unavailable.";
+            return false;
+        }
+
+        var sources = MinigameBase.main.spawnedMiniGame
+            .GetComponentsInChildren<RectTransform>(true)
+            .Where(transform =>
+                transform.gameObject.activeInHierarchy
+                && IsGlowfruitSourceTransformName(transform.name))
+            .OrderBy(GetGlowfruitSourceIndex)
+            .ToList();
+        if (sources.Count != MultiGlowfruitCraftFruitCount)
+        {
+            error = $"expected {MultiGlowfruitCraftFruitCount} active fruit sources, found {sources.Count}.";
+            return false;
+        }
+
+        var minigame = MinigameBase.main.currentMinigame;
+        var startSource = minigame.GetType().GetMethod(
+            "TryStartGlowfruitBiochemSequenceForTest",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        if (startSource == null)
+        {
+            error = "the debug Glowfruit source activation helper is unavailable.";
+            return false;
+        }
+
+        foreach (var source in sources)
+        {
+            try
+            {
+                if (startSource.Invoke(minigame, new object[] { source }) is not bool started
+                    || !started)
+                {
+                    error = $"Glowfruit source '{source.name}' did not start.";
+                    return false;
+                }
+            }
+            catch (TargetInvocationException exception)
+            {
+                error = $"Glowfruit source '{source.name}' could not start: "
+                    + $"{exception.InnerException?.Message ?? exception.Message}";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = $"Glowfruit source '{source.name}' could not start: {exception.Message}";
+                return false;
+            }
+
+            glowfruitCraftVerification.StartedSources++;
+            logger.LogInfo($"Scenario started Glowfruit source '{source.name}'.");
+            WritePlaybackRunLog($"Started Glowfruit source '{source.name}'.");
+        }
+
+        error = null;
         return true;
     }
 
@@ -1417,6 +1536,12 @@ internal sealed class InputRecorderController : MonoBehaviour
         if (finish == null)
         {
             error = "the liquid-transfer minigame commit handler is unavailable.";
+            return false;
+        }
+
+        if (glowfruitCraftVerification != null
+            && !TryCaptureGlowfruitCraftOutcomes(minigame, out error))
+        {
             return false;
         }
 
@@ -1440,6 +1565,385 @@ internal sealed class InputRecorderController : MonoBehaviour
         WritePlaybackRunLog("Committed and closed the liquid-transfer minigame.");
         error = null;
         return true;
+    }
+
+    private bool TryCaptureGlowfruitCraftOutcomes(Minigame minigame, out string error)
+    {
+        var verification = glowfruitCraftVerification;
+        var captureMethod = minigame.GetType().GetMethod(
+            "CaptureGlowfruitOutcomes",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        if (verification == null || captureMethod == null)
+        {
+            error = "the Glowfruit craft outcome capture method or armed assertions are unavailable.";
+            return false;
+        }
+
+        Array outcomes;
+        try
+        {
+            outcomes = captureMethod.Invoke(minigame, null) as Array;
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"could not capture Glowfruit minigame outcomes: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"could not capture Glowfruit minigame outcomes: {exception.Message}";
+            return false;
+        }
+
+        if (outcomes == null || outcomes.Length != verification.InitialFruits.Count)
+        {
+            error = $"Glowfruit outcome count did not match the initial fruit count "
+                + $"(outcomes={outcomes?.Length ?? 0}, fruits={verification.InitialFruits.Count}).";
+            return false;
+        }
+
+        var startedCount = 0;
+        var totalLoss = 0f;
+        var totalRetained = 0f;
+        foreach (var outcome in outcomes)
+        {
+            if (outcome == null)
+            {
+                error = "the minigame returned a missing Glowfruit outcome.";
+                return false;
+            }
+
+            var outcomeType = outcome.GetType();
+            var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var spawnedProperty = outcomeType.GetProperty("SpawnedMilliliters", flags);
+            var retainedProperty = outcomeType.GetProperty("RetainedMilliliters", flags);
+            if (spawnedProperty == null || retainedProperty == null)
+            {
+                error = "the minigame outcome is missing its spawned or retained volume.";
+                return false;
+            }
+
+            int spawned;
+            float retained;
+            try
+            {
+                spawned = Convert.ToInt32(spawnedProperty.GetValue(outcome, null));
+                retained = Convert.ToSingle(retainedProperty.GetValue(outcome, null));
+            }
+            catch (Exception exception)
+            {
+                error = $"could not read a Glowfruit outcome: {exception.Message}";
+                return false;
+            }
+
+            if (spawned < 0 || spawned > 10 || float.IsNaN(retained) || float.IsInfinity(retained)
+                || retained < 0f || retained > spawned + GlowfruitCraftAmountTolerance)
+            {
+                error = $"Glowfruit outcome has invalid volume (spawned={spawned}, retained={retained:F3}).";
+                return false;
+            }
+
+            if (spawned > 0)
+            {
+                startedCount++;
+                totalLoss += Mathf.Min(GlowfruitCraftOutputMilliliters, spawned - retained);
+                totalRetained += retained;
+            }
+
+            if (verification.RequireAllFruitsConsumed && spawned != 10)
+            {
+                error = $"each clicked fruit must emit 10 ml; one source emitted {spawned} ml.";
+                return false;
+            }
+        }
+
+        if (startedCount != verification.StartedSources || startedCount == 0)
+        {
+            error = $"clicked and emitted source counts differ "
+                + $"(clicked={verification.StartedSources}, emitted={startedCount}).";
+            return false;
+        }
+
+        if (verification.RequireAllFruitsConsumed
+            && (startedCount != verification.InitialFruits.Count
+                || totalLoss <= 0.001f
+                || totalRetained <= 0.001f))
+        {
+            error = $"the multi-fruit run must click every fruit and exercise both spill and retention "
+                + $"(started={startedCount}/{verification.InitialFruits.Count}, "
+                + $"spilled={totalLoss:F3} ml, retained={totalRetained:F3} ml).";
+            return false;
+        }
+
+        verification.ExpectedCraftCount = startedCount;
+        verification.TotalRetained = totalRetained;
+        verification.ExpectedFinalBiochem = verification.InitialBiochem
+            + startedCount * GlowfruitCraftOutputMilliliters
+            - totalLoss;
+        verification.ExpectedNewContainerBiochem =
+            startedCount * GlowfruitCraftOutputMilliliters - totalLoss;
+        verification.ResultsCaptured = true;
+        logger.LogInfo(
+            $"Scenario captured Glowfruit outcomes: clicked={startedCount}, "
+            + $"retained={totalRetained:F3} ml, spilled={totalLoss:F3} ml, "
+            + $"expectedFinalBiochem={verification.ExpectedFinalBiochem:F3} ml.");
+        WritePlaybackRunLog(
+            $"Captured Glowfruit outcomes: clicked={startedCount}, "
+            + $"retained={totalRetained:F3} ml, spilled={totalLoss:F3} ml, "
+            + $"expectedFinalBiochem={verification.ExpectedFinalBiochem:F3} ml.");
+        error = null;
+        return true;
+    }
+
+    private bool IsGlowfruitCraftVerificationComplete()
+    {
+        var verification = glowfruitCraftVerification;
+        if (verification == null
+            || !verification.ResultsCaptured
+            || IsLiquidTransferMinigameOpen()
+            || Time.unscaledTime < verification.NextResultPollTime)
+        {
+            return false;
+        }
+
+        verification.NextResultPollTime =
+            Time.unscaledTime + 0.25f;
+        if (!verification.Body)
+        {
+            return false;
+        }
+
+        var expectedRemainingFruitCount =
+            verification.InitialFruits.Count - verification.ExpectedCraftCount;
+        var survivingFruitReferences = verification.InitialFruits.Count(item => item);
+        var currentFruitCount = GetGlowfruitItems(verification.Body).Count;
+        if (survivingFruitReferences != expectedRemainingFruitCount
+            || currentFruitCount != expectedRemainingFruitCount
+            || (verification.RequireAllFruitsConsumed && expectedRemainingFruitCount != 0))
+        {
+            return false;
+        }
+
+        var containers = GetGlowfruitVerificationContainers(verification.Body);
+        var actualBiochem = containers.Sum(GetBiochemAmount);
+        if (Mathf.Abs(actualBiochem - verification.ExpectedFinalBiochem)
+            > GlowfruitCraftAmountTolerance)
+        {
+            return false;
+        }
+
+        if (verification.RequireNewTempContainer)
+        {
+            if (verification.ExpectedFinalBiochem <= 0.001f)
+            {
+                return false;
+            }
+
+            var newTempContainers = GetTempContainerItems(verification.Body)
+                .Where(item => !verification.InitialTempContainers.Any(
+                    initial => ReferenceEquals(initial, item)))
+                .ToList();
+            if (newTempContainers.Count != 1
+                || !newTempContainers[0].TryGetComponent<WaterContainerItem>(out var newContainer)
+                || newContainer.stack == null
+                || newContainer.stack.Count != 1
+                || !string.Equals(
+                    newContainer.stack[0].liquidId,
+                    "biochem",
+                    StringComparison.Ordinal)
+                || Mathf.Abs(
+                    newContainer.CurrentTotal - verification.ExpectedNewContainerBiochem)
+                    > GlowfruitCraftAmountTolerance)
+            {
+                return false;
+            }
+        }
+
+        logger.LogInfo(
+            $"Scenario verified Glowfruit craft results: fruits={currentFruitCount}/"
+            + $"{verification.InitialFruits.Count}, Biochem={actualBiochem:F3}/"
+            + $"{verification.ExpectedFinalBiochem:F3} ml, "
+            + $"newTempContainerRequired={verification.RequireNewTempContainer}.");
+        WritePlaybackRunLog(
+            $"Verified Glowfruit craft results: fruits={currentFruitCount}/"
+            + $"{verification.InitialFruits.Count}, Biochem={actualBiochem:F3}/"
+            + $"{verification.ExpectedFinalBiochem:F3} ml.");
+        return true;
+    }
+
+    private string DescribeGlowfruitCraftVerificationFailure()
+    {
+        var verification = glowfruitCraftVerification;
+        if (verification == null)
+        {
+            return "Glowfruit craft assertions were not armed.";
+        }
+
+        if (!verification.ResultsCaptured)
+        {
+            return "minigame outcomes were not captured before exit.";
+        }
+
+        if (!verification.Body)
+        {
+            return "the verified player body is no longer available.";
+        }
+
+        var remainingFruitCount = GetGlowfruitItems(verification.Body).Count;
+        var currentBiochem = GetGlowfruitVerificationContainers(verification.Body)
+            .Sum(GetBiochemAmount);
+        var outputCount = GetTempContainerItems(verification.Body)
+            .Count(item => !verification.InitialTempContainers.Any(
+                initial => ReferenceEquals(initial, item)));
+        return $"fruits={remainingFruitCount}/{verification.InitialFruits.Count - verification.ExpectedCraftCount}, "
+            + $"Biochem={currentBiochem:F3}/{verification.ExpectedFinalBiochem:F3} ml, "
+            + $"newTempContainers={outputCount}.";
+    }
+
+    private static List<Item> GetGlowfruitItems(Body body)
+    {
+        return body && body.slots != null
+            ? body.GetAllItemsThorough()
+                .Where(item => item && string.Equals(
+                    item.id,
+                    "glowplantfruit",
+                    StringComparison.Ordinal))
+                .ToList()
+            : new List<Item>();
+    }
+
+    private static List<WaterContainerItem> FindEligibleBiochemOutputContainers(Body body)
+    {
+        var containers = new List<WaterContainerItem>();
+        if (!body)
+        {
+            return containers;
+        }
+
+        foreach (var item in body.GetAllItemsThorough())
+        {
+            if (!item
+                || !item.TryGetComponent<WaterContainerItem>(out var container)
+                || container.stack == null
+                || container.stack.Count != 1
+                || container.stack[0] == null
+                || !string.Equals(container.stack[0].liquidId, "biochem", StringComparison.Ordinal)
+                || container.stack[0].amount <= 0f)
+            {
+                continue;
+            }
+
+            containers.Add(container);
+        }
+
+        return containers;
+    }
+
+    private static List<WaterContainerItem> GetGlowfruitVerificationContainers(Body body)
+    {
+        var containers = new List<WaterContainerItem>();
+        var seenInstanceIds = new HashSet<int>();
+        if (body)
+        {
+            foreach (var item in body.GetAllItemsThorough())
+            {
+                AddVerificationContainer(item, containers, seenInstanceIds);
+            }
+        }
+
+        foreach (var item in GetTempContainerItems(body))
+        {
+            AddVerificationContainer(item, containers, seenInstanceIds);
+        }
+
+        return containers;
+    }
+
+    private static void AddVerificationContainer(
+        Item item,
+        List<WaterContainerItem> containers,
+        HashSet<int> seenInstanceIds)
+    {
+        if (item
+            && seenInstanceIds.Add(item.GetInstanceID())
+            && item.TryGetComponent<WaterContainerItem>(out var container)
+            && container.stack != null)
+        {
+            containers.Add(container);
+        }
+    }
+
+    private static List<Item> GetTempContainerItems(Body body)
+    {
+        var items = new List<Item>();
+        var seenInstanceIds = new HashSet<int>();
+        if (body)
+        {
+            foreach (var item in body.GetAllItemsThorough())
+            {
+                if (item && IsTempContainerItem(item) && seenInstanceIds.Add(item.GetInstanceID()))
+                {
+                    items.Add(item);
+                }
+            }
+
+            foreach (var item in UnityEngine.Object.FindObjectsOfType<Item>())
+            {
+                if (item
+                    && IsTempContainerItem(item)
+                    && (item.transform.position - body.transform.position).sqrMagnitude <= 100f
+                    && seenInstanceIds.Add(item.GetInstanceID()))
+                {
+                    items.Add(item);
+                }
+            }
+        }
+
+        return items;
+    }
+
+    private static bool IsTempContainerItem(Item item)
+    {
+        return item
+            && (string.Equals(item.id, "craftingbottle", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(item.id, "tempcontainer", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(item.id, "temporarybottle", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static float GetBiochemAmount(WaterContainerItem container)
+    {
+        if (!container || container.stack == null)
+        {
+            return 0f;
+        }
+
+        var amount = 0f;
+        foreach (var stack in container.stack)
+        {
+            if (stack != null && string.Equals(stack.liquidId, "biochem", StringComparison.Ordinal))
+            {
+                amount += stack.amount;
+            }
+        }
+
+        return amount;
+    }
+
+    private static int GetGlowfruitSourceIndex(RectTransform source)
+    {
+        if (!source || string.Equals(source.name, "SourceContainer", StringComparison.Ordinal))
+        {
+            return 1;
+        }
+
+        return int.TryParse(
+            source.name.Substring("GlowfruitSource".Length),
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out var index)
+                ? index
+                : int.MaxValue;
     }
 
     private bool TryPrepareGlowfruitCraftLoadout(out string error)
@@ -1542,6 +2046,125 @@ internal sealed class InputRecorderController : MonoBehaviour
         logger.LogInfo(loadoutMessage);
         WritePlaybackRunLog(
             loadoutMessage);
+        error = null;
+        return true;
+    }
+
+    private bool TryPrepareMultiGlowfruitCraftLoadout(out string error)
+    {
+        var world = WorldGeneration.world;
+        var tutorial = TutorialHandler.main;
+        var player = PlayerCamera.main;
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (!world || world.generatingWorld || !world.worldExists || !player || !player.body
+            || netType == null
+            || !GetStaticBoolean(netType, "IsRunning")
+            || !GetStaticBoolean(netType, "IsHost")
+            || GetStaticBoolean(netType, "IsRunningSteam"))
+        {
+            error = "the non-Steam host is not ready for the multi-fruit loadout.";
+            return false;
+        }
+
+        var setupType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.DebugLaunchTutorialPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var prepareMethod = setupType?.GetMethod(
+            "PrepareMultiGlowfruitCraftLoadout",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        if (prepareMethod == null)
+        {
+            error = "the debug multi-fruit loadout helper is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
+                || !prepared)
+            {
+                error = "the host could not prepare three Glowplant fruits without a Biochem bottle.";
+                return false;
+            }
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the multi-fruit loadout setup failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the multi-fruit loadout setup failed: {exception.Message}";
+            return false;
+        }
+
+        var fruits = GetGlowfruitItems(player.body);
+        if (fruits.Count != MultiGlowfruitCraftFruitCount
+            || FindEligibleBiochemOutputContainers(player.body).Count != 0)
+        {
+            error = $"the host loadout was not exact (fruits={fruits.Count}, "
+                + $"eligibleBiochemContainers={FindEligibleBiochemOutputContainers(player.body).Count}).";
+            return false;
+        }
+
+        multiGlowfruitCraftLoadoutPrepared = true;
+        logger.LogInfo(
+            "Scenario verified three Glowplant fruits and no existing Biochem output container.");
+        WritePlaybackRunLog(
+            "Verified three Glowplant fruits and no existing Biochem output container.");
+        error = null;
+        return true;
+    }
+
+    private bool TryArmGlowfruitCraftVerification(out string error)
+    {
+        var player = PlayerCamera.main;
+        var body = player ? player.body : null;
+        if (!body || IsLiquidTransferMinigameOpen())
+        {
+            error = "cannot snapshot Glowfruit craft state without a player body outside the minigame.";
+            return false;
+        }
+
+        var fruits = GetGlowfruitItems(body);
+        if (fruits.Count == 0
+            || (multiGlowfruitCraftLoadoutPrepared
+                && fruits.Count != MultiGlowfruitCraftFruitCount))
+        {
+            error = $"the Glowfruit verification loadout is invalid (fruits={fruits.Count}).";
+            return false;
+        }
+
+        if (body.skills != null)
+        {
+            body.skills.INT = 4;
+            body.skills.UpdateExpBoundaries();
+        }
+
+        var verification = new GlowfruitCraftVerification
+        {
+            Body = body,
+            InitialBiochem = GetGlowfruitVerificationContainers(body)
+                .Sum(container => GetBiochemAmount(container)),
+            RequireAllFruitsConsumed = multiGlowfruitCraftLoadoutPrepared,
+            RequireNewTempContainer = FindEligibleBiochemOutputContainers(body).Count == 0
+        };
+        verification.InitialFruits.AddRange(fruits);
+        verification.InitialTempContainers.AddRange(GetTempContainerItems(body));
+        glowfruitCraftVerification = verification;
+        logger.LogInfo(
+            $"Scenario armed Glowfruit craft assertions: fruits={fruits.Count}, "
+            + $"initialBiochem={verification.InitialBiochem:F3} ml, "
+            + $"newTempContainerRequired={verification.RequireNewTempContainer}, INT=4.");
+        WritePlaybackRunLog(
+            $"Armed Glowfruit craft assertions: fruits={fruits.Count}, "
+            + $"initialBiochem={verification.InitialBiochem:F3} ml.");
+        multiGlowfruitCraftLoadoutPrepared = false;
         error = null;
         return true;
     }
@@ -1661,7 +2284,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
     }
 
-    private static bool IsPlaybackConditionMet(int conditionType)
+    private bool IsPlaybackConditionMet(int conditionType)
     {
         if (conditionType == WaitForBasicTutorial)
         {
@@ -1782,6 +2405,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 || !MinigameBase.main.spawnedMiniGame;
         }
 
+        if (conditionType == WaitForGlowfruitCraftVerified)
+        {
+            return IsGlowfruitCraftVerificationComplete();
+        }
+
         return conditionType == WaitForLiquidTransferMinigame
             && IsLiquidTransferMinigameOpen();
     }
@@ -1862,7 +2490,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
-        || conditionType == WaitForLiquidTransferMinigameClosed;
+        || conditionType == WaitForLiquidTransferMinigameClosed
+        || conditionType == WaitForGlowfruitCraftVerified;
 
     private static string GetConditionName(int conditionType)
     {
@@ -1877,6 +2506,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
             case WaitForLiquidTransferMinigameClosed: return "liquid-transfer minigame closed";
+            case WaitForGlowfruitCraftVerified: return "Glowfruit craft results reconciled";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
@@ -1900,11 +2530,13 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Scenario verified that the liquid-transfer minigame opened.";
             case WaitForLiquidTransferMinigameClosed:
                 return "Scenario verified that the liquid-transfer minigame closed.";
+            case WaitForGlowfruitCraftVerified:
+                return "Scenario verified the clicked Glowplant fruits disappeared and Biochem reconciled.";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
 
-    private static string GetConditionTimeoutMessage(int conditionType)
+    private string GetConditionTimeoutMessage(int conditionType)
     {
         switch (conditionType)
         {
@@ -1926,6 +2558,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: the liquid-transfer minigame did not open before the timeout.";
             case WaitForLiquidTransferMinigameClosed:
                 return "Replay failed: the liquid-transfer minigame did not close before the timeout.";
+            case WaitForGlowfruitCraftVerified:
+                return $"Replay failed: Glowfruit craft state did not reconcile before timeout. "
+                    + $"{DescribeGlowfruitCraftVerificationFailure()}";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
     }
@@ -2233,6 +2868,10 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != ClickMiddleGlowfruit
                 && inputEvent.type != FinishLiquidTransferMinigame
                 && inputEvent.type != PrepareGlowfruitCraftLoadout
+                && inputEvent.type != PrepareMultiGlowfruitCraftLoadout
+                && inputEvent.type != ArmGlowfruitCraftVerification
+                && inputEvent.type != ClickAllGlowfruitSources
+                && inputEvent.type != WaitForGlowfruitCraftVerified
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -2505,6 +3144,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case ClickMiddleGlowfruit:
             case FinishLiquidTransferMinigame:
             case PrepareGlowfruitCraftLoadout:
+            case PrepareMultiGlowfruitCraftLoadout:
+            case ArmGlowfruitCraftVerification:
+            case ClickAllGlowfruitSources:
+            case WaitForGlowfruitCraftVerified:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -2591,6 +3234,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed: return "wait-liquid-transfer-minigame-closed";
             case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case ClickMiddleGlowfruit: return "click-middle-glowfruit";
+            case PrepareMultiGlowfruitCraftLoadout: return "prepare-multi-glowfruit-craft-loadout";
+            case ArmGlowfruitCraftVerification: return "arm-glowfruit-craft-verification";
+            case ClickAllGlowfruitSources: return "click-all-glowfruit-sources";
+            case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
@@ -2624,6 +3271,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
+            case "prepare-multi-glowfruit-craft-loadout": type = PrepareMultiGlowfruitCraftLoadout; return true;
+            case "arm-glowfruit-craft-verification": type = ArmGlowfruitCraftVerification; return true;
+            case "click-all-glowfruit-sources": type = ClickAllGlowfruitSources; return true;
+            case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
             case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
             case "capture-screen": type = CaptureScreen; return true;
@@ -2793,6 +3444,23 @@ internal sealed class InputRecorderController : MonoBehaviour
                 virtualKey = 0;
                 return false;
         }
+    }
+
+    private sealed class GlowfruitCraftVerification
+    {
+        internal Body Body;
+        internal readonly List<Item> InitialFruits = new List<Item>();
+        internal readonly List<Item> InitialTempContainers = new List<Item>();
+        internal int StartedSources;
+        internal int ExpectedCraftCount;
+        internal float InitialBiochem;
+        internal float ExpectedFinalBiochem;
+        internal float ExpectedNewContainerBiochem;
+        internal float TotalRetained;
+        internal bool RequireAllFruitsConsumed;
+        internal bool RequireNewTempContainer;
+        internal bool ResultsCaptured;
+        internal float NextResultPollTime;
     }
 
     [Serializable]
