@@ -2,6 +2,8 @@ recording,1,,,,
 name,nonsteam-host-client-craft-glowfruit-biochem,,,,
 resolution,640,360,,,
 time_ms,action,x,y,button,key
+0,wait-nonsteam-client-late-join,,,,
+0,join-nonsteam-client-late-join,,,,
 0,wait-nonsteam-multiplayer-pair,,,,
 0,prepare-glowfruit-craft-loadout,,,,
 0,wait-glowfruit-craft-loadout,,,,

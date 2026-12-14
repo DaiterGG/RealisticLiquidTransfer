@@ -53,6 +53,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int FinishLiquidTransferMinigame = 21;
     private const int WaitForNonSteamMultiplayerPair = 22;
     private const int WaitForGlowfruitCraftLoadout = 23;
+    private const int WaitForNonSteamClientLateJoin = 24;
+    private const int JoinNonSteamClientLateJoin = 25;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -138,12 +140,22 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private static bool GetStaticBoolean(Type type, string propertyName)
     {
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic
+            | System.Reflection.BindingFlags.Static;
         var property = type.GetProperty(
             propertyName,
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-        return property?.PropertyType == typeof(bool)
-            && property.GetValue(null, null) is bool value
-            && value;
+            flags);
+        if (property?.PropertyType == typeof(bool))
+        {
+            return property.GetValue(null, null) is bool propertyValue && propertyValue;
+        }
+
+        var field = type.GetField(propertyName, flags);
+        return field?.FieldType == typeof(bool)
+            && field.GetValue(null) is bool fieldValue
+            && fieldValue;
     }
 
     internal void Shutdown()
@@ -1030,6 +1042,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 waitingConditionType = inputEvent.type;
                 var timeoutMilliseconds = inputEvent.type == WaitForNonSteamHostGameplay
                     || inputEvent.type == WaitForNonSteamMultiplayerPair
+                    || inputEvent.type == WaitForNonSteamClientLateJoin
                     || inputEvent.type == WaitForGlowfruitCraftLoadout
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForBasicTutorial
@@ -1640,6 +1653,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 }
 
                 return true;
+            case JoinNonSteamClientLateJoin:
+                return TryJoinNonSteamClientLateJoin(out error);
             default:
                 error = $"Unknown input event type {inputEvent.type}.";
                 return false;
@@ -1721,6 +1736,20 @@ internal sealed class InputRecorderController : MonoBehaviour
             }
 
             return false;
+        }
+
+        if (conditionType == WaitForNonSteamClientLateJoin)
+        {
+            var netType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+                .FirstOrDefault(type => type != null);
+            var lateJoinType = netType?.Assembly.GetType("Together.CharacterSelectWait", throwOnError: false);
+            return netType != null
+                && lateJoinType != null
+                && GetStaticBoolean(netType, "IsRunning")
+                && !GetStaticBoolean(netType, "IsRunningSteam")
+                && (GetStaticBoolean(netType, "IsHost")
+                    || GetStaticBoolean(lateJoinType, "LateJoinPicking"));
         }
 
         if (conditionType == WaitForGlowfruitCraftLoadout)
@@ -1822,6 +1851,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         conditionType == WaitForBasicTutorial
         || conditionType == WaitForNonSteamHostGameplay
         || conditionType == WaitForNonSteamMultiplayerPair
+        || conditionType == WaitForNonSteamClientLateJoin
         || conditionType == WaitForGlowfruitCraftLoadout
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
@@ -1835,6 +1865,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial: return "Basic Training";
             case WaitForNonSteamHostGameplay: return "non-Steam host gameplay";
             case WaitForNonSteamMultiplayerPair: return "non-Steam host/client gameplay";
+            case WaitForNonSteamClientLateJoin: return "client late-join character selection";
             case WaitForGlowfruitCraftLoadout: return "Glowfruit craft loadout";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
@@ -1853,6 +1884,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Scenario verified the loaded tutorial is running as a non-Steam multiplayer host.";
             case WaitForNonSteamMultiplayerPair:
                 return "Scenario verified the non-Steam host/client session has two players.";
+            case WaitForNonSteamClientLateJoin:
+                return "Scenario verified the client late-join gate is ready or the host can continue.";
             case WaitForGlowfruitCraftLoadout:
                 return "Scenario verified the local player has one Glowplant fruit and a 10 mL Biochem waterbottle.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
@@ -1875,6 +1908,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: non-Steam host gameplay did not become ready before the timeout.";
             case WaitForNonSteamMultiplayerPair:
                 return "Replay failed: the non-Steam host/client session did not reach two players before the timeout.";
+            case WaitForNonSteamClientLateJoin:
+                return "Replay failed: the client did not reach the late-join character selection before the timeout.";
             case WaitForGlowfruitCraftLoadout:
                 return "Replay failed: the host did not equip the local player's Glowfruit craft loadout before the timeout.";
             case WaitForInventoryOpen:
@@ -1887,6 +1922,68 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: the liquid-transfer minigame did not close before the timeout.";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
         }
+    }
+
+    private bool TryJoinNonSteamClientLateJoin(out string error)
+    {
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var lateJoinType = netType?.Assembly.GetType("Together.CharacterSelectWait", throwOnError: false);
+        if (netType == null
+            || lateJoinType == null
+            || !GetStaticBoolean(netType, "IsRunning")
+            || GetStaticBoolean(netType, "IsRunningSteam"))
+        {
+            error = "the non-Steam client is not at the late-join character selection.";
+            return false;
+        }
+
+        if (GetStaticBoolean(netType, "IsHost"))
+        {
+            logger.LogInfo("Scenario host skipped the client's late-join confirmation.");
+            WritePlaybackRunLog("Host skipped the client's late-join confirmation.");
+            error = null;
+            return true;
+        }
+
+        if (!GetStaticBoolean(lateJoinType, "LateJoinPicking"))
+        {
+            error = "the non-Steam client is not at the late-join character selection.";
+            return false;
+        }
+
+        var setReadyMethod = lateJoinType.GetMethod(
+            "SetLocalReady",
+            BindingFlags.Public | BindingFlags.Static,
+            null,
+            new[] { typeof(bool) },
+            null);
+        if (setReadyMethod == null)
+        {
+            error = "Together's late-join confirmation method is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            setReadyMethod.Invoke(null, new object[] { true });
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"Together could not confirm the late join: {exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"Together could not confirm the late join: {exception.Message}";
+            return false;
+        }
+
+        logger.LogInfo("Scenario confirmed the client's selected character to join the running host game.");
+        WritePlaybackRunLog("Client confirmed its character for the host's running game.");
+        error = null;
+        return true;
     }
 
     private static bool IsGlowfruitBiochemRecipe(Recipe recipe)
@@ -2385,7 +2482,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial:
             case WaitForNonSteamHostGameplay:
             case WaitForNonSteamMultiplayerPair:
+            case WaitForNonSteamClientLateJoin:
             case WaitForGlowfruitCraftLoadout:
+            case JoinNonSteamClientLateJoin:
             case WaitForInventoryOpen:
             case WaitForCraftingOpen:
             case OpenInventory:
@@ -2472,6 +2571,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial: return "wait-basic-tutorial";
             case WaitForInventoryOpen: return "wait-inventory-open";
             case WaitForNonSteamMultiplayerPair: return "wait-nonsteam-multiplayer-pair";
+            case WaitForNonSteamClientLateJoin: return "wait-nonsteam-client-late-join";
+            case JoinNonSteamClientLateJoin: return "join-nonsteam-client-late-join";
             case WaitForGlowfruitCraftLoadout: return "wait-glowfruit-craft-loadout";
             case OpenInventory: return "open-inventory";
             case WaitForCraftingOpen: return "wait-crafting-open";
@@ -2502,6 +2603,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-basic-tutorial": type = WaitForBasicTutorial; return true;
             case "wait-nonsteam-host-gameplay": type = WaitForNonSteamHostGameplay; return true;
             case "wait-nonsteam-multiplayer-pair": type = WaitForNonSteamMultiplayerPair; return true;
+            case "wait-nonsteam-client-late-join": type = WaitForNonSteamClientLateJoin; return true;
+            case "join-nonsteam-client-late-join": type = JoinNonSteamClientLateJoin; return true;
             case "wait-glowfruit-craft-loadout": type = WaitForGlowfruitCraftLoadout; return true;
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;

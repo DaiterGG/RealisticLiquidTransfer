@@ -6,6 +6,28 @@ using UnityEngine;
 
 namespace RealisticLiquidTransfer;
 
+[HarmonyPatch(typeof(SteamManager), "Awake")]
+internal static class DisableSteamInitializationForNonSteamLaunchPatch
+{
+    private static bool Prefix(SteamManager __instance)
+    {
+        foreach (var argument in Environment.GetCommandLineArgs())
+        {
+            if (!string.Equals(argument, "--mp-nosteam", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            UnityEngine.Object.DontDestroyOnLoad(__instance.gameObject);
+            SteamManager.instance = __instance;
+            Plugin.LogInfo("Non-Steam launch: skipped Steam API initialization.");
+            return false;
+        }
+
+        return true;
+    }
+}
+
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.StartLiquidTransfer))]
 internal static class StartLiquidTransferPatch
 {

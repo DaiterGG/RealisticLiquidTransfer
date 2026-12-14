@@ -40,6 +40,7 @@ $profileName = if ($HostClient) {
 $gameProcessId = $null
 $hostProcessId = $null
 $clientProcessId = $null
+$clientGameRoot = $null
 $hostScenarioLogPath = $null
 $clientScenarioLogPath = $null
 $scenarioRunLogRoot = Join-Path (Split-Path -Parent $gameSettingsPath) 'InGameTestRecorder\Runs'
@@ -161,14 +162,44 @@ function Find-ScenarioRunLog {
         Select-Object -First 1
 }
 
+function Initialize-ClientGameRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$DestinationPath
+    )
+
+    New-Item -ItemType Directory -Path $DestinationPath | Out-Null
+    Get-ChildItem -LiteralPath $gameRoot -File -Force |
+        Where-Object { $_.Name -ne 'steam_appid.txt' -and $_.Name -notlike 'preloader_*.log' } |
+        Copy-Item -Destination $DestinationPath
+    Copy-Item -LiteralPath (Join-Path $gameRoot 'BepInEx') -Destination $DestinationPath -Recurse
+
+    foreach ($directoryName in @('CasualtiesUnknown_Data', 'MonoBleedingEdge')) {
+        New-Item `
+            -ItemType Junction `
+            -Path (Join-Path $DestinationPath $directoryName) `
+            -Target (Join-Path $gameRoot $directoryName) | Out-Null
+    }
+}
+
 function Copy-HostClientLogs {
     if (-not $runLogDirectory) {
         return
     }
 
     foreach ($entry in @(
-        @{ Role = 'host'; ProcessId = $hostProcessId; ScenarioLog = $hostScenarioLogPath }
-        @{ Role = 'client'; ProcessId = $clientProcessId; ScenarioLog = $clientScenarioLogPath }
+        @{
+            Role = 'host'
+            ProcessId = $hostProcessId
+            ScenarioLog = $hostScenarioLogPath
+            DebugLogRoot = $debugLogRoot
+        }
+        @{
+            Role = 'client'
+            ProcessId = $clientProcessId
+            ScenarioLog = $clientScenarioLogPath
+            DebugLogRoot = Join-Path $clientGameRoot 'BepInEx\LogOutput'
+        }
     )) {
         if (-not $entry.ProcessId) {
             continue
@@ -179,7 +210,7 @@ function Copy-HostClientLogs {
         }
 
         $liquidLog = Get-ChildItem `
-            -LiteralPath $debugLogRoot `
+            -LiteralPath $entry.DebugLogRoot `
             -Filter "RealisticLiquidTransfer-debug-$($entry.ProcessId)-*.log" `
             -File `
             -ErrorAction SilentlyContinue |
@@ -259,6 +290,8 @@ try {
         New-Item -ItemType Directory -Path $runLogDirectory -Force | Out-Null
 
         $hostUnityLogPath = Join-Path $runLogDirectory 'host-unity.log'
+        $clientGameRoot = Join-Path $runLogDirectory 'client-game'
+        Initialize-ClientGameRoot -DestinationPath $clientGameRoot
         $hostArguments = @(
             '-screen-fullscreen', '0',
             '-screen-width', '640',
@@ -267,7 +300,7 @@ try {
             '-logFile', $hostUnityLogPath,
             '--mp-ip-port', '127.0.0.1:7790',
             '--mp-setname', 'RLT_Host',
-            '--mp-setrule', 'AllowJoinWhileInGame', '1',
+            '--mp-setrule', 'LateJoinAllowed', '1',
             '--mp-starthost',
             '--mp-immidiate-start',
             '--mp-setstarttutorial',
@@ -295,11 +328,13 @@ try {
             '-logFile', $clientUnityLogPath,
             '--mp-ip-port', '127.0.0.1:7790',
             '--mp-setname', 'RLT_Client',
+            '--mp-immidiate-start',
+            '--mp-setstarttutorial',
             '--mp-startclient',
             '--mp-nosteam',
             '--mp-verbose')
         $clientLauncherParameters = @{
-            GamePath = $gameRoot
+            GamePath = $clientGameRoot
             PassThru = $true
             GameArguments = $clientArguments
         }
@@ -514,6 +549,47 @@ try {
         } catch {
             $cleanupErrors.Add("Could not capture host/client run logs: $($_.Exception.Message)")
         }
+    }
+
+    if ($clientGameRoot -and $gameExited -and (Test-Path -LiteralPath $clientGameRoot -PathType Container)) {
+        try {
+            foreach ($directoryName in @('CasualtiesUnknown_Data', 'MonoBleedingEdge')) {
+                $linkedDirectory = Join-Path $clientGameRoot $directoryName
+                if (-not (Test-Path -LiteralPath $linkedDirectory -PathType Container)) {
+                    continue
+                }
+
+                $linkedItem = Get-Item -LiteralPath $linkedDirectory -Force
+                if (($linkedItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+                    throw "Refusing to remove non-link client directory '$linkedDirectory'."
+                }
+
+                [System.IO.Directory]::Delete($linkedDirectory, $false)
+            }
+
+            $clientRootRemoved = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                try {
+                    Remove-Item -LiteralPath $clientGameRoot -Recurse -Force -ErrorAction Stop
+                    $clientRootRemoved = $true
+                    break
+                } catch {
+                    if ($attempt -eq 29) {
+                        throw
+                    }
+
+                    Start-Sleep -Seconds 1
+                }
+            }
+
+            if (-not $clientRootRemoved) {
+                throw "Temporary client game root '$clientGameRoot' could not be removed."
+            }
+        } catch {
+            $cleanupErrors.Add("Could not remove the temporary client game root '$clientGameRoot': $($_.Exception.Message)")
+        }
+    } elseif ($clientGameRoot -and -not $gameExited) {
+        $cleanupErrors.Add("Temporary client game root was retained because a game process may still be using it: '$clientGameRoot'.")
     }
 
     if ($backupRoot -and $installationModified -and $gameExited) {

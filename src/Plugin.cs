@@ -24,14 +24,24 @@ public sealed class Plugin : BaseUnityPlugin
 
     private Harmony _harmony;
     private float nextMultiplayerBridgeCheck;
+    private BackgroundExecutionGuard _backgroundExecutionGuard;
+    private bool _nonSteamLaunch;
 
     private void Awake()
     {
         instance = this;
+        _nonSteamLaunch = IsNonSteamLaunch();
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         LogSource = Logger;
 #endif
         DebugLog.Initialize(Logger);
+        if (_nonSteamLaunch)
+        {
+            UnityEngine.Application.runInBackground = true;
+            _backgroundExecutionGuard = gameObject.AddComponent<BackgroundExecutionGuard>();
+            _backgroundExecutionGuard.EnabledForLaunch = true;
+            DebugLog.Write("Non-Steam launch: background execution enabled.");
+        }
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         TogetherCompatibility.LogSetupStatus();
 #endif
@@ -79,6 +89,11 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        if (_backgroundExecutionGuard)
+        {
+            _backgroundExecutionGuard.EnabledForLaunch = false;
+        }
+
         if (MinigameBase.main && MinigameBase.main.currentMinigame is LiquidTransferMinigame)
         {
             MinigameBase.main.EndMinigame();
@@ -95,6 +110,19 @@ public sealed class Plugin : BaseUnityPlugin
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         LogSource = null;
 #endif
+    }
+
+    internal static bool IsNonSteamLaunch()
+    {
+        foreach (var argument in System.Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(argument, "--mp-nosteam", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static void ReportNetworkWarning(string message)
@@ -148,5 +176,35 @@ public sealed class Plugin : BaseUnityPlugin
 #if LIQUID_TRANSFER_DEBUG_LOGGING
         LogSource?.LogError(message);
 #endif
+    }
+}
+
+[UnityEngine.DefaultExecutionOrder(32000)]
+internal sealed class BackgroundExecutionGuard : UnityEngine.MonoBehaviour
+{
+    internal bool EnabledForLaunch { get; set; }
+
+    private void LateUpdate()
+    {
+        if (EnabledForLaunch && !UnityEngine.Application.runInBackground)
+        {
+            UnityEngine.Application.runInBackground = true;
+        }
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (EnabledForLaunch)
+        {
+            UnityEngine.Application.runInBackground = true;
+        }
+    }
+
+    private void OnApplicationPause(bool isPaused)
+    {
+        if (EnabledForLaunch)
+        {
+            UnityEngine.Application.runInBackground = true;
+        }
     }
 }
