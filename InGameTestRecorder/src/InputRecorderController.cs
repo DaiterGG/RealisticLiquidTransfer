@@ -61,6 +61,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForGlowfruitCraftVerified = 29;
     private const int PrepareGroundGlowfruitDeletionLoadout = 30;
     private const int DeleteGroundGlowfruit = 31;
+    private const int WaitForGroundGlowfruitDeletionLoadout = 32;
+    private const int WaitForGroundGlowfruitDeleted = 33;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -1057,6 +1059,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                     || inputEvent.type == WaitForNonSteamMultiplayerPair
                     || inputEvent.type == WaitForNonSteamClientLateJoin
                     || inputEvent.type == WaitForGlowfruitCraftLoadout
+                    || inputEvent.type == WaitForGroundGlowfruitDeletionLoadout
+                    || inputEvent.type == WaitForGroundGlowfruitDeleted
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForGlowfruitCraftVerified
                         ? GlowfruitCraftVerificationTimeoutMilliseconds
@@ -1488,17 +1492,99 @@ internal sealed class InputRecorderController : MonoBehaviour
         if (!IsLiquidTransferMinigameOpen()
             || verification == null
             || !verification.ExpectDeletedFruitWithoutCraft
-            || verification.InitialFruits.Count != 1
-            || !verification.InitialFruits[0])
+            || verification.InitialFruits.Count != 1)
         {
             error = "the ground-fruit deletion scenario or its minigame state is unavailable.";
             return false;
         }
 
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var multiplayerRunning = netType != null && GetStaticBoolean(netType, "IsRunning");
+        if (multiplayerRunning && !GetStaticBoolean(netType, "IsHost"))
+        {
+            const string clientMessage =
+                "Client left the ground-fruit deletion to the host authority.";
+            logger.LogInfo(clientMessage);
+            WritePlaybackRunLog(clientMessage);
+            error = null;
+            return true;
+        }
+
         var fruit = verification.InitialFruits[0];
-        UnityEngine.Object.Destroy(fruit.gameObject);
+        if (!fruit)
+        {
+            error = "the ground Glowplant fruit is unavailable for deletion.";
+            return false;
+        }
+
+        if (multiplayerRunning)
+        {
+            var registryType = netType.Assembly.GetType(
+                "Together.NetObjectRegistry",
+                throwOnError: false);
+            var registerMethod = registryType?.GetMethod(
+                "Server_EnsureItemIsNetworkRegistered",
+                BindingFlags.Public | BindingFlags.Static);
+            if (registerMethod == null)
+            {
+                error = "Together's host item-registration API is unavailable.";
+                return false;
+            }
+
+            object syncInfo;
+            try
+            {
+                syncInfo = registerMethod.Invoke(null, new object[] { fruit.gameObject });
+            }
+            catch (TargetInvocationException exception)
+            {
+                error = $"the host could not register the ground fruit for authoritative deletion: "
+                    + $"{exception.InnerException?.Message ?? exception.Message}";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = $"the host could not register the ground fruit for authoritative deletion: "
+                    + $"{exception.Message}";
+                return false;
+            }
+
+            var destroyMethod = syncInfo?.GetType().GetMethod(
+                "Destroy",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (syncInfo == null || destroyMethod == null)
+            {
+                error = "Together did not provide an authoritative destroy operation for the ground fruit.";
+                return false;
+            }
+
+            try
+            {
+                destroyMethod.Invoke(syncInfo, null);
+            }
+            catch (TargetInvocationException exception)
+            {
+                error = $"the host could not delete the ground fruit authoritatively: "
+                    + $"{exception.InnerException?.Message ?? exception.Message}";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = $"the host could not delete the ground fruit authoritatively: {exception.Message}";
+                return false;
+            }
+        }
+        else
+        {
+            UnityEngine.Object.Destroy(fruit.gameObject);
+        }
+
         verification.GroundFruitDeleted = true;
-        const string message = "Scenario deleted the ground Glowplant fruit after the minigame opened.";
+        var message = multiplayerRunning
+            ? "Scenario host requested authoritative deletion of the shared ground Glowplant fruit."
+            : "Scenario deleted the ground Glowplant fruit after the minigame opened.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -2247,10 +2333,11 @@ internal sealed class InputRecorderController : MonoBehaviour
         var netType = AppDomain.CurrentDomain.GetAssemblies()
             .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
             .FirstOrDefault(type => type != null);
+        var multiplayerRunning = netType != null && GetStaticBoolean(netType, "IsRunning");
         if (!world || world.generatingWorld || !world.worldExists || !player || !player.body
-            || (netType != null && GetStaticBoolean(netType, "IsRunning")))
+            || (multiplayerRunning && GetStaticBoolean(netType, "IsRunningSteam")))
         {
-            error = "the single-player tutorial is not ready for the ground-fruit deletion loadout.";
+            error = "the local tutorial or non-Steam multiplayer session is not ready for the ground-fruit loadout.";
             return false;
         }
 
@@ -2268,9 +2355,65 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (multiplayerRunning && !GetStaticBoolean(netType, "IsHost"))
+        {
+            groundGlowfruitDeletionLoadoutPrepared = true;
+            const string clientMessage =
+                "Client is waiting for the host to prepare the shared ground fruit and both Biochem bottles.";
+            logger.LogInfo(clientMessage);
+            WritePlaybackRunLog(clientMessage);
+            error = null;
+            return true;
+        }
+
         try
         {
-            if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
+            if (multiplayerRunning)
+            {
+                if (!tutorial)
+                {
+                    error = "the host tutorial handler is unavailable for multiplayer loadout setup.";
+                    return false;
+                }
+
+                var multiplayerPlayerType = netType.Assembly.GetType(
+                    "Together.ScavPlayer",
+                    throwOnError: false);
+                var allPlayersProperty = multiplayerPlayerType?.GetProperty(
+                    "AllPlayers",
+                    BindingFlags.Public | BindingFlags.Static);
+                if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
+                {
+                    error = "the connected player list is unavailable for multiplayer loadout setup.";
+                    return false;
+                }
+
+                var preparedCount = 0;
+                foreach (var multiplayerPlayer in players)
+                {
+                    var playerBody = GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer);
+                    if (!playerBody
+                        || prepareMethod.Invoke(
+                            null,
+                            new object[] { tutorial, playerBody, preparedCount == 0 }) is not bool prepared
+                        || !prepared)
+                    {
+                        error = "the host could not prepare the shared fruit and both player containers.";
+                        return false;
+                    }
+
+                    preparedCount++;
+                }
+
+                if (preparedCount != 2)
+                {
+                    error = $"expected two multiplayer players for the loadout, found {preparedCount}.";
+                    return false;
+                }
+            }
+            else if (prepareMethod.Invoke(
+                    null,
+                    new object[] { tutorial, player.body, true }) is not bool prepared
                 || !prepared)
             {
                 error = "the player could not prepare the ground fruit and Biochem container.";
@@ -2303,8 +2446,9 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         groundGlowfruitDeletionLoadoutPrepared = true;
-        const string message =
-            "Scenario verified one ground Glowplant fruit and a container with 1 mL Biochem.";
+        var message = multiplayerRunning
+            ? "Scenario host prepared one shared ground Glowplant fruit and 1 mL Biochem for both players."
+            : "Scenario verified one ground Glowplant fruit and a container with 1 mL Biochem.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -2574,12 +2718,24 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && GetStaticBoolean(netType, "IsRunning")
                 && !GetStaticBoolean(netType, "IsRunningSteam")
                 && (GetStaticBoolean(netType, "IsHost")
-                    || GetStaticBoolean(lateJoinType, "LateJoinPicking"));
+                    || GetStaticBoolean(lateJoinType, "Waiting")
+                    || IsNonSteamClientGameplayReady(netType));
         }
 
         if (conditionType == WaitForGlowfruitCraftLoadout)
         {
             return HasGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null);
+        }
+
+        if (conditionType == WaitForGroundGlowfruitDeletionLoadout)
+        {
+            return HasGroundGlowfruitDeletionLoadout(
+                PlayerCamera.main ? PlayerCamera.main.body : null);
+        }
+
+        if (conditionType == WaitForGroundGlowfruitDeleted)
+        {
+            return IsGroundGlowfruitDeletionComplete();
         }
 
         if (conditionType == WaitForInventoryOpen)
@@ -2617,6 +2773,18 @@ internal sealed class InputRecorderController : MonoBehaviour
             MinigameBase.main.currentMinigame.GetType().Name,
             LiquidTransferMinigameTypeName,
             StringComparison.Ordinal);
+
+    private static bool IsNonSteamClientGameplayReady(Type netType)
+    {
+        var world = WorldGeneration.world;
+        var player = PlayerCamera.main;
+        return !GetStaticBoolean(netType, "IsHost")
+            && world
+            && world.worldExists
+            && !world.generatingWorld
+            && player
+            && player.body;
+    }
 
     private static Body GetMultiplayerPlayerBody(Type playerType, object multiplayerPlayer)
     {
@@ -2677,12 +2845,40 @@ internal sealed class InputRecorderController : MonoBehaviour
         return fruitCount == 1 && bottleCount == 1 && biochemBottleCount == 1;
     }
 
+    private static bool HasGroundGlowfruitDeletionLoadout(Body body)
+    {
+        return body
+            && GetNearbyGroundGlowfruitItems(body).Count == 1
+            && GetGlowfruitItems(body).Count == 0
+            && Mathf.Abs(
+                GetGlowfruitVerificationContainers(body)
+                    .Sum(GetBiochemAmount) - 1f)
+                <= GlowfruitCraftAmountTolerance;
+    }
+
+    private bool IsGroundGlowfruitDeletionComplete()
+    {
+        var verification = glowfruitCraftVerification;
+        if (verification == null
+            || !verification.ExpectDeletedFruitWithoutCraft
+            || verification.InitialFruits.Count != 1
+            || verification.InitialFruits.Any(item => item))
+        {
+            return false;
+        }
+
+        verification.GroundFruitDeleted = true;
+        return true;
+    }
+
     private static bool IsWaitCondition(int conditionType) =>
         conditionType == WaitForBasicTutorial
         || conditionType == WaitForNonSteamHostGameplay
         || conditionType == WaitForNonSteamMultiplayerPair
         || conditionType == WaitForNonSteamClientLateJoin
         || conditionType == WaitForGlowfruitCraftLoadout
+        || conditionType == WaitForGroundGlowfruitDeletionLoadout
+        || conditionType == WaitForGroundGlowfruitDeleted
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
@@ -2696,8 +2892,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBasicTutorial: return "Basic Training";
             case WaitForNonSteamHostGameplay: return "non-Steam host gameplay";
             case WaitForNonSteamMultiplayerPair: return "non-Steam host/client gameplay";
-            case WaitForNonSteamClientLateJoin: return "client late-join character selection";
+            case WaitForNonSteamClientLateJoin: return "client join readiness";
             case WaitForGlowfruitCraftLoadout: return "Glowfruit craft loadout";
+            case WaitForGroundGlowfruitDeletionLoadout: return "ground Glowfruit deletion loadout";
+            case WaitForGroundGlowfruitDeleted: return "host-authoritative Glowplant fruit deletion";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
@@ -2717,9 +2915,13 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair:
                 return "Scenario verified the non-Steam host/client session has two players.";
             case WaitForNonSteamClientLateJoin:
-                return "Scenario verified the client late-join gate is ready or the host can continue.";
+                return "Scenario verified the client is at character selection or has joined gameplay.";
             case WaitForGlowfruitCraftLoadout:
                 return "Scenario verified the local player has one Glowplant fruit and a 10 mL Biochem waterbottle.";
+            case WaitForGroundGlowfruitDeletionLoadout:
+                return "Scenario verified one ground Glowplant fruit and 1 mL Biochem for this player.";
+            case WaitForGroundGlowfruitDeleted:
+                return "Scenario verified the ground Glowplant fruit was deleted by the host.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
@@ -2743,9 +2945,13 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair:
                 return "Replay failed: the non-Steam host/client session did not reach two players before the timeout.";
             case WaitForNonSteamClientLateJoin:
-                return "Replay failed: the client did not reach the late-join character selection before the timeout.";
+                return "Replay failed: the client did not reach character selection or join gameplay before the timeout.";
             case WaitForGlowfruitCraftLoadout:
                 return "Replay failed: the host did not equip the local player's Glowfruit craft loadout before the timeout.";
+            case WaitForGroundGlowfruitDeletionLoadout:
+                return "Replay failed: the host did not prepare the ground fruit and 1 mL Biochem bottle before the timeout.";
+            case WaitForGroundGlowfruitDeleted:
+                return "Replay failed: the host's Glowplant fruit deletion did not reach this player before the timeout.";
             case WaitForInventoryOpen:
                 return "Replay failed: inventory did not open before the timeout.";
             case WaitForCraftingOpen:
@@ -2772,21 +2978,29 @@ internal sealed class InputRecorderController : MonoBehaviour
             || !GetStaticBoolean(netType, "IsRunning")
             || GetStaticBoolean(netType, "IsRunningSteam"))
         {
-            error = "the non-Steam client is not at the late-join character selection.";
+            error = "the non-Steam client is not at character selection.";
             return false;
         }
 
         if (GetStaticBoolean(netType, "IsHost"))
         {
-            logger.LogInfo("Scenario host skipped the client's late-join confirmation.");
-            WritePlaybackRunLog("Host skipped the client's late-join confirmation.");
+            logger.LogInfo("Scenario host skipped the client's character-selection confirmation.");
+            WritePlaybackRunLog("Host skipped the client's character-selection confirmation.");
             error = null;
             return true;
         }
 
-        if (!GetStaticBoolean(lateJoinType, "LateJoinPicking"))
+        if (!GetStaticBoolean(lateJoinType, "Waiting"))
         {
-            error = "the non-Steam client is not at the late-join character selection.";
+            if (IsNonSteamClientGameplayReady(netType))
+            {
+                logger.LogInfo("Scenario client already joined the active game.");
+                WritePlaybackRunLog("Client already joined the active game.");
+                error = null;
+                return true;
+            }
+
+            error = "the non-Steam client is not at character selection or in the active game.";
             return false;
         }
 
@@ -2798,7 +3012,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             null);
         if (setReadyMethod == null)
         {
-            error = "Together's late-join confirmation method is unavailable.";
+            error = "Together's character-selection confirmation method is unavailable.";
             return false;
         }
 
@@ -2817,8 +3031,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        logger.LogInfo("Scenario confirmed the client's selected character to join the running host game.");
-        WritePlaybackRunLog("Client confirmed its character for the host's running game.");
+        logger.LogInfo("Scenario confirmed the client's character selection.");
+        WritePlaybackRunLog("Client confirmed its character selection.");
         error = null;
         return true;
     }
@@ -3050,6 +3264,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForNonSteamClientLateJoin
                 && inputEvent.type != JoinNonSteamClientLateJoin
                 && inputEvent.type != WaitForGlowfruitCraftLoadout
+                && inputEvent.type != WaitForGroundGlowfruitDeletionLoadout
+                && inputEvent.type != WaitForGroundGlowfruitDeleted
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
@@ -3329,6 +3545,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair:
             case WaitForNonSteamClientLateJoin:
             case WaitForGlowfruitCraftLoadout:
+            case WaitForGroundGlowfruitDeletionLoadout:
+            case WaitForGroundGlowfruitDeleted:
             case JoinNonSteamClientLateJoin:
             case WaitForInventoryOpen:
             case WaitForCraftingOpen:
@@ -3425,6 +3643,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamClientLateJoin: return "wait-nonsteam-client-late-join";
             case JoinNonSteamClientLateJoin: return "join-nonsteam-client-late-join";
             case WaitForGlowfruitCraftLoadout: return "wait-glowfruit-craft-loadout";
+            case WaitForGroundGlowfruitDeletionLoadout: return "wait-ground-glowfruit-deletion-loadout";
+            case WaitForGroundGlowfruitDeleted: return "wait-ground-glowfruit-deleted";
             case OpenInventory: return "open-inventory";
             case WaitForCraftingOpen: return "wait-crafting-open";
             case OpenCrafting: return "open-crafting";
@@ -3463,6 +3683,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-nonsteam-client-late-join": type = WaitForNonSteamClientLateJoin; return true;
             case "join-nonsteam-client-late-join": type = JoinNonSteamClientLateJoin; return true;
             case "wait-glowfruit-craft-loadout": type = WaitForGlowfruitCraftLoadout; return true;
+            case "wait-ground-glowfruit-deletion-loadout":
+                type = WaitForGroundGlowfruitDeletionLoadout;
+                return true;
+            case "wait-ground-glowfruit-deleted": type = WaitForGroundGlowfruitDeleted; return true;
             case "wait-inventory-open": type = WaitForInventoryOpen; return true;
             case "open-inventory": type = OpenInventory; return true;
             case "wait-crafting-open": type = WaitForCraftingOpen; return true;

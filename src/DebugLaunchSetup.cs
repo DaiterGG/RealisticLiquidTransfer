@@ -320,7 +320,8 @@ internal static class DebugLaunchTutorialPatch
 
     internal static bool PrepareGroundGlowfruitDeletionLoadout(
         TutorialHandler tutorialHandler,
-        Body body)
+        Body body,
+        bool createGroundFruit)
     {
         if (!SelectBasicTrainingCourse(tutorialHandler) || !body)
         {
@@ -349,9 +350,7 @@ internal static class DebugLaunchTutorialPatch
                 && container.stack[0] != null
                 && string.Equals(container.stack[0].liquidId, "biochem", StringComparison.Ordinal))
             {
-                Plugin.LogError(
-                    "Debug scenario: the ground-fruit deletion loadout requires no existing Biochem container.");
-                return false;
+                container.DrainAll();
             }
         }
 
@@ -366,47 +365,50 @@ internal static class DebugLaunchTutorialPatch
             return false;
         }
 
-        var prefab = Resources.Load<GameObject>("glowplantfruit");
-        if (!prefab)
+        if (createGroundFruit)
         {
-            Plugin.LogError("Debug scenario: the Glowplant fruit prefab was not found.");
-            return false;
-        }
+            var prefab = Resources.Load<GameObject>("glowplantfruit");
+            if (!prefab)
+            {
+                Plugin.LogError("Debug scenario: the Glowplant fruit prefab was not found.");
+                return false;
+            }
 
-        var instance = Object.Instantiate(
-            prefab,
-            body.transform.position + Vector3.right,
-            Quaternion.identity);
-        var fruit = instance.GetComponent<Item>();
-        if (!fruit)
-        {
-            Object.Destroy(instance);
-            Plugin.LogError("Debug scenario: the Glowplant fruit prefab has no Item component.");
-            return false;
-        }
+            var instance = Object.Instantiate(
+                prefab,
+                body.transform.position + Vector3.right,
+                Quaternion.identity);
+            var fruit = instance.GetComponent<Item>();
+            if (!fruit)
+            {
+                Object.Destroy(instance);
+                Plugin.LogError("Debug scenario: the Glowplant fruit prefab has no Item component.");
+                return false;
+            }
 
-        var slotIndex = FindEmptySlot(body, fruit.Stats.onlyHoldInHands);
-        if (slotIndex < 0)
-        {
-            Object.Destroy(instance);
-            Plugin.LogError("Debug scenario: no inventory slot is available to place the fruit on the ground.");
-            return false;
-        }
+            var slotIndex = FindEmptySlot(body, fruit.Stats.onlyHoldInHands);
+            if (slotIndex < 0)
+            {
+                Object.Destroy(instance);
+                Plugin.LogError("Debug scenario: no inventory slot is available to place the fruit on the ground.");
+                return false;
+            }
 
-        body.PickUpItem(fruit, slotIndex, force: true);
-        if (body.GetItem(slotIndex) != fruit)
-        {
-            Object.Destroy(instance);
-            Plugin.LogError("Debug scenario: could not prepare the Glowplant fruit.");
-            return false;
-        }
+            body.PickUpItem(fruit, slotIndex, force: true);
+            if (body.GetItem(slotIndex) != fruit)
+            {
+                Object.Destroy(instance);
+                Plugin.LogError("Debug scenario: could not prepare the Glowplant fruit.");
+                return false;
+            }
 
-        body.DropItem(fruit);
-        fruit.transform.position = body.transform.position + Vector3.right;
-        if (fruit.rb)
-        {
-            fruit.rb.velocity = Vector2.zero;
-            fruit.rb.angularVelocity = 0f;
+            body.DropItem(fruit);
+            fruit.transform.position = body.transform.position + Vector3.right;
+            if (fruit.rb)
+            {
+                fruit.rb.velocity = Vector2.zero;
+                fruit.rb.angularVelocity = 0f;
+            }
         }
 
         if (body.skills != null)
@@ -415,8 +417,9 @@ internal static class DebugLaunchTutorialPatch
             body.skills.UpdateExpBoundaries();
         }
 
-        Plugin.LogInfo(
-            "Debug scenario: placed one Glowplant fruit on the ground and equipped a waterbottle with 1 mL Biochem.");
+        Plugin.LogInfo(createGroundFruit
+            ? "Debug scenario: placed one Glowplant fruit on the ground and equipped a waterbottle with 1 mL Biochem."
+            : "Debug scenario: equipped a waterbottle with 1 mL Biochem.");
         return true;
     }
 

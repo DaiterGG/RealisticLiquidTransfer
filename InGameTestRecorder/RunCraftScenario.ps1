@@ -5,6 +5,7 @@ param(
     [string]$ScenarioName = 'tutorial-craft-glowfruit-biochem',
     [switch]$NonSteamHost,
     [switch]$HostClient,
+    [switch]$ExpectedNoCraft,
     [switch]$TutorialMultiGlowfruit,
     [switch]$TutorialGroundGlowfruitDeletion,
     [switch]$DisableQoL,
@@ -67,6 +68,9 @@ if ($TutorialMultiGlowfruit -and ($NonSteamHost -or $HostClient)) {
 if ($TutorialGroundGlowfruitDeletion -and
     ($NonSteamHost -or $HostClient -or $TutorialMultiGlowfruit)) {
     throw 'The local ground-fruit deletion scenario cannot be combined with other launch modes.'
+}
+if ($ExpectedNoCraft -and -not $HostClient) {
+    throw 'ExpectedNoCraft can only be used with the host/client runner.'
 }
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
@@ -444,7 +448,13 @@ try {
                         $clientPassObservedAt = [System.DateTime]::UtcNow
                     }
 
-                    if (Test-GlowfruitCraftResult `
+                    if ($ExpectedNoCraft) {
+                        if ($entry.Role -eq 'host') {
+                            $hostResult = 'completed'
+                        } else {
+                            $clientResult = 'completed'
+                        }
+                    } elseif (Test-GlowfruitCraftResult `
                             -ProcessId $entry.ProcessId `
                             -LogRoot $entry.LiquidLogRoot `
                             -ExpectedRoute $entry.LiquidRoute) {

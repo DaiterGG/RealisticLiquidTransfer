@@ -84,6 +84,14 @@ To verify that deleting a ground Glowplant fruit after the minigame opens preven
 
 This single-player scenario starts with one ground fruit and a waterbottle containing 1 mL of Biochem, deletes the fruit after opening the minigame, then runs the full source sequence. It requires some liquid to be retained by the minigame simulation while verifying that the bottle stays at 1 mL and no new crafting container appears.
 
+Run the same deletion scenario for both a non-Steam host and client:
+
+```powershell
+& .\InGameTestRecorder\RunNonSteamHostClientGroundGlowfruitDeletionScenario.ps1
+```
+
+Both players open the minigame for the same synchronized ground fruit and each has a 1 mL Biochem bottle. The host deletes the shared fruit through Together's authoritative item-sync destroy operation; the client waits for that deletion to arrive. Both finish their minigame source and verify their bottles remain unchanged with no new output container.
+
 To launch a local host and client together and have each craft with the same test loadout, use:
 
 ```powershell
