@@ -73,6 +73,22 @@ internal static class DebugLaunchMenuPatch
         return false;
     }
 
+    internal static bool IsGroundGlowfruitDeletionScenarioLaunchRequested()
+    {
+        foreach (var argument in Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(
+                argument,
+                "--rlt-ground-glowfruit-deletion",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static void ConsumeBasicTrainingSetup()
     {
         BasicTrainingSetupPending = false;
@@ -120,6 +136,12 @@ internal static class DebugLaunchTutorialPatch
         if (DebugLaunchMenuPatch.IsTutorialMultiGlowfruitScenarioLaunchRequested())
         {
             Plugin.LogInfo("Debug startup: skipped the default loadout for the local multi-fruit scenario.");
+            return;
+        }
+
+        if (DebugLaunchMenuPatch.IsGroundGlowfruitDeletionScenarioLaunchRequested())
+        {
+            Plugin.LogInfo("Debug startup: skipped the default loadout for the ground-fruit deletion scenario.");
             return;
         }
 
@@ -293,6 +315,108 @@ internal static class DebugLaunchTutorialPatch
         Plugin.LogInfo(
             $"Debug scenario: equipped {fruitCount} Glowplant fruits without a Biochem container; "
             + "set INT to 4 for full native yield.");
+        return true;
+    }
+
+    internal static bool PrepareGroundGlowfruitDeletionLoadout(
+        TutorialHandler tutorialHandler,
+        Body body)
+    {
+        if (!SelectBasicTrainingCourse(tutorialHandler) || !body)
+        {
+            Plugin.LogError("Debug scenario: could not prepare the Basic Training player.");
+            return false;
+        }
+
+        var existingItems = body.GetAllItemsThorough();
+        foreach (var item in existingItems)
+        {
+            if (!item)
+            {
+                continue;
+            }
+
+            if (string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal))
+            {
+                Plugin.LogError(
+                    "Debug scenario: the ground-fruit deletion loadout requires no existing Glowplant fruits.");
+                return false;
+            }
+
+            if (item.TryGetComponent<WaterContainerItem>(out var container)
+                && container.stack != null
+                && container.stack.Count == 1
+                && container.stack[0] != null
+                && string.Equals(container.stack[0].liquidId, "biochem", StringComparison.Ordinal))
+            {
+                Plugin.LogError(
+                    "Debug scenario: the ground-fruit deletion loadout requires no existing Biochem container.");
+                return false;
+            }
+        }
+
+        overflowItemCount = 0;
+        overflowItemNextX = float.NaN;
+        if (!GiveContainer(
+                body,
+                "waterbottle",
+                new[] { LiquidMix.WithAmount("biochem", 1f) },
+                requireInventorySlot: true))
+        {
+            return false;
+        }
+
+        var prefab = Resources.Load<GameObject>("glowplantfruit");
+        if (!prefab)
+        {
+            Plugin.LogError("Debug scenario: the Glowplant fruit prefab was not found.");
+            return false;
+        }
+
+        var instance = Object.Instantiate(
+            prefab,
+            body.transform.position + Vector3.right,
+            Quaternion.identity);
+        var fruit = instance.GetComponent<Item>();
+        if (!fruit)
+        {
+            Object.Destroy(instance);
+            Plugin.LogError("Debug scenario: the Glowplant fruit prefab has no Item component.");
+            return false;
+        }
+
+        var slotIndex = FindEmptySlot(body, fruit.Stats.onlyHoldInHands);
+        if (slotIndex < 0)
+        {
+            Object.Destroy(instance);
+            Plugin.LogError("Debug scenario: no inventory slot is available to place the fruit on the ground.");
+            return false;
+        }
+
+        body.PickUpItem(fruit, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != fruit)
+        {
+            Object.Destroy(instance);
+            Plugin.LogError("Debug scenario: could not prepare the Glowplant fruit.");
+            return false;
+        }
+
+        body.DropItem(fruit);
+        fruit.transform.position = body.transform.position + Vector3.right;
+        if (fruit.rb)
+        {
+            fruit.rb.velocity = Vector2.zero;
+            fruit.rb.angularVelocity = 0f;
+        }
+
+        if (body.skills != null)
+        {
+            body.skills.INT = 4;
+            body.skills.UpdateExpBoundaries();
+        }
+
+        Plugin.LogInfo(
+            "Debug scenario: placed one Glowplant fruit on the ground and equipped a waterbottle with 1 mL Biochem.");
         return true;
     }
 

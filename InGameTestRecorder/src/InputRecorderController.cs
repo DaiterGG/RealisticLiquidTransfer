@@ -59,6 +59,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int ArmGlowfruitCraftVerification = 27;
     private const int ClickAllGlowfruitSources = 28;
     private const int WaitForGlowfruitCraftVerified = 29;
+    private const int PrepareGroundGlowfruitDeletionLoadout = 30;
+    private const int DeleteGroundGlowfruit = 31;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -128,6 +130,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private RectTransform middleGlowfruitSource;
     private GlowfruitCraftVerification glowfruitCraftVerification;
     private bool multiGlowfruitCraftLoadoutPrepared;
+    private bool groundGlowfruitDeletionLoadoutPrepared;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -1202,11 +1205,35 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == PrepareGroundGlowfruitDeletionLoadout)
+            {
+                if (!TryPrepareGroundGlowfruitDeletionLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == ArmGlowfruitCraftVerification)
             {
                 if (!TryArmGlowfruitCraftVerification(out var verificationError))
                 {
                     StopPlayback($"Replay failed: {verificationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == DeleteGroundGlowfruit)
+            {
+                if (!TryDeleteGroundGlowfruit(out var deletionError))
+                {
+                    StopPlayback($"Replay failed: {deletionError}", true);
                     return;
                 }
 
@@ -1455,6 +1482,29 @@ internal sealed class InputRecorderController : MonoBehaviour
         return true;
     }
 
+    private bool TryDeleteGroundGlowfruit(out string error)
+    {
+        var verification = glowfruitCraftVerification;
+        if (!IsLiquidTransferMinigameOpen()
+            || verification == null
+            || !verification.ExpectDeletedFruitWithoutCraft
+            || verification.InitialFruits.Count != 1
+            || !verification.InitialFruits[0])
+        {
+            error = "the ground-fruit deletion scenario or its minigame state is unavailable.";
+            return false;
+        }
+
+        var fruit = verification.InitialFruits[0];
+        UnityEngine.Object.Destroy(fruit.gameObject);
+        verification.GroundFruitDeleted = true;
+        const string message = "Scenario deleted the ground Glowplant fruit after the minigame opened.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
     private bool ClickAllGlowfruitSourcesForTest(out string error)
     {
         if (!IsLiquidTransferMinigameOpen()
@@ -1665,6 +1715,34 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (verification.ExpectDeletedFruitWithoutCraft)
+        {
+            if (!verification.GroundFruitDeleted
+                || startedCount != 1
+                || outcomes.Length != 1
+                || totalRetained <= 0.001f)
+            {
+                error = "the deleted-fruit scenario must finish one source with some simulated liquid retained "
+                    + $"(deleted={verification.GroundFruitDeleted}, sources={startedCount}, "
+                    + $"retained={totalRetained:F3} ml).";
+                return false;
+            }
+
+            verification.ExpectedCraftCount = 0;
+            verification.TotalRetained = totalRetained;
+            verification.ExpectedFinalBiochem = verification.InitialBiochem;
+            verification.ExpectedNewContainerBiochem = 0f;
+            verification.ResultsCaptured = true;
+            logger.LogInfo(
+                $"Scenario recorded {totalRetained:F3} mL retained in the minigame; "
+                + "the deleted fruit must produce no game-side liquid.");
+            WritePlaybackRunLog(
+                $"Captured deleted-fruit outcome: simulatedRetained={totalRetained:F3} ml, "
+                + $"expectedGameBiochem={verification.ExpectedFinalBiochem:F3} ml.");
+            error = null;
+            return true;
+        }
+
         if (verification.RequireAllFruitsConsumed
             && (startedCount != verification.InitialFruits.Count
                 || totalLoss <= 0.001f
@@ -1714,8 +1792,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        var expectedRemainingFruitCount =
-            verification.InitialFruits.Count - verification.ExpectedCraftCount;
+        var expectedRemainingFruitCount = verification.ExpectDeletedFruitWithoutCraft
+            ? 0
+            : verification.InitialFruits.Count - verification.ExpectedCraftCount;
         var survivingFruitReferences = verification.InitialFruits.Count(item => item);
         var currentFruitCount = GetGlowfruitItems(verification.Body).Count;
         if (survivingFruitReferences != expectedRemainingFruitCount
@@ -1729,6 +1808,14 @@ internal sealed class InputRecorderController : MonoBehaviour
         var actualBiochem = containers.Sum(GetBiochemAmount);
         if (Mathf.Abs(actualBiochem - verification.ExpectedFinalBiochem)
             > GlowfruitCraftAmountTolerance)
+        {
+            return false;
+        }
+
+        if (verification.RequireNoNewTempContainer
+            && GetTempContainerItems(verification.Body)
+                .Any(item => !verification.InitialTempContainers.Any(
+                    initial => ReferenceEquals(initial, item))))
         {
             return false;
         }
@@ -1764,6 +1851,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             $"Scenario verified Glowfruit craft results: fruits={currentFruitCount}/"
             + $"{verification.InitialFruits.Count}, Biochem={actualBiochem:F3}/"
             + $"{verification.ExpectedFinalBiochem:F3} ml, "
+            + $"simulatedRetained={verification.TotalRetained:F3} ml, "
             + $"newTempContainerRequired={verification.RequireNewTempContainer}.");
         WritePlaybackRunLog(
             $"Verified Glowfruit craft results: fruits={currentFruitCount}/"
@@ -1811,6 +1899,35 @@ internal sealed class InputRecorderController : MonoBehaviour
                     StringComparison.Ordinal))
                 .ToList()
             : new List<Item>();
+    }
+
+    private static List<Item> GetNearbyGroundGlowfruitItems(Body body)
+    {
+        var fruits = new List<Item>();
+        if (!body)
+        {
+            return fruits;
+        }
+
+        var seenInstanceIds = new HashSet<int>();
+        var colliders = Physics2D.OverlapCircleAll(
+            body.transform.position,
+            10f,
+            LayerMask.GetMask("Item"));
+        foreach (var collider in colliders)
+        {
+            if (collider
+                && collider.TryGetComponent<Item>(out var item)
+                && string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal)
+                && !body.HoldingItem(item)
+                && body.DoPickupCheck(item, noAlerts: true)
+                && seenInstanceIds.Add(item.GetInstanceID()))
+            {
+                fruits.Add(item);
+            }
+        }
+
+        return fruits;
     }
 
     private static List<WaterContainerItem> FindEligibleBiochemOutputContainers(Body body)
@@ -2122,6 +2239,78 @@ internal sealed class InputRecorderController : MonoBehaviour
         return true;
     }
 
+    private bool TryPrepareGroundGlowfruitDeletionLoadout(out string error)
+    {
+        var world = WorldGeneration.world;
+        var tutorial = TutorialHandler.main;
+        var player = PlayerCamera.main;
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (!world || world.generatingWorld || !world.worldExists || !player || !player.body
+            || (netType != null && GetStaticBoolean(netType, "IsRunning")))
+        {
+            error = "the single-player tutorial is not ready for the ground-fruit deletion loadout.";
+            return false;
+        }
+
+        var setupType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.DebugLaunchTutorialPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var prepareMethod = setupType?.GetMethod(
+            "PrepareGroundGlowfruitDeletionLoadout",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        if (prepareMethod == null)
+        {
+            error = "the ground-fruit deletion loadout helper is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (prepareMethod.Invoke(null, new object[] { tutorial, player.body }) is not bool prepared
+                || !prepared)
+            {
+                error = "the player could not prepare the ground fruit and Biochem container.";
+                return false;
+            }
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the ground-fruit loadout setup failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the ground-fruit loadout setup failed: {exception.Message}";
+            return false;
+        }
+
+        var groundFruits = GetNearbyGroundGlowfruitItems(player.body);
+        var biochem = GetGlowfruitVerificationContainers(player.body)
+            .Sum(GetBiochemAmount);
+        if (groundFruits.Count != 1
+            || GetGlowfruitItems(player.body).Count != 0
+            || Mathf.Abs(biochem - 1f) > GlowfruitCraftAmountTolerance)
+        {
+            error = $"the ground-fruit loadout was not exact "
+                + $"(groundFruits={groundFruits.Count}, heldFruits={GetGlowfruitItems(player.body).Count}, "
+                + $"Biochem={biochem:F3} ml).";
+            return false;
+        }
+
+        groundGlowfruitDeletionLoadoutPrepared = true;
+        const string message =
+            "Scenario verified one ground Glowplant fruit and a container with 1 mL Biochem.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
     private bool TryArmGlowfruitCraftVerification(out string error)
     {
         var player = PlayerCamera.main;
@@ -2132,8 +2321,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        var fruits = GetGlowfruitItems(body);
+        var fruits = groundGlowfruitDeletionLoadoutPrepared
+            ? GetNearbyGroundGlowfruitItems(body)
+            : GetGlowfruitItems(body);
         if (fruits.Count == 0
+            || (groundGlowfruitDeletionLoadoutPrepared && fruits.Count != 1)
             || (multiGlowfruitCraftLoadoutPrepared
                 && fruits.Count != MultiGlowfruitCraftFruitCount))
         {
@@ -2153,7 +2345,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             InitialBiochem = GetGlowfruitVerificationContainers(body)
                 .Sum(container => GetBiochemAmount(container)),
             RequireAllFruitsConsumed = multiGlowfruitCraftLoadoutPrepared,
-            RequireNewTempContainer = FindEligibleBiochemOutputContainers(body).Count == 0
+            RequireNewTempContainer = FindEligibleBiochemOutputContainers(body).Count == 0,
+            ExpectDeletedFruitWithoutCraft = groundGlowfruitDeletionLoadoutPrepared,
+            RequireNoNewTempContainer = groundGlowfruitDeletionLoadoutPrepared
         };
         verification.InitialFruits.AddRange(fruits);
         verification.InitialTempContainers.AddRange(GetTempContainerItems(body));
@@ -2166,6 +2360,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             $"Armed Glowfruit craft assertions: fruits={fruits.Count}, "
             + $"initialBiochem={verification.InitialBiochem:F3} ml.");
         multiGlowfruitCraftLoadoutPrepared = false;
+        groundGlowfruitDeletionLoadoutPrepared = false;
         error = null;
         return true;
     }
@@ -2870,8 +3065,10 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != FinishLiquidTransferMinigame
                 && inputEvent.type != PrepareGlowfruitCraftLoadout
                 && inputEvent.type != PrepareMultiGlowfruitCraftLoadout
+                && inputEvent.type != PrepareGroundGlowfruitDeletionLoadout
                 && inputEvent.type != ArmGlowfruitCraftVerification
                 && inputEvent.type != ClickAllGlowfruitSources
+                && inputEvent.type != DeleteGroundGlowfruit
                 && inputEvent.type != WaitForGlowfruitCraftVerified
                 && inputEvent.type != ExitGame)
             {
@@ -3146,8 +3343,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case FinishLiquidTransferMinigame:
             case PrepareGlowfruitCraftLoadout:
             case PrepareMultiGlowfruitCraftLoadout:
+            case PrepareGroundGlowfruitDeletionLoadout:
             case ArmGlowfruitCraftVerification:
             case ClickAllGlowfruitSources:
+            case DeleteGroundGlowfruit:
             case WaitForGlowfruitCraftVerified:
             case CaptureScreen:
             case MinimizeWindow:
@@ -3236,8 +3435,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case ClickMiddleGlowfruit: return "click-middle-glowfruit";
             case PrepareMultiGlowfruitCraftLoadout: return "prepare-multi-glowfruit-craft-loadout";
+            case PrepareGroundGlowfruitDeletionLoadout: return "prepare-ground-glowfruit-deletion-loadout";
             case ArmGlowfruitCraftVerification: return "arm-glowfruit-craft-verification";
             case ClickAllGlowfruitSources: return "click-all-glowfruit-sources";
+            case DeleteGroundGlowfruit: return "delete-ground-glowfruit";
             case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case CaptureScreen: return "capture-screen";
@@ -3273,8 +3474,12 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
             case "prepare-multi-glowfruit-craft-loadout": type = PrepareMultiGlowfruitCraftLoadout; return true;
+            case "prepare-ground-glowfruit-deletion-loadout":
+                type = PrepareGroundGlowfruitDeletionLoadout;
+                return true;
             case "arm-glowfruit-craft-verification": type = ArmGlowfruitCraftVerification; return true;
             case "click-all-glowfruit-sources": type = ClickAllGlowfruitSources; return true;
+            case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
             case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
@@ -3460,6 +3665,9 @@ internal sealed class InputRecorderController : MonoBehaviour
         internal float TotalRetained;
         internal bool RequireAllFruitsConsumed;
         internal bool RequireNewTempContainer;
+        internal bool ExpectDeletedFruitWithoutCraft;
+        internal bool RequireNoNewTempContainer;
+        internal bool GroundFruitDeleted;
         internal bool ResultsCaptured;
         internal float NextResultPollTime;
     }

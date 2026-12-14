@@ -76,6 +76,14 @@ For the equivalent single-player Basic Training run, without starting a multipla
 
 The local tutorial scenario prepares the same three-fruit, no-Biochem loadout, runs the same minigame actions, and checks all fruits and the newly created Biochem container after exit.
 
+To verify that deleting a ground Glowplant fruit after the minigame opens prevents the simulated liquid from becoming game inventory:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialGroundGlowfruitDeletionScenario.ps1
+```
+
+This single-player scenario starts with one ground fruit and a waterbottle containing 1 mL of Biochem, deletes the fruit after opening the minigame, then runs the full source sequence. It requires some liquid to be retained by the minigame simulation while verifying that the bottle stays at 1 mL and no new crafting container appears.
+
 To launch a local host and client together and have each craft with the same test loadout, use:
 
 ```powershell

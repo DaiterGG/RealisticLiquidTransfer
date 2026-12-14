@@ -6,6 +6,7 @@ param(
     [switch]$NonSteamHost,
     [switch]$HostClient,
     [switch]$TutorialMultiGlowfruit,
+    [switch]$TutorialGroundGlowfruitDeletion,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -62,6 +63,10 @@ if (-not (Test-Path -LiteralPath $gameExecutable -PathType Leaf)) {
 }
 if ($TutorialMultiGlowfruit -and ($NonSteamHost -or $HostClient)) {
     throw 'The local tutorial multi-fruit scenario cannot be combined with multiplayer launch modes.'
+}
+if ($TutorialGroundGlowfruitDeletion -and
+    ($NonSteamHost -or $HostClient -or $TutorialMultiGlowfruit)) {
+    throw 'The local ground-fruit deletion scenario cannot be combined with other launch modes.'
 }
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
@@ -487,6 +492,8 @@ try {
                 '--mp-nosteam')
         } elseif ($TutorialMultiGlowfruit) {
             $launcherParameters.GameArguments = @('--rlt-multi-glowfruit')
+        } elseif ($TutorialGroundGlowfruitDeletion) {
+            $launcherParameters.GameArguments = @('--rlt-ground-glowfruit-deletion')
         }
         if ($DisableQoL) {
             $launcherParameters.DisableQoL = $true
