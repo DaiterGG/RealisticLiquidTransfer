@@ -610,7 +610,7 @@ try {
         Write-Host 'Relevant game log:'
         $mainLogText -split "\r?\n" |
             Where-Object {
-                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
+                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-source deletion|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
             } |
             ForEach-Object { Write-Host $_ }
 
@@ -625,7 +625,7 @@ try {
         if ($debugLogs.Count -gt 0) {
             Write-Host 'Liquid transfer trace:'
             Get-Content -LiteralPath $debugLogs[0].FullName |
-                Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Escape finish commit returned|EndMinigame'
+                Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Escape finish commit (returned|threw)|EndMinigame'
         }
     }
 

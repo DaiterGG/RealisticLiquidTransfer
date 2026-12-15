@@ -92,6 +92,14 @@ To verify that the actual liquid-transfer minigame transfers liquid between inve
 
 The test starts the real minigame with the debug Basic Training loadout's 10 mL Biochem source bottle and an empty receiver. Its only simulation intervention is to teleport existing drops through the source and receiver opening segments; physics, liquid accounting, and inventory commit run normally. It verifies the source empties, the receiver gets 10 mL Biochem, and the total is conserved.
 
+To observe deleting the source item after the simulated pour while the minigame is still open:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialLiquidSourceDeletionScenario.ps1
+```
+
+The scenario opens the real minigame, moves the simulated 10 mL into the receiver, destroys the source waterbottle item, records the minigame and liquid state, and invokes the minigame's normal finish handler. It reports whether the minigame remained open and whether any simulated liquid was committed to the surviving receiver.
+
 Run the same deletion scenario for both a non-Steam host and client:
 
 ```powershell

@@ -66,6 +66,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int StartGameLiquidDrainTransfer = 34;
     private const int TeleportLiquidDropsThroughOpeningsAction = 35;
     private const int VerifyGameLiquidDrainTransfer = 36;
+    private const int DeleteLiquidTransferSourceItem = 37;
+    private const int ObserveLiquidTransferSourceDeletion = 38;
+    private const int FinishLiquidTransferAfterSourceDeletion = 39;
+    private const int ReportLiquidTransferSourceDeletionOutcome = 40;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -124,6 +128,15 @@ internal sealed class InputRecorderController : MonoBehaviour
     private WaterContainerItem liquidDrainTestSource;
     private WaterContainerItem liquidDrainTestReceiver;
     private float liquidDrainTestExpectedTotal;
+    private string liquidTransferSourceDeletionItemId;
+    private float liquidTransferSourceDeletionStartingAmount;
+    private float liquidTransferSourceSimulationAfterDeletion;
+    private float liquidTransferReceiverSimulationAfterDeletion;
+    private int liquidTransferDropCountAfterDeletion;
+    private bool liquidTransferSourceDeletionRequested;
+    private bool liquidTransferSourceDeletionObserved;
+    private bool liquidTransferMinigameOpenAfterSourceDeletion;
+    private bool liquidTransferSimulationCapturedAfterDeletion;
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
@@ -1360,6 +1373,54 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == DeleteLiquidTransferSourceItem)
+            {
+                if (!TryDeleteLiquidTransferSourceItem(out var deletionError))
+                {
+                    StopPlayback($"Replay failed: {deletionError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ObserveLiquidTransferSourceDeletion)
+            {
+                if (!TryObserveLiquidTransferSourceDeletion(out var observationError))
+                {
+                    StopPlayback($"Replay failed: {observationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == FinishLiquidTransferAfterSourceDeletion)
+            {
+                if (!TryFinishLiquidTransferAfterSourceDeletion(out var finishError))
+                {
+                    StopPlayback($"Replay failed: {finishError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ReportLiquidTransferSourceDeletionOutcome)
+            {
+                if (!TryReportLiquidTransferSourceDeletionOutcome(out var reportError))
+                {
+                    StopPlayback($"Replay failed: {reportError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == FinishLiquidTransferMinigame)
             {
                 if (!FinishActiveLiquidTransferMinigame(out var finishError))
@@ -1776,8 +1837,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        logger.LogInfo("Scenario committed and closed the liquid-transfer minigame.");
-        WritePlaybackRunLog("Committed and closed the liquid-transfer minigame.");
+        logger.LogInfo("Scenario invoked the liquid-transfer minigame finish handler and closed it.");
+        WritePlaybackRunLog("Invoked the liquid-transfer minigame finish handler and closed it.");
         error = null;
         return true;
     }
@@ -2980,6 +3041,10 @@ internal sealed class InputRecorderController : MonoBehaviour
         liquidDrainTestSource = source;
         liquidDrainTestReceiver = receiver;
         liquidDrainTestExpectedTotal = source.CurrentTotal + receiver.CurrentTotal;
+        liquidTransferSourceDeletionRequested = false;
+        liquidTransferSourceDeletionObserved = false;
+        liquidTransferMinigameOpenAfterSourceDeletion = false;
+        liquidTransferSimulationCapturedAfterDeletion = false;
         try
         {
             player.StartLiquidTransfer(receiver, source);
@@ -2993,6 +3058,175 @@ internal sealed class InputRecorderController : MonoBehaviour
         var message = $"Started the actual liquid-transfer minigame with "
             + $"{source.CurrentTotal:F3} mL Biochem in the source and "
             + $"{receiver.CurrentTotal:F3} mL in the receiver.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryDeleteLiquidTransferSourceItem(out string error)
+    {
+        var source = liquidDrainTestSource;
+        var receiver = liquidDrainTestReceiver;
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        if (!IsLiquidTransferMinigameOpen()
+            || !minigame
+            || !source
+            || !receiver)
+        {
+            error = "the open minigame or its source and receiver items are unavailable.";
+            return false;
+        }
+
+        const BindingFlags instanceFlags =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var simulation = GetRequiredFieldValue(minigame, "liquidSimulation");
+        var getContainerAmount = simulation.GetType().GetMethod("GetContainerLiquidAmount", instanceFlags);
+        if (getContainerAmount == null)
+        {
+            error = "the active minigame has no container amount diagnostics.";
+            return false;
+        }
+
+        var simulatedSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
+        var simulatedReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
+        if (Mathf.Abs(simulatedSourceAmount) > 0.05f
+            || Mathf.Abs(simulatedReceiverAmount - liquidDrainTestExpectedTotal) > 0.05f)
+        {
+            error = $"the test must finish its simulated pour before deleting the source item "
+                + $"(source={simulatedSourceAmount:F3} mL, receiver={simulatedReceiverAmount:F3} mL).";
+            return false;
+        }
+
+        var sourceItem = source.GetComponent<Item>();
+        if (!sourceItem)
+        {
+            error = "the source container has no game Item component to delete.";
+            return false;
+        }
+
+        liquidTransferSourceDeletionItemId = sourceItem.id;
+        liquidTransferSourceDeletionStartingAmount = source.CurrentTotal;
+        liquidTransferSourceDeletionRequested = true;
+        UnityEngine.Object.Destroy(source.gameObject);
+
+        var message = $"Liquid-source deletion: requested destruction of in-game "
+            + $"'{liquidTransferSourceDeletionItemId}' ({liquidTransferSourceDeletionStartingAmount:F3} mL) "
+            + "while the minigame was open, after the simulated pour reached the receiver.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryObserveLiquidTransferSourceDeletion(out string error)
+    {
+        if (!liquidTransferSourceDeletionRequested)
+        {
+            error = "the source item has not been deleted by this scenario.";
+            return false;
+        }
+
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        liquidTransferMinigameOpenAfterSourceDeletion = IsLiquidTransferMinigameOpen();
+        liquidTransferSimulationCapturedAfterDeletion = false;
+        liquidTransferDropCountAfterDeletion = -1;
+        var simulationSummary = "simulation unavailable because the minigame was no longer active";
+        if (liquidTransferMinigameOpenAfterSourceDeletion && minigame)
+        {
+            const BindingFlags instanceFlags =
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var simulation = GetRequiredFieldValue(minigame, "liquidSimulation");
+            var simulationType = simulation.GetType();
+            var getContainerAmount = simulationType.GetMethod("GetContainerLiquidAmount", instanceFlags);
+            var captureDrops = simulationType.GetMethod("CaptureDropSnapshots", instanceFlags);
+            if (getContainerAmount == null || captureDrops == null)
+            {
+                error = "the open minigame is missing its liquid amount or drop snapshot diagnostics.";
+                return false;
+            }
+
+            liquidTransferSourceSimulationAfterDeletion =
+                InvokeFloatMethod(getContainerAmount, simulation, 1);
+            liquidTransferReceiverSimulationAfterDeletion =
+                InvokeFloatMethod(getContainerAmount, simulation, 0);
+            if (!(captureDrops.Invoke(simulation, null) is Array snapshots))
+            {
+                error = "the open minigame returned no simulated drop snapshots.";
+                return false;
+            }
+
+            liquidTransferDropCountAfterDeletion = snapshots.Length;
+            liquidTransferSimulationCapturedAfterDeletion = true;
+            simulationSummary = $"simulatedSource={liquidTransferSourceSimulationAfterDeletion:F3} mL, "
+                + $"simulatedReceiver={liquidTransferReceiverSimulationAfterDeletion:F3} mL, "
+                + $"drops={liquidTransferDropCountAfterDeletion}";
+        }
+
+        liquidTransferSourceDeletionObserved = true;
+        var receiver = liquidDrainTestReceiver;
+        var receiverSummary = receiver
+            ? $"{receiver.CurrentTotal:F3} mL"
+            : "receiver item unavailable";
+        var message = $"Liquid-source deletion observed: sourceItemPresent={(bool)liquidDrainTestSource}, "
+            + $"minigameOpen={liquidTransferMinigameOpenAfterSourceDeletion}, "
+            + $"{simulationSummary}, gameReceiver={receiverSummary}.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryFinishLiquidTransferAfterSourceDeletion(out string error)
+    {
+        if (!liquidTransferSourceDeletionRequested)
+        {
+            error = "the source item has not been deleted by this scenario.";
+            return false;
+        }
+
+        if (!IsLiquidTransferMinigameOpen())
+        {
+            const string message =
+                "Liquid-source deletion: the minigame had already closed; no finish action was needed.";
+            logger.LogInfo(message);
+            WritePlaybackRunLog(message);
+            error = null;
+            return true;
+        }
+
+        if (!FinishActiveLiquidTransferMinigame(out error))
+        {
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool TryReportLiquidTransferSourceDeletionOutcome(out string error)
+    {
+        if (!liquidTransferSourceDeletionRequested || !liquidTransferSourceDeletionObserved)
+        {
+            error = "the source deletion outcome was not observed before the final report.";
+            return false;
+        }
+
+        var receiver = liquidDrainTestReceiver;
+        var receiverSummary = receiver
+            ? $"{receiver.CurrentTotal:F3} mL"
+            : "receiver item unavailable";
+        var simulationSummary = liquidTransferSimulationCapturedAfterDeletion
+            ? $"simulatedSource={liquidTransferSourceSimulationAfterDeletion:F3} mL, "
+                + $"simulatedReceiver={liquidTransferReceiverSimulationAfterDeletion:F3} mL, "
+                + $"drops={liquidTransferDropCountAfterDeletion}"
+            : "simulated liquid state unavailable after deletion";
+        var message = $"Liquid-source deletion outcome: item='{liquidTransferSourceDeletionItemId}' "
+            + $"destroyed={!liquidDrainTestSource}, originalItemAmount="
+            + $"{liquidTransferSourceDeletionStartingAmount:F3} mL, "
+            + $"minigameOpenAfterDelete={liquidTransferMinigameOpenAfterSourceDeletion}, "
+            + $"minigameOpenAtReport={IsLiquidTransferMinigameOpen()}, "
+            + $"{simulationSummary}, gameReceiver={receiverSummary}.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -3728,6 +3962,15 @@ internal sealed class InputRecorderController : MonoBehaviour
         liquidDrainTestSource = null;
         liquidDrainTestReceiver = null;
         liquidDrainTestExpectedTotal = 0f;
+        liquidTransferSourceDeletionItemId = null;
+        liquidTransferSourceDeletionStartingAmount = 0f;
+        liquidTransferSourceSimulationAfterDeletion = 0f;
+        liquidTransferReceiverSimulationAfterDeletion = 0f;
+        liquidTransferDropCountAfterDeletion = 0;
+        liquidTransferSourceDeletionRequested = false;
+        liquidTransferSourceDeletionObserved = false;
+        liquidTransferMinigameOpenAfterSourceDeletion = false;
+        liquidTransferSimulationCapturedAfterDeletion = false;
         playbackScenario = null;
         playbackEventIndex = 0;
         waitingForCondition = false;
@@ -3932,6 +4175,10 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != StartGameLiquidDrainTransfer
                 && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
+                && inputEvent.type != DeleteLiquidTransferSourceItem
+                && inputEvent.type != ObserveLiquidTransferSourceDeletion
+                && inputEvent.type != FinishLiquidTransferAfterSourceDeletion
+                && inputEvent.type != ReportLiquidTransferSourceDeletionOutcome
                 && inputEvent.type != DeleteGroundGlowfruit
                 && inputEvent.type != WaitForGlowfruitCraftVerified
                 && inputEvent.type != ExitGame)
@@ -4215,6 +4462,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case StartGameLiquidDrainTransfer:
             case TeleportLiquidDropsThroughOpeningsAction:
             case VerifyGameLiquidDrainTransfer:
+            case DeleteLiquidTransferSourceItem:
+            case ObserveLiquidTransferSourceDeletion:
+            case FinishLiquidTransferAfterSourceDeletion:
+            case ReportLiquidTransferSourceDeletionOutcome:
             case DeleteGroundGlowfruit:
             case WaitForGlowfruitCraftVerified:
             case CaptureScreen:
@@ -4315,6 +4566,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
+            case DeleteLiquidTransferSourceItem: return "delete-liquid-transfer-source-item";
+            case ObserveLiquidTransferSourceDeletion: return "observe-liquid-transfer-source-deletion";
+            case FinishLiquidTransferAfterSourceDeletion: return "finish-liquid-transfer-after-source-deletion";
+            case ReportLiquidTransferSourceDeletionOutcome: return "report-liquid-transfer-source-deletion-outcome";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -4362,6 +4617,16 @@ internal sealed class InputRecorderController : MonoBehaviour
                 type = TeleportLiquidDropsThroughOpeningsAction;
                 return true;
             case "verify-game-liquid-drain-transfer": type = VerifyGameLiquidDrainTransfer; return true;
+            case "delete-liquid-transfer-source-item": type = DeleteLiquidTransferSourceItem; return true;
+            case "observe-liquid-transfer-source-deletion":
+                type = ObserveLiquidTransferSourceDeletion;
+                return true;
+            case "finish-liquid-transfer-after-source-deletion":
+                type = FinishLiquidTransferAfterSourceDeletion;
+                return true;
+            case "report-liquid-transfer-source-deletion-outcome":
+                type = ReportLiquidTransferSourceDeletionOutcome;
+                return true;
             case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
