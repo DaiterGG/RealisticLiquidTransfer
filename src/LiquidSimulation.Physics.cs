@@ -1996,40 +1996,46 @@ internal sealed partial class LiquidSimulation
     {
         for (var drop = 0; drop < count; drop++)
         {
-            var startingMemberships = frameStartContainerMemberships[drop];
-            var startingAssignment = GetContainerAssignment(startingMemberships);
-            var assignment = GetContainerAssignment(containerMemberships[drop]);
+            ReconcileDropAssignment(drop, frameStartContainerMemberships[drop]);
+        }
+    }
 
-            if (startingAssignment != assignment)
-            {
-                Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-                var liquidAmount = AccumulateLiquidTypeAmounts(
-                    dropUnitHeads[drop],
-                    dropVolumes[drop],
-                    liquidTypeDeltaBuffer,
-                    0);
+    private void ReconcileDropAssignment(int drop, byte startingMemberships)
+    {
+        var startingAssignment = GetContainerAssignment(startingMemberships);
+        var assignment = GetContainerAssignment(containerMemberships[drop]);
 
-                if (startingAssignment > 0)
-                {
-                    containerAmountState.Update(
-                        startingAssignment - 1,
-                        -dropVolumes[drop],
-                        -liquidAmount,
-                        liquidTypeDeltaBuffer,
-                        -1f);
-                }
+        if (startingAssignment == assignment)
+        {
+            return;
+        }
 
-                if (assignment > 0)
-                {
-                    containerAmountState.Update(
-                        assignment - 1,
-                        dropVolumes[drop],
-                        liquidAmount,
-                        liquidTypeDeltaBuffer,
-                        1f);
-                    containerAmountState.RecordInflow(assignment - 1, liquidAmount);
-                }
-            }
+        Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+        var liquidAmount = AccumulateLiquidTypeAmounts(
+            dropUnitHeads[drop],
+            dropVolumes[drop],
+            liquidTypeDeltaBuffer,
+            0);
+
+        if (startingAssignment > 0)
+        {
+            containerAmountState.Update(
+                startingAssignment - 1,
+                -dropVolumes[drop],
+                -liquidAmount,
+                liquidTypeDeltaBuffer,
+                -1f);
+        }
+
+        if (assignment > 0)
+        {
+            containerAmountState.Update(
+                assignment - 1,
+                dropVolumes[drop],
+                liquidAmount,
+                liquidTypeDeltaBuffer,
+                1f);
+            containerAmountState.RecordInflow(assignment - 1, liquidAmount);
         }
     }
 

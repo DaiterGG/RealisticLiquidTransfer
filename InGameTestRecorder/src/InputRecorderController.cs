@@ -63,7 +63,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int DeleteGroundGlowfruit = 31;
     private const int WaitForGroundGlowfruitDeletionLoadout = 32;
     private const int WaitForGroundGlowfruitDeleted = 33;
-    private const int TestGameContainerDrainTransfer = 34;
+    private const int StartGameLiquidDrainTransfer = 34;
+    private const int TeleportLiquidDropsThroughOpeningsAction = 35;
+    private const int VerifyGameLiquidDrainTransfer = 36;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -118,6 +120,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private IntPtr playbackWindow;
     private ConfigEntry<string> autoRunScenario;
     private string hostClientShutdownSignalPath;
+    private IEnumerator liquidDropTransferRoutine;
+    private WaterContainerItem liquidDrainTestSource;
+    private WaterContainerItem liquidDrainTestReceiver;
+    private float liquidDrainTestExpectedTotal;
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
@@ -1021,6 +1027,32 @@ internal sealed class InputRecorderController : MonoBehaviour
             return;
         }
 
+        if (liquidDropTransferRoutine != null)
+        {
+            try
+            {
+                if (liquidDropTransferRoutine.MoveNext())
+                {
+                    return;
+                }
+            }
+            catch (Exception exception)
+            {
+                StopPlayback(
+                    $"Replay failed: liquid drops could not pass through the container openings: "
+                        + $"{exception.Message}",
+                    true);
+                return;
+            }
+
+            (liquidDropTransferRoutine as IDisposable)?.Dispose();
+            liquidDropTransferRoutine = null;
+            playbackEventIndex++;
+            logger.LogInfo("Scenario teleported existing liquid drops through both opening segments.");
+            WritePlaybackRunLog("Teleported existing liquid drops through both opening segments.");
+            return;
+        }
+
         if (waitingForCondition)
         {
             var now = Stopwatch.GetTimestamp();
@@ -1293,11 +1325,34 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
-            if (inputEvent.type == TestGameContainerDrainTransfer)
+            if (inputEvent.type == StartGameLiquidDrainTransfer)
             {
-                if (!TryTestGameContainerDrainTransfer(out var drainError))
+                if (!TryStartGameLiquidDrainTransfer(out var drainError))
                 {
                     StopPlayback($"Replay failed: {drainError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == TeleportLiquidDropsThroughOpeningsAction)
+            {
+                if (!TryCreateLiquidDropTransferRoutine(out var transferError))
+                {
+                    StopPlayback($"Replay failed: {transferError}", true);
+                    return;
+                }
+
+                return;
+            }
+
+            if (inputEvent.type == VerifyGameLiquidDrainTransfer)
+            {
+                if (!TryVerifyGameLiquidDrainTransfer(out var verificationError))
+                {
+                    StopPlayback($"Replay failed: {verificationError}", true);
                     return;
                 }
 
@@ -2867,23 +2922,26 @@ internal sealed class InputRecorderController : MonoBehaviour
         return fruitCount == 1 && biochemBottleCount == 1;
     }
 
-    private bool TryTestGameContainerDrainTransfer(out string error)
+    private bool TryStartGameLiquidDrainTransfer(out string error)
     {
         var body = PlayerCamera.main ? PlayerCamera.main.body : null;
         if (!body)
         {
-            error = "the player body is unavailable for the game-container drain test.";
+            error = "the player body is unavailable for the liquid-transfer test.";
             return false;
         }
 
-        var bottles = body.GetAllItemsThorough()
+        var containers = body.GetAllItemsThorough()
             .Where(item => item
-                && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
                 && item.TryGetComponent<WaterContainerItem>(out _))
             .Select(item => item.GetComponent<WaterContainerItem>())
             .ToList();
-        var sourceMatches = bottles
-            .Where(container => Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+        var sourceMatches = containers
+            .Where(container => string.Equals(
+                    container.GetComponent<Item>().id,
+                    "waterbottle",
+                    StringComparison.Ordinal)
+                && Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
                 && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
             .ToList();
         if (sourceMatches.Count != 1)
@@ -2893,90 +2951,237 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         var source = sourceMatches[0];
-        var receiver = bottles.FirstOrDefault(container => !ReferenceEquals(container, source));
+        var receiver = containers.FirstOrDefault(container =>
+            !ReferenceEquals(container, source)
+            && Mathf.Abs(container.CurrentTotal) <= 0.001f);
         if (!receiver)
         {
-            if (!TryCreateInventoryWaterbottle(body, out receiver, out error))
+            if (!TryCreateInventoryCanteen(body, out receiver, out error))
             {
                 return false;
             }
         }
 
-        const float requestedTransfer = 4f;
-        const float expectedSourceAmount = 6f;
-        receiver.DrainAll();
-        if (Mathf.Abs(receiver.CurrentTotal) > 0.001f)
+        var receiverItem = receiver.GetComponent<Item>();
+        var sourceItem = source.GetComponent<Item>();
+        if (!receiverItem || !sourceItem)
         {
-            error = $"the receiver did not empty before transfer (amount={receiver.CurrentTotal:F3} mL).";
+            error = "the source or receiver does not have a game Item component.";
             return false;
         }
 
-        var drainPlan = source.CalculateDrain(requestedTransfer);
-        if (drainPlan == null
-            || source.stack == null
-            || drainPlan.Count != source.stack.Count)
+        var player = PlayerCamera.main;
+        if (!player)
         {
-            error = "the game returned an invalid drain plan for the source bottle.";
+            error = "the player camera is unavailable to start the liquid-transfer minigame.";
             return false;
         }
 
-        var plannedDrain = drainPlan.Sum();
-        if (Mathf.Abs(plannedDrain - requestedTransfer) > 0.001f)
+        liquidDrainTestSource = source;
+        liquidDrainTestReceiver = receiver;
+        liquidDrainTestExpectedTotal = source.CurrentTotal + receiver.CurrentTotal;
+        try
         {
-            error = $"the game drain plan contained {plannedDrain:F3} mL; expected {requestedTransfer:F3} mL.";
+            player.StartLiquidTransfer(receiver, source);
+        }
+        catch (Exception exception)
+        {
+            error = $"the game could not start the liquid-transfer minigame: {exception.Message}";
             return false;
         }
 
-        source.Drain(drainPlan);
-        var sourceAfterDrain = source.CurrentTotal;
-        var sourceBiochemAfterDrain = source.AmountOf("biochem");
-        if (Mathf.Abs(sourceAfterDrain - expectedSourceAmount) > 0.001f
-            || Mathf.Abs(sourceBiochemAfterDrain - expectedSourceAmount) > 0.001f)
-        {
-            error = $"the game source drain left {sourceAfterDrain:F3} mL total "
-                + $"and {sourceBiochemAfterDrain:F3} mL Biochem; expected 6 mL of each.";
-            return false;
-        }
-
-        var accepted = receiver.AddLiquid("biochem", plannedDrain);
-        if (Mathf.Abs(accepted - requestedTransfer) > 0.001f)
-        {
-            error = $"the receiver accepted {accepted:F3} mL; expected {requestedTransfer:F3} mL.";
-            return false;
-        }
-
-        var receiverAmount = receiver.CurrentTotal;
-        var receiverBiochem = receiver.AmountOf("biochem");
-        var conservedTotal = sourceAfterDrain + receiverAmount;
-        if (Mathf.Abs(receiverAmount - requestedTransfer) > 0.001f
-            || Mathf.Abs(receiverBiochem - requestedTransfer) > 0.001f
-            || Mathf.Abs(conservedTotal - 10f) > 0.001f)
-        {
-            error = $"game inventory mismatch after drain: source={sourceAfterDrain:F3} mL, "
-                + $"receiver={receiverAmount:F3} mL, receiverBiochem={receiverBiochem:F3} mL, "
-                + $"total={conservedTotal:F3} mL.";
-            return false;
-        }
-
-        var message = $"Verified game-container drain transfer: Biochem source "
-            + $"{sourceAfterDrain:F3} mL, receiver {receiverAmount:F3} mL, "
-            + $"conserved total {conservedTotal:F3} mL.";
+        var message = $"Started the actual liquid-transfer minigame with "
+            + $"{source.CurrentTotal:F3} mL Biochem in the source and "
+            + $"{receiver.CurrentTotal:F3} mL in the receiver.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
         return true;
     }
 
-    private bool TryCreateInventoryWaterbottle(
+    private bool TryCreateLiquidDropTransferRoutine(out string error)
+    {
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        if (!minigame || !IsLiquidTransferMinigameOpen())
+        {
+            error = "the liquid-transfer minigame is not active.";
+            return false;
+        }
+
+        liquidDropTransferRoutine = TeleportLiquidDropsThroughOpenings(minigame);
+        error = null;
+        return true;
+    }
+
+    private IEnumerator TeleportLiquidDropsThroughOpenings(object minigame)
+    {
+        const BindingFlags instanceFlags =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var simulation = GetRequiredFieldValue(minigame, "liquidSimulation");
+        var root = GetRequiredFieldValue(minigame, "screenRoot") as RectTransform;
+        var receivingContainer = GetRequiredFieldValue(minigame, "receivingContainer");
+        var sourceContainer = GetRequiredFieldValue(minigame, "sourceContainer");
+        if (simulation == null || !root || receivingContainer == null || sourceContainer == null)
+        {
+            throw new InvalidOperationException("The active minigame is missing its simulation or container geometry.");
+        }
+
+        var simulationType = simulation.GetType();
+        var captureDrops = simulationType.GetMethod("CaptureDropSnapshots", instanceFlags);
+        var getDropRadius = simulationType.GetMethod("GetDropRadiusForDiagnostics", instanceFlags);
+        var setDropKinematics = simulationType.GetMethod("SetDropKinematicsForDiagnostics", instanceFlags);
+        var teleportDropThroughOpening =
+            simulationType.GetMethod("TryTeleportDropThroughOpeningForDiagnostics", instanceFlags);
+        var getContainerAmount = simulationType.GetMethod("GetContainerLiquidAmount", instanceFlags);
+        if (captureDrops == null
+            || getDropRadius == null
+            || setDropKinematics == null
+            || teleportDropThroughOpening == null
+            || getContainerAmount == null)
+        {
+            throw new InvalidOperationException(
+                "The debug build is missing the drop snapshot or opening-teleport diagnostics.");
+        }
+
+        var initialSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
+        var initialReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
+        if (Mathf.Abs(initialSourceAmount - liquidDrainTestExpectedTotal) > 0.05f
+            || Mathf.Abs(initialReceiverAmount) > 0.05f)
+        {
+            throw new InvalidOperationException(
+                $"The actual minigame seeded unexpected liquid amounts "
+                    + $"(source={initialSourceAmount:F3} mL, receiver={initialReceiverAmount:F3} mL).");
+        }
+
+        var initialDrops = CaptureLiquidDropStates(captureDrops, simulation);
+        var maximumTransfers = initialDrops.Count(drop => drop.Assignment == 2);
+        if (maximumTransfers == 0)
+        {
+            throw new InvalidOperationException("The source bottle did not seed any simulated liquid drops.");
+        }
+
+        var transferredDrops = 0;
+        for (var transferIndex = 0; transferIndex < maximumTransfers; transferIndex++)
+        {
+            var sourceDrops = CaptureLiquidDropStates(captureDrops, simulation);
+            var dropIndex = sourceDrops.FindIndex(drop => drop.Assignment == 2);
+            if (dropIndex < 0)
+            {
+                break;
+            }
+
+            var drop = sourceDrops[dropIndex];
+            var radius = InvokeFloatMethod(getDropRadius, simulation, drop.Id);
+            if (float.IsNaN(radius) || float.IsInfinity(radius) || radius <= 0f)
+            {
+                throw new InvalidOperationException($"Simulated drop {drop.Id} has invalid radius {radius}.");
+            }
+
+            GetOpeningTransitPoints(root, sourceContainer, radius, out var sourceInside, out var sourceOutside);
+            GetOpeningTransitPoints(
+                root,
+                receivingContainer,
+                radius,
+                out var receiverInside,
+                out var receiverOutside);
+
+            SetDropPosition(setDropKinematics, simulation, drop, sourceInside);
+            if (!TryTeleportDropThroughOpening(
+                    teleportDropThroughOpening,
+                    simulation,
+                    drop.Id,
+                    1,
+                    sourceOutside))
+            {
+                throw new InvalidOperationException(
+                    $"Drop {drop.Id} could not leave the source through its opening segment.");
+            }
+
+            yield return null;
+            var currentDrop = RequireSimulatedDrop(captureDrops, simulation, drop.Id);
+            if (currentDrop.Assignment != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Drop {drop.Id} did not leave the source through its opening segment.");
+            }
+
+            SetDropPosition(setDropKinematics, simulation, currentDrop, receiverOutside);
+            yield return null;
+            currentDrop = RequireSimulatedDrop(captureDrops, simulation, drop.Id);
+            if (currentDrop.Assignment != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Drop {drop.Id} was not outside both containers before entering the receiver.");
+            }
+
+            if (!TryTeleportDropThroughOpening(
+                    teleportDropThroughOpening,
+                    simulation,
+                    drop.Id,
+                    0,
+                    receiverInside))
+            {
+                throw new InvalidOperationException(
+                    $"Drop {drop.Id} could not enter the receiver through its opening segment.");
+            }
+
+            var enteredReceiver = false;
+            for (var frame = 0; frame < 5; frame++)
+            {
+                yield return null;
+                currentDrop = RequireSimulatedDrop(captureDrops, simulation, drop.Id);
+                if (currentDrop.Assignment == 1)
+                {
+                    enteredReceiver = true;
+                    break;
+                }
+            }
+
+            if (!enteredReceiver)
+            {
+                throw new InvalidOperationException(
+                    $"Drop {drop.Id} did not enter the receiver through its opening segment.");
+            }
+
+            transferredDrops++;
+            WritePlaybackRunLog(
+                $"Teleported existing drop id={drop.Id}, volume={drop.Volume} "
+                    + "through source and receiver opening segments.");
+        }
+
+        for (var frame = 0; frame < 3; frame++)
+        {
+            yield return null;
+        }
+
+        var finalSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
+        var finalReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
+        if (transferredDrops == 0
+            || Mathf.Abs(finalSourceAmount) > 0.05f
+            || Mathf.Abs(finalReceiverAmount - liquidDrainTestExpectedTotal) > 0.05f)
+        {
+            throw new InvalidOperationException(
+                $"Simulated transfer did not empty the source into the receiver "
+                    + $"(drops={transferredDrops}, source={finalSourceAmount:F3} mL, "
+                    + $"receiver={finalReceiverAmount:F3} mL).");
+        }
+
+        var message = $"Minigame simulation moved {transferredDrops} existing drop(s): "
+            + $"source={finalSourceAmount:F3} mL, receiver={finalReceiverAmount:F3} mL.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+    }
+
+    private bool TryCreateInventoryCanteen(
         Body body,
         out WaterContainerItem receiver,
         out string error)
     {
         receiver = null;
-        var prefab = Resources.Load<GameObject>("waterbottle");
+        var prefab = Resources.Load<GameObject>("canteen");
         if (!prefab)
         {
-            error = "the game's waterbottle prefab is unavailable for the drain receiver.";
+            error = "the game's canteen prefab is unavailable for the empty receiver.";
             return false;
         }
 
@@ -2990,11 +3195,19 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             UnityEngine.Object.Destroy(instance);
             receiver = null;
-            error = "the game's waterbottle prefab is missing its item or liquid-container component.";
+            error = "the game's canteen prefab is missing its item or liquid-container component.";
             return false;
         }
 
-        receiver.DrainAll();
+        var prefabAmount = receiver.CurrentTotal;
+        if (Mathf.Abs(prefabAmount) > 0.001f)
+        {
+            UnityEngine.Object.Destroy(instance);
+            receiver = null;
+            error = $"the game's receiver canteen prefab was not empty ({prefabAmount:F3} mL).";
+            return false;
+        }
+
         var slotIndex = FindEmptyItemSlot(body);
         if (slotIndex < 0)
         {
@@ -3013,7 +3226,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             UnityEngine.Object.Destroy(instance);
             receiver = null;
-            error = "the player inventory has no slot for the drain receiver bottle.";
+            error = "the player inventory has no slot for the empty canteen receiver.";
             return false;
         }
 
@@ -3022,12 +3235,178 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             UnityEngine.Object.Destroy(instance);
             receiver = null;
-            error = "the drain receiver bottle could not be added to the player inventory.";
+            error = "the empty canteen receiver could not be added to the player inventory.";
             return false;
         }
 
         error = null;
         return true;
+    }
+
+    private bool TryVerifyGameLiquidDrainTransfer(out string error)
+    {
+        var source = liquidDrainTestSource;
+        var receiver = liquidDrainTestReceiver;
+        if (!source || !receiver)
+        {
+            error = "the source or receiver bottle is no longer available after minigame commit.";
+            return false;
+        }
+
+        var sourceAmount = source.CurrentTotal;
+        var receiverAmount = receiver.CurrentTotal;
+        var sourceBiochem = source.AmountOf("biochem");
+        var receiverBiochem = receiver.AmountOf("biochem");
+        var conservedTotal = sourceAmount + receiverAmount;
+        if (Mathf.Abs(sourceAmount) > 0.05f
+            || Mathf.Abs(sourceBiochem) > 0.05f
+            || Mathf.Abs(receiverAmount - liquidDrainTestExpectedTotal) > 0.05f
+            || Mathf.Abs(receiverBiochem - liquidDrainTestExpectedTotal) > 0.05f
+            || Mathf.Abs(conservedTotal - liquidDrainTestExpectedTotal) > 0.05f)
+        {
+            error = $"minigame commit did not transfer all Biochem between game bottles "
+                + $"(source={sourceAmount:F3} mL/{sourceBiochem:F3} mL Biochem, "
+                + $"receiver={receiverAmount:F3} mL/{receiverBiochem:F3} mL Biochem, "
+                + $"total={conservedTotal:F3} mL).";
+            return false;
+        }
+
+        var message = $"Verified authentic minigame commit: source={sourceAmount:F3} mL, "
+            + $"receiver={receiverAmount:F3} mL, conserved total={conservedTotal:F3} mL.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private static object GetRequiredFieldValue(object instance, string name)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var field = instance?.GetType().GetField(name, flags);
+        return field?.GetValue(instance)
+            ?? throw new InvalidOperationException($"The minigame is missing field '{name}'.");
+    }
+
+    private static T GetRequiredPropertyValue<T>(object instance, string name)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var property = instance?.GetType().GetProperty(name, flags);
+        if (property?.GetValue(instance, null) is T value)
+        {
+            return value;
+        }
+
+        throw new InvalidOperationException($"The simulated drop or container is missing property '{name}'.");
+    }
+
+    private static float InvokeFloatMethod(MethodInfo method, object instance, int argument)
+    {
+        if (method.Invoke(instance, new object[] { argument }) is float result)
+        {
+            return result;
+        }
+
+        throw new InvalidOperationException($"Diagnostic method '{method.Name}' returned no float.");
+    }
+
+    private static List<SimulatedDropState> CaptureLiquidDropStates(MethodInfo captureMethod, object simulation)
+    {
+        if (!(captureMethod.Invoke(simulation, null) is Array snapshots))
+        {
+            throw new InvalidOperationException("The simulation returned no drop snapshots.");
+        }
+
+        var drops = new List<SimulatedDropState>(snapshots.Length);
+        foreach (var snapshot in snapshots)
+        {
+            if (snapshot == null)
+            {
+                continue;
+            }
+
+            drops.Add(new SimulatedDropState(
+                GetRequiredPropertyValue<int>(snapshot, "Id"),
+                GetRequiredPropertyValue<Vector2>(snapshot, "Position"),
+                GetRequiredPropertyValue<Vector2>(snapshot, "Velocity"),
+                GetRequiredPropertyValue<byte>(snapshot, "ContainerAssignment"),
+                GetRequiredPropertyValue<int>(snapshot, "Volume")));
+        }
+
+        return drops;
+    }
+
+    private static SimulatedDropState RequireSimulatedDrop(
+        MethodInfo captureMethod,
+        object simulation,
+        int id)
+    {
+        var drops = CaptureLiquidDropStates(captureMethod, simulation);
+        var index = drops.FindIndex(drop => drop.Id == id);
+        if (index < 0)
+        {
+            throw new InvalidOperationException($"Simulated drop {id} disappeared during the transfer.");
+        }
+
+        return drops[index];
+    }
+
+    private static void SetDropPosition(
+        MethodInfo setKinematicsMethod,
+        object simulation,
+        SimulatedDropState drop,
+        Vector2 position)
+    {
+        if (!(setKinematicsMethod.Invoke(
+                simulation,
+                new object[] { drop.Id, position, drop.Velocity }) is bool moved)
+            || !moved)
+        {
+            throw new InvalidOperationException($"Could not teleport existing simulated drop {drop.Id}.");
+        }
+    }
+
+    private static bool TryTeleportDropThroughOpening(
+        MethodInfo teleportMethod,
+        object simulation,
+        int dropId,
+        int containerIndex,
+        Vector2 position)
+    {
+        return teleportMethod.Invoke(
+            simulation,
+            new object[] { dropId, containerIndex, position }) is bool crossed
+            && crossed;
+    }
+
+    private static void GetOpeningTransitPoints(
+        RectTransform root,
+        object container,
+        float dropRadius,
+        out Vector2 inside,
+        out Vector2 outside)
+    {
+        var hasOpening = GetRequiredPropertyValue<bool>(container, "HasOpening");
+        var transform = GetRequiredPropertyValue<RectTransform>(container, "Transform");
+        if (!hasOpening || !transform)
+        {
+            throw new InvalidOperationException("A test container has no opening segment.");
+        }
+
+        var left = GetRequiredPropertyValue<Vector2>(container, "LeftOpeningPoint");
+        var right = GetRequiredPropertyValue<Vector2>(container, "RightOpeningPoint");
+        var openingCenter = (left + right) * 0.5f;
+        var openingInRoot = (Vector2)root.InverseTransformPoint(transform.TransformPoint(openingCenter));
+        var centerInRoot = (Vector2)root.InverseTransformPoint(transform.TransformPoint(Vector3.zero));
+        var outward = openingInRoot - centerInRoot;
+        if (outward.sqrMagnitude <= 0.0001f)
+        {
+            throw new InvalidOperationException("A test container opening has no outward direction.");
+        }
+
+        outward.Normalize();
+        var transitDistance = dropRadius * 4f;
+        inside = openingInRoot - outward * transitDistance;
+        outside = openingInRoot + outward * transitDistance;
     }
 
     private static int FindEmptyItemSlot(Body body)
@@ -3046,6 +3425,24 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         return -1;
+    }
+
+    private readonly struct SimulatedDropState
+    {
+        internal SimulatedDropState(int id, Vector2 position, Vector2 velocity, byte assignment, int volume)
+        {
+            Id = id;
+            Position = position;
+            Velocity = velocity;
+            Assignment = assignment;
+            Volume = volume;
+        }
+
+        internal int Id { get; }
+        internal Vector2 Position { get; }
+        internal Vector2 Velocity { get; }
+        internal byte Assignment { get; }
+        internal int Volume { get; }
     }
 
     private static string DescribeGlowfruitCraftLoadout(Body body)
@@ -3326,6 +3723,11 @@ internal sealed class InputRecorderController : MonoBehaviour
     {
         var wasPlaying = playbackScenario != null;
         ReleaseInjectedInputs();
+        (liquidDropTransferRoutine as IDisposable)?.Dispose();
+        liquidDropTransferRoutine = null;
+        liquidDrainTestSource = null;
+        liquidDrainTestReceiver = null;
+        liquidDrainTestExpectedTotal = 0f;
         playbackScenario = null;
         playbackEventIndex = 0;
         waitingForCondition = false;
@@ -3527,7 +3929,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != PrepareGroundGlowfruitDeletionLoadout
                 && inputEvent.type != ArmGlowfruitCraftVerification
                 && inputEvent.type != ClickAllGlowfruitSources
-                && inputEvent.type != TestGameContainerDrainTransfer
+                && inputEvent.type != StartGameLiquidDrainTransfer
+                && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
+                && inputEvent.type != VerifyGameLiquidDrainTransfer
                 && inputEvent.type != DeleteGroundGlowfruit
                 && inputEvent.type != WaitForGlowfruitCraftVerified
                 && inputEvent.type != ExitGame)
@@ -3808,7 +4212,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case PrepareGroundGlowfruitDeletionLoadout:
             case ArmGlowfruitCraftVerification:
             case ClickAllGlowfruitSources:
-            case TestGameContainerDrainTransfer:
+            case StartGameLiquidDrainTransfer:
+            case TeleportLiquidDropsThroughOpeningsAction:
+            case VerifyGameLiquidDrainTransfer:
             case DeleteGroundGlowfruit:
             case WaitForGlowfruitCraftVerified:
             case CaptureScreen:
@@ -3906,7 +4312,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case DeleteGroundGlowfruit: return "delete-ground-glowfruit";
             case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
-            case TestGameContainerDrainTransfer: return "test-game-container-drain-transfer";
+            case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
+            case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
+            case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -3949,7 +4357,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return true;
             case "arm-glowfruit-craft-verification": type = ArmGlowfruitCraftVerification; return true;
             case "click-all-glowfruit-sources": type = ClickAllGlowfruitSources; return true;
-            case "test-game-container-drain-transfer": type = TestGameContainerDrainTransfer; return true;
+            case "start-game-liquid-drain-transfer": type = StartGameLiquidDrainTransfer; return true;
+            case "teleport-liquid-drops-through-openings":
+                type = TeleportLiquidDropsThroughOpeningsAction;
+                return true;
+            case "verify-game-liquid-drain-transfer": type = VerifyGameLiquidDrainTransfer; return true;
             case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;

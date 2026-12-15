@@ -406,6 +406,50 @@ internal sealed partial class LiquidSimulation
         return false;
     }
 
+    internal bool TryTeleportDropThroughOpeningForDiagnostics(
+        int id,
+        int containerIndex,
+        Vector2 position)
+    {
+        if ((uint)containerIndex >= containers.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(containerIndex));
+        }
+
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (dropIds[drop] != id)
+            {
+                continue;
+            }
+
+            var start = positions[drop];
+            var startingMemberships = containerMemberships[drop];
+            var movement = position - start;
+            if (!containers[containerIndex].TryGetOpeningCrossing(
+                    start,
+                    position,
+                    out _,
+                    out var insideDirection))
+            {
+                return false;
+            }
+
+            positions[drop] = position;
+            previousPositions[drop] = position;
+            UpdateMembershipForOpeningCrossing(
+                drop,
+                containerIndex,
+                movement,
+                insideDirection);
+            ReconcileDropAssignment(drop, startingMemberships);
+            graphicsDirty = true;
+            return true;
+        }
+
+        return false;
+    }
+
     internal bool SwapDropLiquidsForDiagnostics(int firstId, int secondId)
     {
         var firstDrop = -1;
