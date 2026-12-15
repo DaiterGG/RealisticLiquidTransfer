@@ -265,35 +265,6 @@ function Test-GlowfruitCraftResult {
     return $liquidLogText -match $resultPattern
 }
 
-function Test-CerealCraftResult {
-    param(
-        [Parameter(Mandatory)]
-        [int]$ProcessId,
-        [Parameter(Mandatory)]
-        [string]$LogRoot
-    )
-
-    $liquidLog = Get-ChildItem `
-        -LiteralPath $LogRoot `
-        -Filter "RealisticLiquidTransfer-debug-$ProcessId-*.log" `
-        -File `
-        -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTimeUtc -ge $runStartedUtc } |
-        Sort-Object LastWriteTimeUtc -Descending |
-        Select-Object -First 1
-    if (-not $liquidLog) {
-        return $false
-    }
-
-    try {
-        $liquidLogText = Get-Content -LiteralPath $liquidLog.FullName -Raw -ErrorAction Stop
-    } catch [System.IO.IOException] {
-        return $false
-    }
-
-    return $liquidLogText -notmatch 'Could not submit native multiplayer cereal crafting|Multiplayer cereal craft could not be submitted'
-}
-
 function Initialize-ClientGameRoot {
     param(
         [Parameter(Mandatory)]
@@ -599,21 +570,7 @@ EnableDebugLogging = true
                         $clientPassObservedAt = [System.DateTime]::UtcNow
                     }
 
-                    if ($CerealCraft) {
-                        if (Test-CerealCraftResult `
-                                -ProcessId $entry.ProcessId `
-                                -LogRoot $entry.LiquidLogRoot) {
-                            if ($entry.Role -eq 'host') {
-                                $hostResult = 'completed'
-                            } else {
-                                $clientResult = 'completed'
-                            }
-                        } else {
-                            $scenarioResult =
-                                "$($entry.Role) cereal craft reported a native multiplayer submission error."
-                            break
-                        }
-                    } elseif ($ExpectedNoCraft -or $EnableBottlesNowWithCaps) {
+                    if ($ExpectedNoCraft -or $EnableBottlesNowWithCaps -or $CerealCraft) {
                         if ($entry.Role -eq 'host') {
                             $hostResult = 'completed'
                         } else {

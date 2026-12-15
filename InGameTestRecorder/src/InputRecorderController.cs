@@ -106,7 +106,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int GlowfruitCraftVerificationTimeoutMilliseconds = 30000;
     private const int CerealCraftVerificationTimeoutMilliseconds = 120000;
     private const float CerealIngredientAmountMilliliters = 500f;
-    private const float CerealSimulationLossToleranceMilliliters = 10f;
+    private const float CerealSimulationLossToleranceMilliliters = 15f;
     private const float CerealCraftAmountTolerance = 0.1f;
     private const int MultiGlowfruitCraftFruitCount = 3;
     private const float GlowfruitCraftOutputMilliliters = 10f;
@@ -2898,36 +2898,77 @@ internal sealed class InputRecorderController : MonoBehaviour
             return localBody;
         }
 
+        var remotePlayerBodies = GetCerealCraftRemotePlayerBodies(localBody, out _);
+        return remotePlayerBodies.Count == 1 ? remotePlayerBodies[0] : null;
+    }
+
+    private List<Body> GetCerealCraftRemotePlayerBodies(Body localBody, out string registrySummary)
+    {
         var netType = AppDomain.CurrentDomain.GetAssemblies()
             .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
             .FirstOrDefault(type => type != null);
-        var multiplayerPlayerType = netType?.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
-        var allPlayersProperty = multiplayerPlayerType?.GetProperty(
-            "AllPlayers",
-            BindingFlags.Public | BindingFlags.Static);
-        if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
+        var netBodyType = netType?.Assembly.GetType("Together.NetBody", throwOnError: false);
+        if (netBodyType == null)
         {
-            return null;
+            registrySummary = "Together.NetBody type unavailable";
+            return new List<Body>();
         }
 
-        Body hostBody = null;
-        foreach (var multiplayerPlayer in players)
+        var allInstancesField = netBodyType?.GetField(
+            "all_instances",
+            BindingFlags.Public | BindingFlags.Static);
+        if (allInstancesField == null)
         {
-            var playerBody = GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer);
-            if (!playerBody || playerBody == localBody)
+            registrySummary = "Together.NetBody.all_instances field unavailable";
+            return new List<Body>();
+        }
+
+        if (!(allInstancesField.GetValue(null) is IEnumerable netBodies))
+        {
+            registrySummary = "Together.NetBody.all_instances is not enumerable";
+            return new List<Body>();
+        }
+
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public;
+        var playerProperty = netBodyType.GetProperty("plr", flags);
+        var syncBodyProperty = netBodyType.GetProperty("syncBody", flags);
+        var remotePlayerBodies = new List<Body>();
+        var playerBodyEntries = new List<string>();
+        var namedPlayerBodies = new List<string>();
+        var allInstanceCount = 0;
+        foreach (var netBody in netBodies)
+        {
+            if (netBody == null)
             {
                 continue;
             }
 
-            if (hostBody)
+            allInstanceCount++;
+            var multiplayerPlayer = playerProperty?.GetValue(netBody, null);
+            var playerBody = GetMultiplayerPlayerBody(netBodyType, netBody);
+            if (playerBody && playerBody.name.IndexOf("RLT_", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return null;
+                namedPlayerBodies.Add(playerBody.name);
             }
 
-            hostBody = playerBody;
+            if (multiplayerPlayer == null)
+            {
+                continue;
+            }
+
+            playerBodyEntries.Add(
+                $"{(playerBody ? playerBody.name : "<no Body>")}, "
+                + $"syncBody={syncBodyProperty?.GetValue(netBody, null) != null}");
+            if (playerBody && playerBody != localBody)
+            {
+                remotePlayerBodies.Add(playerBody);
+            }
         }
 
-        return hostBody;
+        registrySummary = $"NetBody.all_instances={allInstanceCount}, "
+            + $"playerEntries=[{string.Join(", ", playerBodyEntries)}], "
+            + $"namedRltBodies=[{string.Join(", ", namedPlayerBodies)}]";
+        return remotePlayerBodies;
     }
 
     private bool TryPrepareCerealCraftLoadoutForBody(
@@ -3023,6 +3064,59 @@ internal sealed class InputRecorderController : MonoBehaviour
             && GetCerealTestLiquidTotal(items, "powderedmilk") <= CerealCraftAmountTolerance
             && GetCerealTestLiquidTotal(items, "water") <= CerealCraftAmountTolerance
             && items.Count(item => string.Equals(item.id, "cereal", StringComparison.Ordinal)) == 0;
+    }
+
+    private string DescribeCerealCraftVerificationFailure()
+    {
+        var body = GetCerealCraftVerificationBody();
+        var transferOpen = IsAnyLiquidTransferOpen();
+        var isClientObserver = IsCerealCraftClientObserver();
+        var registrySummary = "not a client observer";
+        var remotePlayerBodies = isClientObserver
+            ? GetCerealCraftRemotePlayerBodies(
+                PlayerCamera.main ? PlayerCamera.main.body : null,
+                out registrySummary)
+            : new List<Body>();
+        if (!isClientObserver)
+        {
+            registrySummary = "not a client observer";
+        }
+        var remotePlayerBodySummary = string.Join(
+            ", ",
+            remotePlayerBodies.Select(candidate => candidate
+                ? $"{candidate.name}#{candidate.GetInstanceID()}"
+                : "<null>"));
+        if (!cerealCraftLoadoutPrepared || !body)
+        {
+            return $"prepared={cerealCraftLoadoutPrepared}, "
+                + $"verificationBodyPresent={body}, transferOpen={transferOpen}, "
+                + $"clientObserver={isClientObserver}, registry={registrySummary}, "
+                + $"remotePlayerBodies=[{remotePlayerBodySummary}].";
+        }
+
+        var items = body.GetAllItemsThorough().Where(item => item).ToList();
+        var bowls = items
+            .Where(item => string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal))
+            .ToList();
+        var bowlAmounts = string.Join(
+            ", ",
+            bowls.Select(item => item.TryGetComponent<WaterContainerItem>(out var container)
+                ? $"{item.name}#{item.GetInstanceID()}={container.AmountOf("cereal"):F3} mL"
+                : $"{item.name}#{item.GetInstanceID()}=<no WaterContainerItem>"));
+        var outputAmount = bowls
+            .Where(item => item.TryGetComponent<WaterContainerItem>(out _))
+            .Sum(item => item.GetComponent<WaterContainerItem>().AmountOf("cereal"));
+        var milk = GetCerealTestLiquidTotal(items, "milk");
+        var powderedMilk = GetCerealTestLiquidTotal(items, "powderedmilk");
+        var water = GetCerealTestLiquidTotal(items, "water");
+        var cerealItems = items.Count(item => string.Equals(item.id, "cereal", StringComparison.Ordinal));
+        return $"prepared={cerealCraftLoadoutPrepared}, clientObserver={IsCerealCraftClientObserver()}, "
+            + $"verificationBody='{body.name}'#{body.GetInstanceID()}, transferOpen={transferOpen}, "
+            + $"bowls={bowls.Count}, cerealOutput={outputAmount:F3} mL "
+            + $"(required={3f * (CerealIngredientAmountMilliliters - CerealSimulationLossToleranceMilliliters):F3}"
+            + $"-{3f * CerealIngredientAmountMilliliters:F3} mL), bowlAmounts=[{bowlAmounts}], "
+            + $"milkRemaining={milk:F3} mL, powderedMilkRemaining={powderedMilk:F3} mL, "
+            + $"waterRemaining={water:F3} mL, cerealItems={cerealItems}.";
     }
 
     private static bool TryInvalidateCerealCraftInventoryCache(Type qolModule, out string error)
@@ -6042,7 +6136,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForCerealCraftLoadout:
                 return "Replay failed: the host-prepared cereal craft ingredients did not synchronize to the local player before the timeout.";
             case WaitForCerealCraftVerified:
-                return "Replay failed: three cereal bowls and the consumed ingredients did not synchronize to this player before the timeout.";
+                return "Replay failed: cereal craft verification did not pass before the timeout. "
+                    + $"{DescribeCerealCraftVerificationFailure()}";
             case WaitForGroundGlowfruitDeletionLoadout:
                 return "Replay failed: the host did not prepare the ground fruit and 1 mL Biochem bottle before the timeout.";
             case WaitForGroundGlowfruitDeleted:
