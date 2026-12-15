@@ -84,6 +84,14 @@ To verify that deleting a ground Glowplant fruit after the minigame opens preven
 
 This single-player scenario starts with one ground fruit and a waterbottle containing 1 mL of Biochem, deletes the fruit after opening the minigame, then runs the full source sequence. It requires some liquid to be retained by the minigame simulation while verifying that the bottle stays at 1 mL and no new crafting container appears.
 
+To verify that the game's container drain and add APIs transfer liquid between inventory bottles:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialLiquidDrainScenario.ps1
+```
+
+The test uses the debug Basic Training loadout's 10 mL Biochem bottle as the source, drains 4 mL with `WaterContainerItem.CalculateDrain` and `Drain`, adds it to a second bottle with `AddLiquid`, then verifies the source has 6 mL, the receiver has 4 mL, and the total remains 10 mL.
+
 Run the same deletion scenario for both a non-Steam host and client:
 
 ```powershell

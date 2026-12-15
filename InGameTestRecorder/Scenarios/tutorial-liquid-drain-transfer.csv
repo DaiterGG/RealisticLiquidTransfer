@@ -1,0 +1,7 @@
+recording,1,,,,
+name,tutorial-liquid-drain-transfer,,,,
+resolution,640,360,,,
+time_ms,action,x,y,button,key
+0,wait-basic-tutorial,,,,
+250,test-game-container-drain-transfer,,,,
+500,exit,,,,

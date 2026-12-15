@@ -63,6 +63,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int DeleteGroundGlowfruit = 31;
     private const int WaitForGroundGlowfruitDeletionLoadout = 32;
     private const int WaitForGroundGlowfruitDeleted = 33;
+    private const int TestGameContainerDrainTransfer = 34;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -1285,6 +1286,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!ClickAllGlowfruitSourcesForTest(out var clickError))
                 {
                     StopPlayback($"Replay failed: {clickError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == TestGameContainerDrainTransfer)
+            {
+                if (!TryTestGameContainerDrainTransfer(out var drainError))
+                {
+                    StopPlayback($"Replay failed: {drainError}", true);
                     return;
                 }
 
@@ -2854,6 +2867,187 @@ internal sealed class InputRecorderController : MonoBehaviour
         return fruitCount == 1 && biochemBottleCount == 1;
     }
 
+    private bool TryTestGameContainerDrainTransfer(out string error)
+    {
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!body)
+        {
+            error = "the player body is unavailable for the game-container drain test.";
+            return false;
+        }
+
+        var bottles = body.GetAllItemsThorough()
+            .Where(item => item
+                && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out _))
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .ToList();
+        var sourceMatches = bottles
+            .Where(container => Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+                && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+            .ToList();
+        if (sourceMatches.Count != 1)
+        {
+            error = $"expected one 10 mL Biochem source bottle, found {sourceMatches.Count}.";
+            return false;
+        }
+
+        var source = sourceMatches[0];
+        var receiver = bottles.FirstOrDefault(container => !ReferenceEquals(container, source));
+        if (!receiver)
+        {
+            if (!TryCreateInventoryWaterbottle(body, out receiver, out error))
+            {
+                return false;
+            }
+        }
+
+        const float requestedTransfer = 4f;
+        const float expectedSourceAmount = 6f;
+        receiver.DrainAll();
+        if (Mathf.Abs(receiver.CurrentTotal) > 0.001f)
+        {
+            error = $"the receiver did not empty before transfer (amount={receiver.CurrentTotal:F3} mL).";
+            return false;
+        }
+
+        var drainPlan = source.CalculateDrain(requestedTransfer);
+        if (drainPlan == null
+            || source.stack == null
+            || drainPlan.Count != source.stack.Count)
+        {
+            error = "the game returned an invalid drain plan for the source bottle.";
+            return false;
+        }
+
+        var plannedDrain = drainPlan.Sum();
+        if (Mathf.Abs(plannedDrain - requestedTransfer) > 0.001f)
+        {
+            error = $"the game drain plan contained {plannedDrain:F3} mL; expected {requestedTransfer:F3} mL.";
+            return false;
+        }
+
+        source.Drain(drainPlan);
+        var sourceAfterDrain = source.CurrentTotal;
+        var sourceBiochemAfterDrain = source.AmountOf("biochem");
+        if (Mathf.Abs(sourceAfterDrain - expectedSourceAmount) > 0.001f
+            || Mathf.Abs(sourceBiochemAfterDrain - expectedSourceAmount) > 0.001f)
+        {
+            error = $"the game source drain left {sourceAfterDrain:F3} mL total "
+                + $"and {sourceBiochemAfterDrain:F3} mL Biochem; expected 6 mL of each.";
+            return false;
+        }
+
+        var accepted = receiver.AddLiquid("biochem", plannedDrain);
+        if (Mathf.Abs(accepted - requestedTransfer) > 0.001f)
+        {
+            error = $"the receiver accepted {accepted:F3} mL; expected {requestedTransfer:F3} mL.";
+            return false;
+        }
+
+        var receiverAmount = receiver.CurrentTotal;
+        var receiverBiochem = receiver.AmountOf("biochem");
+        var conservedTotal = sourceAfterDrain + receiverAmount;
+        if (Mathf.Abs(receiverAmount - requestedTransfer) > 0.001f
+            || Mathf.Abs(receiverBiochem - requestedTransfer) > 0.001f
+            || Mathf.Abs(conservedTotal - 10f) > 0.001f)
+        {
+            error = $"game inventory mismatch after drain: source={sourceAfterDrain:F3} mL, "
+                + $"receiver={receiverAmount:F3} mL, receiverBiochem={receiverBiochem:F3} mL, "
+                + $"total={conservedTotal:F3} mL.";
+            return false;
+        }
+
+        var message = $"Verified game-container drain transfer: Biochem source "
+            + $"{sourceAfterDrain:F3} mL, receiver {receiverAmount:F3} mL, "
+            + $"conserved total {conservedTotal:F3} mL.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryCreateInventoryWaterbottle(
+        Body body,
+        out WaterContainerItem receiver,
+        out string error)
+    {
+        receiver = null;
+        var prefab = Resources.Load<GameObject>("waterbottle");
+        if (!prefab)
+        {
+            error = "the game's waterbottle prefab is unavailable for the drain receiver.";
+            return false;
+        }
+
+        var instance = UnityEngine.Object.Instantiate(
+            prefab,
+            body.transform.position,
+            Quaternion.identity);
+        var item = instance.GetComponent<Item>();
+        receiver = instance.GetComponent<WaterContainerItem>();
+        if (!item || !receiver)
+        {
+            UnityEngine.Object.Destroy(instance);
+            receiver = null;
+            error = "the game's waterbottle prefab is missing its item or liquid-container component.";
+            return false;
+        }
+
+        receiver.DrainAll();
+        var slotIndex = FindEmptyItemSlot(body);
+        if (slotIndex < 0)
+        {
+            var spareFruit = body.GetAllItemsThorough().FirstOrDefault(candidate =>
+                candidate
+                && string.Equals(candidate.id, "glowplantfruit", StringComparison.Ordinal));
+            if (spareFruit)
+            {
+                body.DropItem(spareFruit);
+                slotIndex = FindEmptyItemSlot(body);
+                logger.LogInfo("Drain test dropped one debug Glowplant fruit to free a bottle slot.");
+            }
+        }
+
+        if (slotIndex < 0)
+        {
+            UnityEngine.Object.Destroy(instance);
+            receiver = null;
+            error = "the player inventory has no slot for the drain receiver bottle.";
+            return false;
+        }
+
+        body.PickUpItem(item, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != item)
+        {
+            UnityEngine.Object.Destroy(instance);
+            receiver = null;
+            error = "the drain receiver bottle could not be added to the player inventory.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static int FindEmptyItemSlot(Body body)
+    {
+        if (!body || body.slots == null)
+        {
+            return -1;
+        }
+
+        for (var index = 0; index < body.slots.Length; index++)
+        {
+            if (!body.GetItem(index))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     private static string DescribeGlowfruitCraftLoadout(Body body)
     {
         if (!body || body.slots == null)
@@ -3333,6 +3527,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != PrepareGroundGlowfruitDeletionLoadout
                 && inputEvent.type != ArmGlowfruitCraftVerification
                 && inputEvent.type != ClickAllGlowfruitSources
+                && inputEvent.type != TestGameContainerDrainTransfer
                 && inputEvent.type != DeleteGroundGlowfruit
                 && inputEvent.type != WaitForGlowfruitCraftVerified
                 && inputEvent.type != ExitGame)
@@ -3613,6 +3808,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case PrepareGroundGlowfruitDeletionLoadout:
             case ArmGlowfruitCraftVerification:
             case ClickAllGlowfruitSources:
+            case TestGameContainerDrainTransfer:
             case DeleteGroundGlowfruit:
             case WaitForGlowfruitCraftVerified:
             case CaptureScreen:
@@ -3710,6 +3906,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case DeleteGroundGlowfruit: return "delete-ground-glowfruit";
             case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
+            case TestGameContainerDrainTransfer: return "test-game-container-drain-transfer";
             case CaptureScreen: return "capture-screen";
             case MinimizeWindow: return "minimize-window";
             case ExitGame: return "exit";
@@ -3752,6 +3949,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return true;
             case "arm-glowfruit-craft-verification": type = ArmGlowfruitCraftVerification; return true;
             case "click-all-glowfruit-sources": type = ClickAllGlowfruitSources; return true;
+            case "test-game-container-drain-transfer": type = TestGameContainerDrainTransfer; return true;
             case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
