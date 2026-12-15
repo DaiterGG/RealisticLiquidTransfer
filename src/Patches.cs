@@ -238,6 +238,30 @@ internal static class UnlockQuickLiquidTransferSetting
     }
 }
 
+internal static class DisableRealisticCraftingSetting
+{
+    internal const string Name = "realliquidtransfer.disablerealisticcrafting";
+    internal const string Label = "[Liquid] Disable realistic crafting";
+    internal const string Description =
+        "Disable realistic cereal and Biochem crafting minigames. Liquid transfers and draining remain available.";
+
+    internal static bool IsEnabled
+    {
+        get
+        {
+            LiquidTransferSettingsPatch.EnsureCurrentSettingsRegistered();
+            var setting = Settings.Get<SettingBool>(Name);
+            if (setting == null)
+            {
+                throw new InvalidOperationException(
+                    $"The '{Name}' Gameplay setting was not registered.");
+            }
+
+            return setting.value;
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Body), nameof(Body.CombineItems))]
 internal static class CombineLiquidContainersPatch
 {
@@ -552,6 +576,18 @@ internal static class LiquidTransferSettingsPatch
 
         if (!settings.Exists(
                 setting => setting != null
+                    && setting.name == DisableRealisticCraftingSetting.Name))
+        {
+            settings.Add(new SettingBool
+            {
+                name = DisableRealisticCraftingSetting.Name,
+                value = false,
+                category = Setting.SettingCategory.Game
+            });
+        }
+
+        if (!settings.Exists(
+                setting => setting != null
                     && setting.name == NeverMixLiquidsWithSameDensitySetting.Name))
         {
             settings.Add(new SettingBool
@@ -643,6 +679,20 @@ internal static class LiquidTransferSettingsLocalizationPatch
         }
         else if (string.Equals(
                      __result,
+                     "gameset" + DisableRealisticCraftingSetting.Name,
+                     StringComparison.Ordinal))
+        {
+            __result = DisableRealisticCraftingSetting.Label;
+        }
+        else if (string.Equals(
+                     __result,
+                     "gameset" + DisableRealisticCraftingSetting.Name + "dsc",
+                     StringComparison.Ordinal))
+        {
+            __result = DisableRealisticCraftingSetting.Description;
+        }
+        else if (string.Equals(
+                     __result,
                      "gameset" + LiquidSoundsVolumeSetting.Name,
                      StringComparison.Ordinal))
         {
@@ -669,5 +719,29 @@ internal static class LiquidTransferSettingsLocalizationPatch
         {
             __result = ContainerCollisionSoundsVolumeSetting.Description;
         }
+    }
+}
+
+[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
+[HarmonyPriority(Priority.First)]
+internal static class DisableRealisticNativeRecipeCraftPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(Recipe __instance)
+    {
+        if (!CerealCraftingPatch.IsCerealCraftRecipe(__instance)
+            && !GlowfruitCraftingPatch.IsGlowfruitRecipe(__instance))
+        {
+            return true;
+        }
+
+        if (!DisableRealisticCraftingSetting.IsEnabled)
+        {
+            return true;
+        }
+
+        Plugin.LogInfo(
+            $"Blocked native '{__instance.result.id}' crafting because realistic crafting is disabled.");
+        return false;
     }
 }

@@ -46,6 +46,13 @@ internal static class GlowfruitCraftingPatch
             return true;
         }
 
+        if (DisableRealisticCraftingSetting.IsEnabled)
+        {
+            Plugin.LogInfo("Blocked Glowfruit Biochem crafting because realistic crafting is disabled.");
+            __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
+            return false;
+        }
+
         var route = MultiplayerTransferBridge.GetRoute();
         if ((route != TransferCommitRoute.Local
                 && route != TransferCommitRoute.Host
@@ -116,7 +123,7 @@ internal static class GlowfruitCraftingPatch
             : null;
     }
 
-    private static bool IsGlowfruitRecipe(Recipe recipe)
+    internal static bool IsGlowfruitRecipe(Recipe recipe)
     {
         if (recipe?.result == null
             || !recipe.result.isLiquid

@@ -625,11 +625,14 @@ EnableDebugLogging = true
     } else {
         $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
         if ($NonSteamHost) {
-            $launcherParameters.GameArguments = @(
+            $hostArguments = @(
                 '--mp-starthost',
                 '--mp-immidiate-start',
-                '--mp-setstarttutorial',
                 '--mp-nosteam')
+            if ($scenarioName -ne 'nonsteam-host-crafting-disabled') {
+                $hostArguments += '--mp-setstarttutorial'
+            }
+            $launcherParameters.GameArguments = $hostArguments
         } elseif ($TutorialMultiGlowfruit) {
             $launcherParameters.GameArguments = @('--rlt-multi-glowfruit')
         } elseif ($TutorialGroundGlowfruitDeletion) {

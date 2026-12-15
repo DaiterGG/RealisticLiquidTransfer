@@ -95,7 +95,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int VerifyCerealCraft = 63;
     private const int WaitForCerealCraftLoadout = 64;
     private const int WaitForCerealCraftVerified = 65;
+    private const int VerifyCraftingDisabled = 66;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
+    private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
@@ -1663,6 +1665,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == VerifyCraftingDisabled)
+            {
+                if (!TryRunCraftingDisabledTest(out var testError))
+                {
+                    StopPlayback($"Replay failed: {testError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == DeleteLiquidTransferSourceItem)
             {
                 if (!TryDeleteLiquidTransferSourceItem(out var deletionError))
@@ -2660,6 +2674,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             return true;
         }
 
+        if (IsCraftingDisabledScenario())
+        {
+            return TryPrepareCraftingDisabledGlowfruitLoadout(player.body, out error);
+        }
+
         if (!tutorial)
         {
             error = "the host tutorial handler is unavailable for inventory setup.";
@@ -2828,9 +2847,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 preparedCount++;
             }
 
-            if (preparedCount < 2)
+            var minimumPlayers = IsCraftingDisabledScenario() ? 1 : 2;
+            if (preparedCount < minimumPlayers)
             {
-                error = $"cereal loadout setup found only {preparedCount} connected multiplayer player(s).";
+                error = $"cereal loadout setup found only {preparedCount} connected multiplayer player(s); "
+                    + $"at least {minimumPlayers} required.";
                 return false;
             }
 
@@ -2866,6 +2887,322 @@ internal sealed class InputRecorderController : MonoBehaviour
         WritePlaybackRunLog(message);
         error = null;
         return true;
+    }
+
+    private bool TryRunCraftingDisabledTest(out string error)
+    {
+        if (!IsCraftingDisabledScenario())
+        {
+            error = $"the '{CraftingDisabledScenarioName}' scenario is required for this test.";
+            return false;
+        }
+
+        if (!TrySetCraftingDisabledSetting(true, out var previousValue, out error))
+        {
+            return false;
+        }
+
+        var testPassed = false;
+        string testError = null;
+        try
+        {
+            testPassed = TryVerifyCerealCraftBlocked(out testError)
+                && TryVerifyGlowfruitCraftBlocked(out testError);
+        }
+        catch (Exception exception)
+        {
+            testError = $"the disabled-crafting test raised an exception: {exception}";
+        }
+        finally
+        {
+            if (!TrySetCraftingDisabledSetting(previousValue, out _, out var restoreError))
+            {
+                testError = string.IsNullOrEmpty(testError)
+                    ? $"could not restore the previous realistic-crafting setting: {restoreError}"
+                    : $"{testError} Also could not restore the previous realistic-crafting setting: {restoreError}";
+                testPassed = false;
+            }
+        }
+
+        if (!testPassed)
+        {
+            error = testError ?? "the realistic-crafting setting did not block both recipes.";
+            return false;
+        }
+
+        var message = "Verified realistic crafting disabled for cereal and Glowfruit Biochem; "
+            + "both ingredient sets remained unchanged and no minigames opened.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryVerifyCerealCraftBlocked(out string error)
+    {
+        if (!TryPrepareCerealCraftLoadout(useQolIntermediate: false, out error))
+        {
+            return false;
+        }
+
+        var player = PlayerCamera.main;
+        if (!player || !player.body || !player.craftingPanel)
+        {
+            error = "the host cereal-crafting UI or body is unavailable.";
+            return false;
+        }
+
+        if (!player.craftingPanel.activeSelf)
+        {
+            player.OpenCraftScreen();
+        }
+
+        if (!player.craftingPanel.activeSelf
+            || !TrySelectCerealRecipe(out error)
+            || !TryClickCerealCraftButton(out error))
+        {
+            error ??= "the cereal craft could not be attempted.";
+            return false;
+        }
+
+        var activeMinigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        var cerealItems = player.body.GetAllItemsThorough().Where(item => item).ToList();
+        var cerealCount = cerealItems.Count(item =>
+            string.Equals(item.id, "cereal", StringComparison.Ordinal));
+        var bowlCount = cerealItems.Count(item =>
+            string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal));
+        var remainingMilk = GetCerealTestLiquidTotal(cerealItems, "milk");
+        if (activeMinigame
+            || !HasCerealCraftLoadout(player.body, useQolIntermediate: false))
+        {
+            error = $"the disabled cereal craft opened '{activeMinigame?.GetType().Name ?? "no minigame"}' "
+                + $"or changed its inputs (cereal={cerealCount}, bowls={bowlCount}, "
+                + $"milk={remainingMilk:F3} mL).";
+            return false;
+        }
+
+        logger.LogInfo("Verified the disabled cereal craft left the cereal and 500 mL milk loadout unchanged.");
+        WritePlaybackRunLog("Verified disabled cereal craft left its inputs unchanged.");
+        error = null;
+        return true;
+    }
+
+    private bool TryVerifyGlowfruitCraftBlocked(out string error)
+    {
+        var player = PlayerCamera.main;
+        if (!player || !player.body || !player.craftingPanel)
+        {
+            error = "the host Glowfruit-crafting UI or body is unavailable.";
+            return false;
+        }
+
+        if (!TryPrepareCraftingDisabledGlowfruitLoadout(player.body, out error))
+        {
+            return false;
+        }
+
+        if (!player.craftingPanel.activeSelf)
+        {
+            player.OpenCraftScreen();
+        }
+
+        if (!player.craftingPanel.activeSelf || Recipes.recipes == null)
+        {
+            error = "the crafting UI did not remain open for the Glowfruit Biochem test.";
+            return false;
+        }
+
+        var matches = Recipes.recipes.Where(IsGlowfruitBiochemRecipe).ToList();
+        if (matches.Count != 1)
+        {
+            error = $"expected one Glowfruit Biochem recipe, found {matches.Count}.";
+            return false;
+        }
+
+        var recipe = matches[0];
+        var ingredients = recipe.GetItemsForRecipe();
+        if (ingredients == null
+            || ingredients.Count != 1
+            || !ingredients[0]
+            || !string.Equals(ingredients[0].id, "glowplantfruit", StringComparison.Ordinal))
+        {
+            error = "the Glowfruit Biochem recipe did not resolve the prepared fruit.";
+            return false;
+        }
+
+        player.SelectRecipe(recipe.index);
+        if (player.selectedRecipe != recipe.index)
+        {
+            error = "the Glowfruit Biochem recipe could not be selected.";
+            return false;
+        }
+
+        var body = player.body;
+        var initialFruitCount = GetGlowfruitItems(body).Count;
+        var initialBiochem = GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount);
+        if (initialFruitCount != 1 || Mathf.Abs(initialBiochem - 10f) > CerealCraftAmountTolerance)
+        {
+            error = $"the Glowfruit test loadout was unexpected (fruits={initialFruitCount}, "
+                + $"Biochem={initialBiochem:F3} mL).";
+            return false;
+        }
+
+        player.TryCraft();
+        var activeMinigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        var remainingFruitCount = GetGlowfruitItems(body).Count;
+        var remainingBiochem = GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount);
+        if (activeMinigame
+            || remainingFruitCount != initialFruitCount
+            || Mathf.Abs(remainingBiochem - initialBiochem) > CerealCraftAmountTolerance)
+        {
+            error = $"the disabled Glowfruit craft opened '{activeMinigame?.GetType().Name ?? "no minigame"}' "
+                + $"or changed its inputs (fruits={remainingFruitCount}/{initialFruitCount}, "
+                + $"Biochem={remainingBiochem:F3}/{initialBiochem:F3} mL).";
+            return false;
+        }
+
+        logger.LogInfo(
+            $"Verified the disabled Glowfruit Biochem craft left {remainingFruitCount} fruit(s) "
+            + $"and {remainingBiochem:F3} mL Biochem unchanged.");
+        WritePlaybackRunLog("Verified disabled Glowfruit Biochem craft left its inputs unchanged.");
+        error = null;
+        return true;
+    }
+
+    private bool TryPrepareCraftingDisabledGlowfruitLoadout(Body body, out string error)
+    {
+        if (!body
+            || GetGlowfruitItems(body).Count != 0
+            || GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount) > CerealCraftAmountTolerance)
+        {
+            error = "the host inventory was not clear of Glowfruit/biochem inputs before setup.";
+            return false;
+        }
+
+        if (!TryAddCerealTestItem(body, "glowplantfruit", out _, out error)
+            || !TryAddCerealTestContainer(
+                body,
+                "waterbottle",
+                "biochem",
+                10f,
+                out _,
+                out error))
+        {
+            return false;
+        }
+
+        logger.LogInfo("Prepared one Glowplant fruit and a 10 mL Biochem bottle in the host inventory.");
+        WritePlaybackRunLog("Prepared the Glowfruit Biochem inputs for the disabled-crafting test.");
+        error = null;
+        return true;
+    }
+
+    private bool IsCraftingDisabledScenario()
+    {
+        return string.Equals(
+            playbackScenario?.name,
+            CraftingDisabledScenarioName,
+            StringComparison.Ordinal);
+    }
+
+    private static bool TrySetCraftingDisabledSetting(
+        bool value,
+        out bool previousValue,
+        out string error)
+    {
+        previousValue = false;
+        var settingsType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Settings", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var settingBoolType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("SettingBool", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var settingsPatchType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.LiquidTransferSettingsPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var ensureRegistered = settingsPatchType?.GetMethod(
+            "EnsureCurrentSettingsRegistered",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        var getSetting = settingsType?.GetMethods(
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(method =>
+            {
+                var parameters = method.GetParameters();
+                return method.Name == "Get"
+                    && method.IsGenericMethodDefinition
+                    && method.GetGenericArguments().Length == 1
+                    && parameters.Length == 1
+                    && parameters[0].ParameterType == typeof(string);
+            });
+        if (ensureRegistered == null || settingBoolType == null || getSetting == null)
+        {
+            error = "the realistic-crafting Gameplay setting API is unavailable to the test.";
+            return false;
+        }
+
+        object setting;
+        try
+        {
+            ensureRegistered.Invoke(null, null);
+            setting = getSetting.MakeGenericMethod(settingBoolType).Invoke(
+                null,
+                new object[] { "realliquidtransfer.disablerealisticcrafting" });
+        }
+        catch (Exception exception)
+        {
+            error = $"the realistic-crafting Gameplay setting could not be loaded: {exception.Message}";
+            return false;
+        }
+
+        if (setting == null)
+        {
+            error = "the realistic-crafting Gameplay setting was not registered.";
+            return false;
+        }
+
+        var valueField = FindInstanceField(setting.GetType(), "value");
+        if (valueField != null && valueField.FieldType == typeof(bool) && !valueField.IsInitOnly)
+        {
+            previousValue = (bool)valueField.GetValue(setting);
+            valueField.SetValue(setting, value);
+            error = null;
+            return true;
+        }
+
+        var valueProperty = setting.GetType().GetProperty(
+            "value",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (valueProperty?.PropertyType == typeof(bool) && valueProperty.CanWrite)
+        {
+            previousValue = (bool)valueProperty.GetValue(setting, null);
+            valueProperty.SetValue(setting, value, null);
+            error = null;
+            return true;
+        }
+
+        error = "the realistic-crafting Gameplay setting value is not writable.";
+        return false;
+    }
+
+    private static FieldInfo FindInstanceField(Type type, string name)
+    {
+        while (type != null)
+        {
+            var field = type.GetField(
+                name,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly);
+            if (field != null)
+            {
+                return field;
+            }
+
+            type = type.BaseType;
+        }
+
+        return null;
     }
 
     private bool IsHostClientCerealCraftScenario() =>
@@ -3968,9 +4305,10 @@ internal sealed class InputRecorderController : MonoBehaviour
                 var playersField = playerType?.GetField(
                     "ClientIdToPlayerDict",
                     BindingFlags.Public | BindingFlags.Static);
+                var minimumPlayers = IsCraftingDisabledScenario() ? 1 : 2;
                 return GetStaticBoolean(lateJoinType, "Waiting")
                     && playersField?.GetValue(null) is IDictionary players
-                    && players.Count >= 2;
+                    && players.Count >= minimumPlayers;
             }
 
             return GetStaticBoolean(lateJoinType, "Waiting")
@@ -6091,11 +6429,13 @@ internal sealed class InputRecorderController : MonoBehaviour
         {
             case WaitForBasicTutorial: return "Scenario reached the loaded Basic Training tutorial.";
             case WaitForNonSteamHostGameplay:
-                return "Scenario verified the loaded tutorial is running as a non-Steam multiplayer host.";
+                return "Scenario verified a loaded world is running as a non-Steam multiplayer host.";
             case WaitForNonSteamMultiplayerPair:
                 return "Scenario verified the non-Steam host/client session has two players.";
             case WaitForNonSteamClientLateJoin:
-                return "Scenario verified the client is at character selection or has joined gameplay.";
+                return IsCraftingDisabledScenario()
+                    ? "Scenario host reached the normal-run readiness gate."
+                    : "Scenario verified the client is at character selection or has joined gameplay.";
             case WaitForGlowfruitCraftLoadout:
                 return "Scenario verified the local player has one Glowplant fruit and a 10 mL Biochem waterbottle.";
             case WaitForCerealCraftLoadout:
@@ -6142,7 +6482,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair:
                 return "Replay failed: the non-Steam host/client session did not reach two players before the timeout.";
             case WaitForNonSteamClientLateJoin:
-                return "Replay failed: the client did not reach character selection or join gameplay before the timeout.";
+                return IsCraftingDisabledScenario()
+                    ? "Replay failed: the host did not reach the normal-run readiness gate before the timeout."
+                    : "Replay failed: the client did not reach character selection or join gameplay before the timeout.";
             case WaitForGlowfruitCraftLoadout:
                 return "Replay failed: the expected Glowfruit craft loadout did not reach the local player before the timeout. "
                     + $"{DescribeGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null)}.";
@@ -6542,6 +6884,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != TeleportCerealDropsThroughOpenings
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
                 && inputEvent.type != VerifyCerealCraft
+                && inputEvent.type != VerifyCraftingDisabled
                 && inputEvent.type != DeleteLiquidTransferSourceItem
                 && inputEvent.type != ObserveLiquidTransferSourceDeletion
                 && inputEvent.type != FinishLiquidTransferAfterSourceDeletion
@@ -6855,6 +7198,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case TeleportCerealDropsThroughOpenings:
             case VerifyGameLiquidDrainTransfer:
             case VerifyCerealCraft:
+            case VerifyCraftingDisabled:
             case DeleteLiquidTransferSourceItem:
             case ObserveLiquidTransferSourceDeletion:
             case FinishLiquidTransferAfterSourceDeletion:
@@ -6994,6 +7338,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case TeleportCerealDropsThroughOpenings: return "teleport-cereal-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
             case VerifyCerealCraft: return "verify-cereal-craft";
+            case VerifyCraftingDisabled: return "verify-crafting-disabled";
             case DeleteLiquidTransferSourceItem: return "delete-liquid-transfer-source-item";
             case ObserveLiquidTransferSourceDeletion: return "observe-liquid-transfer-source-deletion";
             case FinishLiquidTransferAfterSourceDeletion: return "finish-liquid-transfer-after-source-deletion";
@@ -7062,6 +7407,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return true;
             case "verify-game-liquid-drain-transfer": type = VerifyGameLiquidDrainTransfer; return true;
             case "verify-cereal-craft": type = VerifyCerealCraft; return true;
+            case "verify-crafting-disabled": type = VerifyCraftingDisabled; return true;
             case "delete-liquid-transfer-source-item": type = DeleteLiquidTransferSourceItem; return true;
             case "observe-liquid-transfer-source-deletion":
                 type = ObserveLiquidTransferSourceDeletion;

@@ -443,6 +443,21 @@ internal static class MultiplayerTransferBridge
             return true;
         }
 
+        var recipeIndex = cam ? cam.selectedRecipe : -1;
+        var selectedRecipe = Recipes.recipes != null
+            && recipeIndex >= 0
+            && recipeIndex < Recipes.recipes.Count
+                ? Recipes.recipes[recipeIndex]
+                : null;
+        if (DisableRealisticCraftingSetting.IsEnabled
+            && (CerealCraftingPatch.IsCerealCraftRecipe(selectedRecipe)
+                || GlowfruitCraftingPatch.IsGlowfruitRecipe(selectedRecipe)))
+        {
+            Plugin.LogInfo(
+                $"Blocked Together's native '{selectedRecipe.result.id}' craft because realistic crafting is disabled.");
+            return false;
+        }
+
         if (QolCraftingCompatibility.ShouldBlockNativeCerealCraft(cam))
         {
             Plugin.LogDiagnostic(

@@ -1,0 +1,9 @@
+recording,1,,,,
+name,nonsteam-host-crafting-disabled,,,,
+resolution,640,360,,,
+time_ms,action,x,y,button,key
+0,wait-nonsteam-client-late-join,,,,
+0,join-nonsteam-client-late-join,,,,
+0,wait-nonsteam-host-gameplay,,,,
+0,verify-crafting-disabled,,,,
+1000,exit,,,,
