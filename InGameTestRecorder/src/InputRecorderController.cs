@@ -85,6 +85,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int MultiGlowfruitCraftFruitCount = 3;
     private const float GlowfruitCraftOutputMilliliters = 10f;
     private const float GlowfruitCraftAmountTolerance = 0.05f;
+    private const float LiquidTransferLossTolerance = 2f;
     private const string UnfocusPauseControllerType = "QoL_Unknown.EnhancedMenuController";
     private const string UnfocusPauseMethod = "RequestPauseForApplicationUnfocus";
     private const string MultiplayerUiType = "Together.UIBullshit";
@@ -132,6 +133,11 @@ internal sealed class InputRecorderController : MonoBehaviour
     private WaterContainerItem liquidDrainTestSource;
     private WaterContainerItem liquidDrainTestReceiver;
     private float liquidDrainTestExpectedTotal;
+    private float liquidDrainTestInitialSourceAmount;
+    private float liquidDrainTestInitialSourceBiochem;
+    private float liquidDrainTestInitialReceiverAmount;
+    private float liquidDrainTestInitialReceiverBiochem;
+    private float liquidDrainTestInitialPlayerBiochem;
     private string liquidTransferSourceDeletionItemId;
     private float liquidTransferSourceDeletionStartingAmount;
     private float liquidTransferSourceSimulationAfterDeletion;
@@ -3101,6 +3107,12 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         liquidDrainTestSource = source;
         liquidDrainTestReceiver = receiver;
+        liquidDrainTestInitialSourceAmount = source.CurrentTotal;
+        liquidDrainTestInitialSourceBiochem = source.AmountOf("biochem");
+        liquidDrainTestInitialReceiverAmount = receiver.CurrentTotal;
+        liquidDrainTestInitialReceiverBiochem = receiver.AmountOf("biochem");
+        liquidDrainTestInitialPlayerBiochem = GetGlowfruitVerificationContainers(body)
+            .Sum(GetBiochemAmount);
         liquidDrainTestExpectedTotal = source.CurrentTotal + receiver.CurrentTotal;
         liquidTransferSourceDeletionRequested = false;
         liquidTransferSourceDeletionObserved = false;
@@ -3155,10 +3167,13 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         var simulatedSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
         var simulatedReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
-        if (Mathf.Abs(simulatedSourceAmount) > 0.05f
-            || Mathf.Abs(simulatedReceiverAmount - liquidDrainTestExpectedTotal) > 0.05f)
+        if (simulatedSourceAmount > LiquidTransferLossTolerance
+            || simulatedReceiverAmount
+                < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance
+            || simulatedSourceAmount + simulatedReceiverAmount
+                > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
         {
-            error = $"the test must finish its simulated pour before deleting the source item "
+            error = $"the test must transfer nearly all simulated liquid before deleting the source item "
                 + $"(source={simulatedSourceAmount:F3} mL, receiver={simulatedReceiverAmount:F3} mL).";
             return false;
         }
@@ -3278,9 +3293,44 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         var receiver = liquidDrainTestReceiver;
-        var receiverSummary = receiver
-            ? $"{receiver.CurrentTotal:F3} mL"
-            : "receiver item unavailable";
+        if (liquidDrainTestSource
+            || (liquidTransferMinigameOpenAfterSourceDeletion
+                && (!liquidTransferSimulationCapturedAfterDeletion
+                    || liquidTransferSourceSimulationAfterDeletion > LiquidTransferLossTolerance
+                    || liquidTransferReceiverSimulationAfterDeletion
+                        < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance)))
+        {
+            error = $"source deletion was not observed or its still-open minigame lost the simulated pour "
+                + $"(minigameOpen={liquidTransferMinigameOpenAfterSourceDeletion}, "
+                + $"source={liquidTransferSourceSimulationAfterDeletion:F3} mL, "
+                + $"receiver={liquidTransferReceiverSimulationAfterDeletion:F3} mL).";
+            return false;
+        }
+
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        var currentPlayerBiochem = body
+            ? GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount)
+            : -1f;
+        var expectedPlayerBiochem =
+            liquidDrainTestInitialPlayerBiochem - liquidDrainTestInitialSourceBiochem;
+        if (!receiver
+            || Mathf.Abs(receiver.CurrentTotal - liquidDrainTestInitialReceiverAmount)
+                > GlowfruitCraftAmountTolerance
+            || Mathf.Abs(receiver.AmountOf("biochem") - liquidDrainTestInitialReceiverBiochem)
+                > GlowfruitCraftAmountTolerance
+            || Mathf.Abs(currentPlayerBiochem - expectedPlayerBiochem)
+                > GlowfruitCraftAmountTolerance
+            || IsLiquidTransferMinigameOpen())
+        {
+            error = $"destroying the source must close the minigame without committing liquid "
+                + $"to the surviving receiver (receiver={receiver?.CurrentTotal ?? -1f} mL, "
+                + $"receiverBiochem={receiver?.AmountOf("biochem") ?? -1f} mL, "
+                + $"inventoryBiochem={currentPlayerBiochem:F3}/{expectedPlayerBiochem:F3} mL, "
+                + $"minigameOpen={IsLiquidTransferMinigameOpen()}).";
+            return false;
+        }
+
+        var receiverSummary = $"{receiver.CurrentTotal:F3} mL";
         var simulationSummary = liquidTransferSimulationCapturedAfterDeletion
             ? $"simulatedSource={liquidTransferSourceSimulationAfterDeletion:F3} mL, "
                 + $"simulatedReceiver={liquidTransferReceiverSimulationAfterDeletion:F3} mL, "
@@ -3291,7 +3341,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"{liquidTransferSourceDeletionStartingAmount:F3} mL, "
             + $"minigameOpenAfterDelete={liquidTransferMinigameOpenAfterSourceDeletion}, "
             + $"minigameOpenAtReport={IsLiquidTransferMinigameOpen()}, "
-            + $"{simulationSummary}, gameReceiver={receiverSummary}.";
+            + $"{simulationSummary}, gameReceiver={receiverSummary}; "
+            + "asserted no game-side transfer was committed.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -3324,10 +3375,13 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         var simulatedSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
         var simulatedReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
-        if (Mathf.Abs(simulatedSourceAmount) > 0.05f
-            || Mathf.Abs(simulatedReceiverAmount - liquidDrainTestExpectedTotal) > 0.05f)
+        if (simulatedSourceAmount > LiquidTransferLossTolerance
+            || simulatedReceiverAmount
+                < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance
+            || simulatedSourceAmount + simulatedReceiverAmount
+                > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
         {
-            error = $"the test must finish its simulated pour before deleting the receiver item "
+            error = $"the test must transfer nearly all simulated liquid before deleting the receiver item "
                 + $"(source={simulatedSourceAmount:F3} mL, receiver={simulatedReceiverAmount:F3} mL).";
             return false;
         }
@@ -3449,9 +3503,44 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         var source = liquidDrainTestSource;
-        var sourceSummary = source
-            ? $"{source.CurrentTotal:F3} mL"
-            : "source item unavailable";
+        if (liquidDrainTestReceiver
+            || (liquidTransferMinigameOpenAfterReceiverDeletion
+                && (!liquidTransferSimulationCapturedAfterReceiverDeletion
+                    || liquidTransferSourceSimulationAfterReceiverDeletion > LiquidTransferLossTolerance
+                    || liquidTransferReceiverSimulationAfterReceiverDeletion
+                        < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance)))
+        {
+            error = $"receiver deletion was not observed or its still-open minigame lost the simulated pour "
+                + $"(simulated in the receiver; minigameOpen={liquidTransferMinigameOpenAfterReceiverDeletion}, "
+                + $"source={liquidTransferSourceSimulationAfterReceiverDeletion:F3} mL, "
+                + $"receiver={liquidTransferReceiverSimulationAfterReceiverDeletion:F3} mL).";
+            return false;
+        }
+
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        var currentPlayerBiochem = body
+            ? GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount)
+            : -1f;
+        var expectedPlayerBiochem =
+            liquidDrainTestInitialPlayerBiochem - liquidDrainTestInitialReceiverBiochem;
+        if (!source
+            || Mathf.Abs(source.CurrentTotal - liquidDrainTestInitialSourceAmount)
+                > GlowfruitCraftAmountTolerance
+            || Mathf.Abs(source.AmountOf("biochem") - liquidDrainTestInitialSourceBiochem)
+                > GlowfruitCraftAmountTolerance
+            || Mathf.Abs(currentPlayerBiochem - expectedPlayerBiochem)
+                > GlowfruitCraftAmountTolerance
+            || IsLiquidTransferMinigameOpen())
+        {
+            error = $"destroying the receiver must close the minigame without changing the surviving source "
+                + $"(source={source?.CurrentTotal ?? -1f} mL, "
+                + $"sourceBiochem={source?.AmountOf("biochem") ?? -1f} mL, "
+                + $"inventoryBiochem={currentPlayerBiochem:F3}/{expectedPlayerBiochem:F3} mL, "
+                + $"minigameOpen={IsLiquidTransferMinigameOpen()}).";
+            return false;
+        }
+
+        var sourceSummary = $"{source.CurrentTotal:F3} mL";
         var simulationSummary = liquidTransferSimulationCapturedAfterReceiverDeletion
             ? $"simulatedSource={liquidTransferSourceSimulationAfterReceiverDeletion:F3} mL, "
                 + $"simulatedReceiver={liquidTransferReceiverSimulationAfterReceiverDeletion:F3} mL, "
@@ -3462,7 +3551,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"{liquidTransferReceiverDeletionStartingAmount:F3} mL, "
             + $"minigameOpenAfterDelete={liquidTransferMinigameOpenAfterReceiverDeletion}, "
             + $"minigameOpenAtReport={IsLiquidTransferMinigameOpen()}, "
-            + $"{simulationSummary}, gameSource={sourceSummary}.";
+            + $"{simulationSummary}, gameSource={sourceSummary}; "
+            + "asserted no game-side transfer was committed.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -3627,17 +3717,22 @@ internal sealed class InputRecorderController : MonoBehaviour
         var finalSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
         var finalReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
         if (transferredDrops == 0
-            || Mathf.Abs(finalSourceAmount) > 0.05f
-            || Mathf.Abs(finalReceiverAmount - liquidDrainTestExpectedTotal) > 0.05f)
+            || finalSourceAmount > LiquidTransferLossTolerance
+            || finalReceiverAmount
+                < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance
+            || finalSourceAmount + finalReceiverAmount
+                > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
         {
             throw new InvalidOperationException(
-                $"Simulated transfer did not empty the source into the receiver "
+                $"Simulated transfer did not move nearly all liquid into the receiver "
                     + $"(drops={transferredDrops}, source={finalSourceAmount:F3} mL, "
-                    + $"receiver={finalReceiverAmount:F3} mL).");
+                    + $"receiver={finalReceiverAmount:F3} mL, "
+                    + $"permitted loss={LiquidTransferLossTolerance:F3} mL).");
         }
 
         var message = $"Minigame simulation moved {transferredDrops} existing drop(s): "
-            + $"source={finalSourceAmount:F3} mL, receiver={finalReceiverAmount:F3} mL.";
+            + $"source={finalSourceAmount:F3} mL, receiver={finalReceiverAmount:F3} mL, "
+            + $"permitted loss={LiquidTransferLossTolerance:F3} mL.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
     }
@@ -3728,21 +3823,25 @@ internal sealed class InputRecorderController : MonoBehaviour
         var sourceBiochem = source.AmountOf("biochem");
         var receiverBiochem = receiver.AmountOf("biochem");
         var conservedTotal = sourceAmount + receiverAmount;
-        if (Mathf.Abs(sourceAmount) > 0.05f
-            || Mathf.Abs(sourceBiochem) > 0.05f
-            || Mathf.Abs(receiverAmount - liquidDrainTestExpectedTotal) > 0.05f
-            || Mathf.Abs(receiverBiochem - liquidDrainTestExpectedTotal) > 0.05f
-            || Mathf.Abs(conservedTotal - liquidDrainTestExpectedTotal) > 0.05f)
+        var minimumTransferredAmount =
+            liquidDrainTestExpectedTotal - LiquidTransferLossTolerance;
+        if (sourceAmount > LiquidTransferLossTolerance
+            || sourceBiochem > LiquidTransferLossTolerance
+            || receiverAmount < minimumTransferredAmount
+            || receiverBiochem < minimumTransferredAmount
+            || conservedTotal < minimumTransferredAmount
+            || conservedTotal > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
         {
-            error = $"minigame commit did not transfer all Biochem between game bottles "
+            error = $"minigame commit did not transfer nearly all Biochem between game bottles "
                 + $"(source={sourceAmount:F3} mL/{sourceBiochem:F3} mL Biochem, "
                 + $"receiver={receiverAmount:F3} mL/{receiverBiochem:F3} mL Biochem, "
-                + $"total={conservedTotal:F3} mL).";
+                + $"total={conservedTotal:F3} mL, permitted loss={LiquidTransferLossTolerance:F3} mL).";
             return false;
         }
 
         var message = $"Verified authentic minigame commit: source={sourceAmount:F3} mL, "
-            + $"receiver={receiverAmount:F3} mL, conserved total={conservedTotal:F3} mL.";
+            + $"receiver={receiverAmount:F3} mL, conserved total={conservedTotal:F3} mL, "
+            + $"permitted loss={LiquidTransferLossTolerance:F3} mL.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;

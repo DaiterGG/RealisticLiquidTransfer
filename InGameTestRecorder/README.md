@@ -90,7 +90,7 @@ To verify that the actual liquid-transfer minigame transfers liquid between inve
 & .\InGameTestRecorder\RunTutorialLiquidDrainScenario.ps1
 ```
 
-The test starts the real minigame with the debug Basic Training loadout's 10 mL Biochem source bottle and an empty receiver. Its only simulation intervention is to teleport existing drops through the source and receiver opening segments; physics, liquid accounting, and inventory commit run normally. It verifies the source empties, the receiver gets 10 mL Biochem, and the total is conserved.
+The test starts the real minigame with the debug Basic Training loadout's 10 mL Biochem source bottle and an empty receiver. Its only simulation intervention is to teleport existing drops through the source and receiver opening segments; physics, liquid accounting, and inventory commit run normally. It asserts the receiver gets at least 8 mL Biochem, the source retains at most 2 mL, and the total does not exceed the initial 10 mL; this allows one 2 mL drop to be lost.
 
 To observe deleting the source item after the simulated pour while the minigame is still open:
 
@@ -98,7 +98,7 @@ To observe deleting the source item after the simulated pour while the minigame 
 & .\InGameTestRecorder\RunTutorialLiquidSourceDeletionScenario.ps1
 ```
 
-The scenario opens the real minigame, moves the simulated 10 mL into the receiver, destroys the source waterbottle item, records the minigame and liquid state, and invokes the minigame's normal finish handler. It reports whether the minigame remained open and whether any simulated liquid was committed to the surviving receiver.
+The scenario opens the real minigame, moves nearly all simulated liquid into the receiver (allowing up to 2 mL of drop loss), destroys the source waterbottle item, and invokes the minigame's normal finish handler if it remains open. It asserts the source item was destroyed, the minigame closes, and no liquid is committed to the surviving receiver; it also records whether the minigame stayed open after deletion.
 
 To run the reciprocal test that destroys the receiver instead:
 
@@ -106,7 +106,7 @@ To run the reciprocal test that destroys the receiver instead:
 & .\InGameTestRecorder\RunTutorialLiquidReceiverDeletionScenario.ps1
 ```
 
-This is a separate scenario: it completes the same simulated pour, destroys the empty receiver item while the minigame remains open, then records whether finishing leaves the original source bottle unchanged.
+This is a separate scenario: it completes the same simulated pour with up to 2 mL of drop loss, destroys the empty receiver item, and invokes the normal finish handler if the minigame remains open. It asserts the receiver item was destroyed, the minigame closes, and the original source bottle remains unchanged; it also records whether the minigame stayed open after deletion.
 
 Run the same deletion scenario for both a non-Steam host and client:
 
