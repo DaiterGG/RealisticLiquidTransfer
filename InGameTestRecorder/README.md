@@ -100,6 +100,14 @@ To observe deleting the source item after the simulated pour while the minigame 
 
 The scenario opens the real minigame, moves the simulated 10 mL into the receiver, destroys the source waterbottle item, records the minigame and liquid state, and invokes the minigame's normal finish handler. It reports whether the minigame remained open and whether any simulated liquid was committed to the surviving receiver.
 
+To run the reciprocal test that destroys the receiver instead:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialLiquidReceiverDeletionScenario.ps1
+```
+
+This is a separate scenario: it completes the same simulated pour, destroys the empty receiver item while the minigame remains open, then records whether finishing leaves the original source bottle unchanged.
+
 Run the same deletion scenario for both a non-Steam host and client:
 
 ```powershell
