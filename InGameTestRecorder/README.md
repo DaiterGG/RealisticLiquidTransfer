@@ -54,6 +54,15 @@ The shared runner launches Together with `--mp-starthost --mp-immidiate-start --
 
 Pass `-GamePath` to use another game installation, or `-ScenarioTimeoutSeconds` to adjust the replay deadline.
 
+To test cereal crafting directly with QoL Unknown disabled, then through QoL's powdered-milk-and-water intermediate recipe:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialCerealCraftWithoutQoLScenario.ps1
+& .\InGameTestRecorder\RunTutorialCerealCraftWithPowderedMilkAndWaterScenario.ps1
+```
+
+Both runs open the game's cereal recipe and complete the cereal liquid-transfer minigame. The direct run starts with cereal and 500 mL of milk. The QoL run starts with cereal, 30 mL of powdered milk, and 470 mL of water; QoL must craft the 500 mL milk intermediate before the cereal minigame. Each scenario transfers the simulated milk and cereal particles, then verifies that the recipe inputs were consumed and three cereal bowls contain at least 1,470 mL total cereal.
+
 To test several fruits in one host-only run, with no pre-existing Biochem bottle:
 
 ```powershell

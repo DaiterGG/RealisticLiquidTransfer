@@ -662,7 +662,7 @@ EnableDebugLogging = true
         Write-Host 'Relevant game log:'
         $mainLogText -split "\r?\n" |
             Where-Object {
-                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Bottles|Bottle Cap|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Bottle-cap|Bottle cap|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
+                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Bottles|Bottle Cap|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Bottle-cap|Bottle cap|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Committed cereal crafting|minigame.*cereal|cereal.*(craft|output)|QoL consumed|powdered milk|powdered-milk|powderedmilk|milk intermediate|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
             } |
             ForEach-Object { Write-Host $_ }
 
@@ -677,7 +677,7 @@ EnableDebugLogging = true
         if ($debugLogs.Count -gt 0) {
             Write-Host 'Liquid transfer trace:'
             Get-Content -LiteralPath $debugLogs[0].FullName |
-                Select-String -Pattern 'Committing Glowfruit|started=|spawned=|retained=|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Escape finish commit (returned|threw)|EndMinigame'
+                Select-String -Pattern 'Committing Glowfruit|Committed cereal crafting|cereal craft|powderedmilk|bowlofcereal|started=|spawned=|retained=|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Escape finish commit (returned|threw)|EndMinigame'
         }
     }
 

@@ -87,6 +87,12 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForBottleCapsTransferLoadout = 55;
     private const int WaitForBottleCapsStateChange = 56;
     private const int AssertBottleCapsMultiplayerReady = 57;
+    private const int PrepareCerealDirectLoadout = 58;
+    private const int PrepareCerealIntermediateLoadout = 59;
+    private const int SelectCerealRecipe = 60;
+    private const int ClickCerealCraftButton = 61;
+    private const int TeleportCerealDropsThroughOpenings = 62;
+    private const int VerifyCerealCraft = 63;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -95,6 +101,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int InventoryTimeoutMilliseconds = 15000;
     private const int MinigameCloseTimeoutMilliseconds = 3000;
     private const int GlowfruitCraftVerificationTimeoutMilliseconds = 30000;
+    private const float CerealIngredientAmountMilliliters = 500f;
+    private const float CerealSimulationLossToleranceMilliliters = 10f;
+    private const float CerealCraftAmountTolerance = 0.1f;
     private const int MultiGlowfruitCraftFruitCount = 3;
     private const float GlowfruitCraftOutputMilliliters = 10f;
     private const float GlowfruitCraftAmountTolerance = 0.05f;
@@ -176,6 +185,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool bottleCapsExpectedSealed;
     private int bottleCapsExpectedCapCount;
     private bool bottleCapsTransferLoadoutPrepared;
+    private bool cerealCraftIntermediateLoadout;
+    private bool cerealCraftLoadoutPrepared;
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
@@ -1283,9 +1294,47 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == SelectCerealRecipe)
+            {
+                if (!TrySelectCerealRecipe(out var selectionError))
+                {
+                    StopPlayback($"Replay failed: {selectionError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ClickCerealCraftButton)
+            {
+                if (!TryClickCerealCraftButton(out var craftError))
+                {
+                    StopPlayback($"Replay failed: {craftError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == PrepareGlowfruitCraftLoadout)
             {
                 if (!TryPrepareGlowfruitCraftLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == PrepareCerealDirectLoadout
+                || inputEvent.type == PrepareCerealIntermediateLoadout)
+            {
+                var intermediate = inputEvent.type == PrepareCerealIntermediateLoadout;
+                if (!TryPrepareCerealCraftLoadout(intermediate, out var preparationError))
                 {
                     StopPlayback($"Replay failed: {preparationError}", true);
                     return;
@@ -1550,9 +1599,32 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return;
             }
 
+            if (inputEvent.type == TeleportCerealDropsThroughOpenings)
+            {
+                if (!TryCreateCerealDropTransferRoutine(out var cerealTransferError))
+                {
+                    StopPlayback($"Replay failed: {cerealTransferError}", true);
+                    return;
+                }
+
+                return;
+            }
+
             if (inputEvent.type == VerifyGameLiquidDrainTransfer)
             {
                 if (!TryVerifyGameLiquidDrainTransfer(out var verificationError))
+                {
+                    StopPlayback($"Replay failed: {verificationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == VerifyCerealCraft)
+            {
+                if (!TryVerifyCerealCraft(out var verificationError))
                 {
                     StopPlayback($"Replay failed: {verificationError}", true);
                     return;
@@ -2628,6 +2700,475 @@ internal sealed class InputRecorderController : MonoBehaviour
             loadoutMessage);
         error = null;
         return true;
+    }
+
+    private bool TryPrepareCerealCraftLoadout(bool useQolIntermediate, out string error)
+    {
+        var world = WorldGeneration.world;
+        var player = PlayerCamera.main;
+        var body = player ? player.body : null;
+        if (!world || world.generatingWorld || !world.worldExists || !player || !body
+            || !(TutorialHandler.main && TutorialHandler.main.activeCourse is BasicCourse))
+        {
+            error = "the Basic Training player is not ready for the cereal-crafting loadout.";
+            return false;
+        }
+
+        var qolAssembly = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(assembly =>
+                assembly.GetType("QoL_Unknown.CraftingModule", throwOnError: false) != null);
+        var qolModule = qolAssembly?.GetType("QoL_Unknown.CraftingModule", throwOnError: false);
+        var qolRunner = qolAssembly?.GetType("QoL_Unknown.CraftRunner", throwOnError: false);
+        var qolAvailable = qolModule != null
+            && qolAssembly.GetType("QoL_Unknown.CraftPlanner", throwOnError: false) != null
+            && qolRunner?.GetMethod(
+                "Run",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null;
+        if (qolAvailable != useQolIntermediate)
+        {
+            error = useQolIntermediate
+                ? "the QoL Unknown craft planner is required for the powdered-milk intermediate scenario."
+                : "QoL Unknown must be disabled for the direct cereal-craft comparison.";
+            return false;
+        }
+
+        if (Recipes.recipes == null
+            || Recipes.recipes.Count(recipe =>
+                recipe?.result != null
+                && !recipe.result.isLiquid
+                && string.Equals(recipe.result.id, "bowlofcereal", StringComparison.Ordinal)) != 1)
+        {
+            error = "the game did not expose exactly one bowl-of-cereal recipe.";
+            return false;
+        }
+
+        foreach (var existingItem in UnityEngine.Object.FindObjectsOfType<Item>())
+        {
+            if (!IsCerealTestItem(existingItem))
+            {
+                continue;
+            }
+
+            if (body.HoldingItem(existingItem))
+            {
+                body.DropItem(existingItem);
+            }
+
+            UnityEngine.Object.Destroy(existingItem.gameObject);
+        }
+
+        foreach (var item in body.GetAllItemsThorough().Where(item => item).ToList())
+        {
+            body.DropItem(item);
+            UnityEngine.Object.Destroy(item.gameObject);
+        }
+
+        cerealCraftIntermediateLoadout = useQolIntermediate;
+        cerealCraftLoadoutPrepared = false;
+
+        if (!TryAddCerealTestItem(body, "cereal", out _, out error))
+        {
+            return false;
+        }
+
+        if (useQolIntermediate)
+        {
+            if (!TryAddCerealTestContainer(
+                    body,
+                    "waterbottle",
+                    "powderedmilk",
+                    30f,
+                    out _,
+                    out error)
+                || !TryAddCerealTestContainer(
+                    body,
+                    "waterbottle",
+                    "water",
+                    470f,
+                    out _,
+                    out error))
+            {
+                return false;
+            }
+        }
+        else if (!TryAddCerealTestContainer(
+                body,
+                "milk",
+                "milk",
+                CerealIngredientAmountMilliliters,
+                out _,
+                out error))
+        {
+            return false;
+        }
+
+        if (body.skills != null)
+        {
+            body.skills.INT = 4;
+            body.skills.UpdateExpBoundaries();
+        }
+
+        if (qolAvailable)
+        {
+            var invalidateInventory = qolModule.GetMethod(
+                "InvalidateInventoryCache",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (invalidateInventory == null)
+            {
+                error = "QoL Unknown's inventory cache could not be refreshed for the test loadout.";
+                return false;
+            }
+
+            try
+            {
+                invalidateInventory.Invoke(null, null);
+            }
+            catch (Exception exception)
+            {
+                error = $"QoL Unknown's inventory cache refresh failed: {exception.Message}";
+                return false;
+            }
+        }
+
+        cerealCraftLoadoutPrepared = true;
+        var message = useQolIntermediate
+            ? "Prepared cereal, 30 mL powdered milk, and 470 mL water for the QoL milk-intermediate chain."
+            : "Prepared cereal and 500 mL milk for direct crafting with QoL disabled.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private static bool IsCerealTestItem(Item item)
+    {
+        if (!item)
+        {
+            return false;
+        }
+
+        if (string.Equals(item.id, "cereal", StringComparison.Ordinal)
+            || string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return item.TryGetComponent<WaterContainerItem>(out var container)
+            && (container.AmountOf("milk") > 0.001f
+                || container.AmountOf("powderedmilk") > 0.001f
+                || container.AmountOf("water") > 0.001f);
+    }
+
+    private bool TryAddCerealTestItem(
+        Body body,
+        string itemId,
+        out Item addedItem,
+        out string error)
+    {
+        addedItem = null;
+        var prefab = Resources.Load<GameObject>(itemId);
+        if (!prefab)
+        {
+            error = $"the game's '{itemId}' item prefab is unavailable.";
+            return false;
+        }
+
+        var slotIndex = FindEmptyItemSlot(body);
+        if (slotIndex < 0)
+        {
+            error = $"the cereal-crafting test inventory has no free slot for '{itemId}'.";
+            return false;
+        }
+
+        var instance = UnityEngine.Object.Instantiate(
+            prefab,
+            body.transform.position,
+            Quaternion.identity);
+        addedItem = instance.GetComponent<Item>();
+        if (!addedItem || !string.Equals(addedItem.id, itemId, StringComparison.Ordinal))
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedItem = null;
+            error = $"the game's '{itemId}' prefab is missing its expected Item component.";
+            return false;
+        }
+
+        body.PickUpItem(addedItem, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != addedItem)
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedItem = null;
+            error = $"the game's '{itemId}' item could not be equipped for the cereal test.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool TryAddCerealTestContainer(
+        Body body,
+        string itemId,
+        string liquidId,
+        float amount,
+        out WaterContainerItem addedContainer,
+        out string error)
+    {
+        addedContainer = null;
+        var prefab = Resources.Load<GameObject>(itemId);
+        if (!prefab)
+        {
+            error = $"the game's '{itemId}' container prefab is unavailable.";
+            return false;
+        }
+
+        var slotIndex = FindEmptyItemSlot(body);
+        if (slotIndex < 0)
+        {
+            error = $"the cereal-crafting test inventory has no free slot for '{itemId}'.";
+            return false;
+        }
+
+        var instance = UnityEngine.Object.Instantiate(
+            prefab,
+            body.transform.position,
+            Quaternion.identity);
+        var item = instance.GetComponent<Item>();
+        addedContainer = instance.GetComponent<WaterContainerItem>();
+        if (!item || !addedContainer || !string.Equals(item.id, itemId, StringComparison.Ordinal))
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedContainer = null;
+            error = $"the game's '{itemId}' prefab is missing its expected liquid-container components.";
+            return false;
+        }
+
+        addedContainer.DrainAll();
+        var addedAmount = addedContainer.AddLiquid(liquidId, amount);
+        if (Mathf.Abs(addedAmount - amount) > 0.001f)
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedContainer = null;
+            error = $"the '{itemId}' container accepted {addedAmount:F3}/{amount:F3} mL of {liquidId}.";
+            return false;
+        }
+
+        body.PickUpItem(item, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != item)
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedContainer = null;
+            error = $"the '{itemId}' container could not be equipped for the cereal test.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool TrySelectCerealRecipe(out string error)
+    {
+        var player = PlayerCamera.main;
+        if (!cerealCraftLoadoutPrepared
+            || !player
+            || !player.craftingPanel
+            || !player.craftingPanel.activeSelf
+            || Recipes.recipes == null)
+        {
+            error = "the cereal-crafting loadout or crafting UI is unavailable.";
+            return false;
+        }
+
+        var matches = Recipes.recipes
+            .Where(recipe =>
+                recipe?.result != null
+                && !recipe.result.isLiquid
+                && string.Equals(recipe.result.id, "bowlofcereal", StringComparison.Ordinal)
+                && recipe.items != null
+                && recipe.items.Count == 2)
+            .ToList();
+        if (matches.Count != 1)
+        {
+            error = $"expected one bowl-of-cereal recipe with two ingredients, found {matches.Count}.";
+            return false;
+        }
+
+        var recipe = matches[0];
+        player.SelectRecipe(recipe.index);
+        if (player.selectedRecipe != recipe.index)
+        {
+            error = "the bowl-of-cereal recipe could not be selected.";
+            return false;
+        }
+
+        var message = $"Selected the cereal recipe (QoL intermediate={cerealCraftIntermediateLoadout}).";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryClickCerealCraftButton(out string error)
+    {
+        var player = PlayerCamera.main;
+        if (!cerealCraftLoadoutPrepared
+            || !player
+            || !player.craftingPanel
+            || !player.craftingPanel.activeSelf
+            || Recipes.recipes == null
+            || player.selectedRecipe < 0
+            || player.selectedRecipe >= Recipes.recipes.Count
+            || !string.Equals(
+                Recipes.recipes[player.selectedRecipe]?.result?.id,
+                "bowlofcereal",
+                StringComparison.Ordinal))
+        {
+            error = "the bowl-of-cereal recipe is not selected in the open crafting UI.";
+            return false;
+        }
+
+        player.TryCraft();
+        logger.LogInfo("Invoked the game's cereal recipe craft action.");
+        WritePlaybackRunLog("Invoked the cereal recipe craft action.");
+        error = null;
+        return true;
+    }
+
+    private bool TryVerifyCerealCraft(out string error)
+    {
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!cerealCraftLoadoutPrepared || !body || IsAnyLiquidTransferOpen())
+        {
+            error = "the cereal craft did not reach a closed, verifiable state.";
+            return false;
+        }
+
+        var items = body.GetAllItemsThorough().Where(item => item).ToList();
+        var bowls = items
+            .Where(item => string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal))
+            .ToList();
+        var outputAmount = bowls
+            .Where(item => item.TryGetComponent<WaterContainerItem>(out _))
+            .Sum(item => item.GetComponent<WaterContainerItem>().AmountOf("cereal"));
+        var remainingMilk = GetCerealTestLiquidTotal(items, "milk");
+        var remainingPowderedMilk = GetCerealTestLiquidTotal(items, "powderedmilk");
+        var remainingWater = GetCerealTestLiquidTotal(items, "water");
+        var remainingCerealItems = items.Count(item =>
+            string.Equals(item.id, "cereal", StringComparison.Ordinal));
+        if (bowls.Count != 3
+            || outputAmount
+                < 3f * (CerealIngredientAmountMilliliters - CerealSimulationLossToleranceMilliliters)
+            || outputAmount > 1500f + CerealCraftAmountTolerance
+            || remainingMilk > CerealCraftAmountTolerance
+            || remainingPowderedMilk > CerealCraftAmountTolerance
+            || remainingWater > CerealCraftAmountTolerance
+            || remainingCerealItems != 0)
+        {
+            error = $"cereal crafting did not reconcile its intermediate inputs and output "
+                + $"(bowls={bowls.Count}, cerealOutput={outputAmount:F3}/1500.000 mL, "
+                + $"milkRemaining={remainingMilk:F3} mL, "
+                + $"powderedMilkRemaining={remainingPowderedMilk:F3} mL, "
+                + $"waterRemaining={remainingWater:F3} mL, cerealItems={remainingCerealItems}).";
+            return false;
+        }
+
+        var message = $"Verified cereal craft "
+            + $"(QoL intermediate={cerealCraftIntermediateLoadout}, bowls={bowls.Count}, "
+            + $"cerealOutput={outputAmount:F3} mL, remaining milk/powdered milk/water="
+            + $"{remainingMilk:F3}/{remainingPowderedMilk:F3}/{remainingWater:F3} mL).";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        cerealCraftLoadoutPrepared = false;
+        error = null;
+        return true;
+    }
+
+    private static float GetCerealTestLiquidTotal(IEnumerable<Item> items, string liquidId)
+    {
+        return items
+            .Where(item => item && item.TryGetComponent<WaterContainerItem>(out _))
+            .Sum(item => item.GetComponent<WaterContainerItem>().AmountOf(liquidId));
+    }
+
+    private bool TryCreateCerealDropTransferRoutine(out string error)
+    {
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!cerealCraftLoadoutPrepared || !body || !minigame || !IsLiquidTransferMinigameOpen())
+        {
+            error = "the cereal-crafting minigame or its prepared loadout is unavailable.";
+            return false;
+        }
+
+        if (!(GetRequiredFieldValue(minigame, "sourceGameContainer") is WaterContainerItem milkSource)
+            || Mathf.Abs(milkSource.AmountOf("milk") - CerealIngredientAmountMilliliters)
+                > CerealCraftAmountTolerance)
+        {
+            error = "the cereal minigame did not receive the expected 500 mL milk source.";
+            return false;
+        }
+
+        var simulation = GetRequiredFieldValue(minigame, "liquidSimulation");
+        var getContainerAmount = simulation?.GetType().GetMethod(
+            "GetContainerLiquidAmount",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (getContainerAmount == null
+            || Mathf.Abs(InvokeFloatMethod(getContainerAmount, simulation, 1)
+                - CerealIngredientAmountMilliliters) > CerealCraftAmountTolerance
+            || Mathf.Abs(InvokeFloatMethod(getContainerAmount, simulation, 2)
+                - CerealIngredientAmountMilliliters) > CerealCraftAmountTolerance)
+        {
+            error = "the cereal minigame did not seed 500 mL of milk and 500 mL of cereal particles.";
+            return false;
+        }
+
+        if (cerealCraftIntermediateLoadout
+            && (GetCerealTestLiquidTotal(body.GetAllItemsThorough(), "powderedmilk")
+                    > CerealCraftAmountTolerance
+                || GetCerealTestLiquidTotal(body.GetAllItemsThorough(), "water")
+                    > CerealCraftAmountTolerance))
+        {
+            error = "QoL opened the cereal minigame before consuming the powdered-milk and water intermediate inputs.";
+            return false;
+        }
+
+        liquidDropTransferRoutine = TeleportCerealDropsThroughOpeningSegments(minigame);
+        var message = cerealCraftIntermediateLoadout
+            ? "QoL consumed the powdered-milk and water inputs and produced the 500 mL milk required by cereal."
+            : "Direct cereal-craft loadout supplied the expected 500 mL milk source.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private IEnumerator TeleportCerealDropsThroughOpeningSegments(object minigame)
+    {
+        var milkTransfer = TeleportDropsFromContainerToReceiver(
+            minigame,
+            sourceIndex: 1,
+            sourceFieldName: "sourceContainer",
+            expectedSourceAmount: CerealIngredientAmountMilliliters,
+            expectedReceiverAmount: 0f,
+            lossTolerance: CerealSimulationLossToleranceMilliliters,
+            amountTolerance: CerealSimulationLossToleranceMilliliters);
+        while (milkTransfer.MoveNext())
+        {
+            yield return milkTransfer.Current;
+        }
+
+        var cerealTransfer = TeleportDropsFromContainerToReceiver(
+            minigame,
+            sourceIndex: 2,
+            sourceFieldName: "cerealParticleContainer",
+            expectedSourceAmount: CerealIngredientAmountMilliliters,
+            expectedReceiverAmount: null,
+            lossTolerance: CerealSimulationLossToleranceMilliliters,
+            amountTolerance: CerealSimulationLossToleranceMilliliters);
+        while (cerealTransfer.MoveNext())
+        {
+            yield return cerealTransfer.Current;
+        }
     }
 
     private bool TryPrepareMultiGlowfruitCraftLoadout(out string error)
@@ -4612,12 +5153,33 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private IEnumerator TeleportLiquidDropsThroughOpenings(object minigame)
     {
+        var transfer = TeleportDropsFromContainerToReceiver(
+            minigame,
+            sourceIndex: 1,
+            sourceFieldName: "sourceContainer",
+            expectedSourceAmount: liquidDrainTestInitialSourceAmount,
+            expectedReceiverAmount: liquidDrainTestInitialReceiverAmount);
+        while (transfer.MoveNext())
+        {
+            yield return transfer.Current;
+        }
+    }
+
+    private IEnumerator TeleportDropsFromContainerToReceiver(
+        object minigame,
+        int sourceIndex,
+        string sourceFieldName,
+        float expectedSourceAmount,
+        float? expectedReceiverAmount,
+        float lossTolerance = LiquidTransferLossTolerance,
+        float amountTolerance = GlowfruitCraftAmountTolerance)
+    {
         const BindingFlags instanceFlags =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         var simulation = GetRequiredFieldValue(minigame, "liquidSimulation");
         var root = GetRequiredFieldValue(minigame, "screenRoot") as RectTransform;
         var receivingContainer = GetRequiredFieldValue(minigame, "receivingContainer");
-        var sourceContainer = GetRequiredFieldValue(minigame, "sourceContainer");
+        var sourceContainer = GetRequiredFieldValue(minigame, sourceFieldName);
         if (simulation == null || !root || receivingContainer == null || sourceContainer == null)
         {
             throw new InvalidOperationException("The active minigame is missing its simulation or container geometry.");
@@ -4640,29 +5202,37 @@ internal sealed class InputRecorderController : MonoBehaviour
                 "The debug build is missing the drop snapshot or opening-teleport diagnostics.");
         }
 
-        var initialSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
+        var initialSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, sourceIndex);
         var initialReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
-        if (Mathf.Abs(initialSourceAmount - liquidDrainTestInitialSourceAmount) > 0.05f
-            || Mathf.Abs(initialReceiverAmount - liquidDrainTestInitialReceiverAmount) > 0.05f)
+        if (Mathf.Abs(initialSourceAmount - expectedSourceAmount) > CerealCraftAmountTolerance
+            || (expectedReceiverAmount.HasValue
+                && Mathf.Abs(initialReceiverAmount - expectedReceiverAmount.Value)
+                    > CerealCraftAmountTolerance))
         {
             throw new InvalidOperationException(
-                $"The actual minigame seeded unexpected liquid amounts "
-                    + $"(source={initialSourceAmount:F3}/{liquidDrainTestInitialSourceAmount:F3} mL, "
-                    + $"receiver={initialReceiverAmount:F3}/{liquidDrainTestInitialReceiverAmount:F3} mL).");
+                $"The active minigame source {sourceIndex} seeded unexpected liquid amounts "
+                    + $"(source={initialSourceAmount:F3}/{expectedSourceAmount:F3} mL, "
+                    + $"receiver={initialReceiverAmount:F3}"
+                    + (expectedReceiverAmount.HasValue
+                        ? $"/{expectedReceiverAmount.Value:F3}"
+                        : string.Empty)
+                    + " mL).");
         }
 
         var initialDrops = CaptureLiquidDropStates(captureDrops, simulation);
-        var maximumTransfers = initialDrops.Count(drop => drop.Assignment == 2);
+        var sourceAssignment = checked((byte)(sourceIndex + 1));
+        var maximumTransfers = initialDrops.Count(drop => drop.Assignment == sourceAssignment);
         if (maximumTransfers == 0)
         {
-            throw new InvalidOperationException("The source bottle did not seed any simulated liquid drops.");
+            throw new InvalidOperationException(
+                $"Minigame source {sourceIndex} did not seed any simulated liquid drops.");
         }
 
         var transferredDrops = 0;
         for (var transferIndex = 0; transferIndex < maximumTransfers; transferIndex++)
         {
             var sourceDrops = CaptureLiquidDropStates(captureDrops, simulation);
-            var dropIndex = sourceDrops.FindIndex(drop => drop.Assignment == 2);
+            var dropIndex = sourceDrops.FindIndex(drop => drop.Assignment == sourceAssignment);
             if (dropIndex < 0)
             {
                 break;
@@ -4688,7 +5258,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                     teleportDropThroughOpening,
                     simulation,
                     drop.Id,
-                    1,
+                    sourceIndex,
                     sourceOutside))
             {
                 throw new InvalidOperationException(
@@ -4752,26 +5322,26 @@ internal sealed class InputRecorderController : MonoBehaviour
             yield return null;
         }
 
-        var finalSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
+        var finalSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, sourceIndex);
         var finalReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
+        var expectedTotal = initialSourceAmount + initialReceiverAmount;
         if (transferredDrops == 0
-            || finalSourceAmount > LiquidTransferLossTolerance
+            || finalSourceAmount > lossTolerance
             || finalReceiverAmount
-                < liquidDrainTestInitialReceiverAmount
-                    + liquidDrainTestInitialSourceAmount - LiquidTransferLossTolerance
+                < initialReceiverAmount + initialSourceAmount - lossTolerance
             || finalSourceAmount + finalReceiverAmount
-                > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
+                > expectedTotal + amountTolerance)
         {
             throw new InvalidOperationException(
-                $"Simulated transfer did not move nearly all liquid into the receiver "
-                    + $"(drops={transferredDrops}, source={finalSourceAmount:F3} mL, "
+                $"Simulated transfer from source {sourceIndex} did not move nearly all liquid into the receiver "
+                    + $"(drops={transferredDrops}, source={finalSourceAmount:F3}/{initialSourceAmount:F3} mL, "
                     + $"receiver={finalReceiverAmount:F3} mL, "
-                    + $"permitted loss={LiquidTransferLossTolerance:F3} mL).");
+                    + $"permitted loss={lossTolerance:F3} mL).");
         }
 
-        var message = $"Minigame simulation moved {transferredDrops} existing drop(s): "
+        var message = $"Minigame simulation moved {transferredDrops} existing drop(s) from source {sourceIndex}: "
             + $"source={finalSourceAmount:F3} mL, receiver={finalReceiverAmount:F3} mL, "
-            + $"permitted loss={LiquidTransferLossTolerance:F3} mL.";
+            + $"permitted loss={lossTolerance:F3} mL.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
     }
@@ -5345,6 +5915,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         ReleaseInjectedInputs();
         (liquidDropTransferRoutine as IDisposable)?.Dispose();
         liquidDropTransferRoutine = null;
+        cerealCraftIntermediateLoadout = false;
+        cerealCraftLoadoutPrepared = false;
         liquidDrainTestSource = null;
         liquidDrainTestReceiver = null;
         liquidDrainTestExpectedTotal = 0f;
@@ -5559,20 +6131,26 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForCraftingOpen
                 && inputEvent.type != OpenCrafting
                 && inputEvent.type != SelectGlowfruitBiochem
+                && inputEvent.type != SelectCerealRecipe
                 && inputEvent.type != ClickCraftButton
+                && inputEvent.type != ClickCerealCraftButton
                 && inputEvent.type != WaitForLiquidTransferMinigame
                 && inputEvent.type != WaitForLiquidTransferMinigameClosed
                 && inputEvent.type != MoveToMiddleGlowfruit
                 && inputEvent.type != ClickMiddleGlowfruit
                 && inputEvent.type != FinishLiquidTransferMinigame
                 && inputEvent.type != PrepareGlowfruitCraftLoadout
+                && inputEvent.type != PrepareCerealDirectLoadout
+                && inputEvent.type != PrepareCerealIntermediateLoadout
                 && inputEvent.type != PrepareMultiGlowfruitCraftLoadout
                 && inputEvent.type != PrepareGroundGlowfruitDeletionLoadout
                 && inputEvent.type != ArmGlowfruitCraftVerification
                 && inputEvent.type != ClickAllGlowfruitSources
                 && inputEvent.type != StartGameLiquidDrainTransfer
                 && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
+                && inputEvent.type != TeleportCerealDropsThroughOpenings
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
+                && inputEvent.type != VerifyCerealCraft
                 && inputEvent.type != DeleteLiquidTransferSourceItem
                 && inputEvent.type != ObserveLiquidTransferSourceDeletion
                 && inputEvent.type != FinishLiquidTransferAfterSourceDeletion
@@ -5864,20 +6442,26 @@ internal sealed class InputRecorderController : MonoBehaviour
             case OpenInventory:
             case OpenCrafting:
             case SelectGlowfruitBiochem:
+            case SelectCerealRecipe:
             case ClickCraftButton:
+            case ClickCerealCraftButton:
             case WaitForLiquidTransferMinigame:
             case WaitForLiquidTransferMinigameClosed:
             case MoveToMiddleGlowfruit:
             case ClickMiddleGlowfruit:
             case FinishLiquidTransferMinigame:
             case PrepareGlowfruitCraftLoadout:
+            case PrepareCerealDirectLoadout:
+            case PrepareCerealIntermediateLoadout:
             case PrepareMultiGlowfruitCraftLoadout:
             case PrepareGroundGlowfruitDeletionLoadout:
             case ArmGlowfruitCraftVerification:
             case ClickAllGlowfruitSources:
             case StartGameLiquidDrainTransfer:
             case TeleportLiquidDropsThroughOpeningsAction:
+            case TeleportCerealDropsThroughOpenings:
             case VerifyGameLiquidDrainTransfer:
+            case VerifyCerealCraft:
             case DeleteLiquidTransferSourceItem:
             case ObserveLiquidTransferSourceDeletion:
             case FinishLiquidTransferAfterSourceDeletion:
@@ -5981,11 +6565,15 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForCraftingOpen: return "wait-crafting-open";
             case OpenCrafting: return "open-crafting";
             case SelectGlowfruitBiochem: return "select-glowfruit-biochem";
+            case SelectCerealRecipe: return "select-cereal-recipe";
             case ClickCraftButton: return "click-craft-button";
+            case ClickCerealCraftButton: return "click-cereal-craft-button";
             case WaitForLiquidTransferMinigame: return "wait-liquid-transfer-minigame";
             case WaitForLiquidTransferMinigameClosed: return "wait-liquid-transfer-minigame-closed";
             case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case ClickMiddleGlowfruit: return "click-middle-glowfruit";
+            case PrepareCerealDirectLoadout: return "prepare-cereal-direct-loadout";
+            case PrepareCerealIntermediateLoadout: return "prepare-cereal-intermediate-loadout";
             case PrepareMultiGlowfruitCraftLoadout: return "prepare-multi-glowfruit-craft-loadout";
             case PrepareGroundGlowfruitDeletionLoadout: return "prepare-ground-glowfruit-deletion-loadout";
             case ArmGlowfruitCraftVerification: return "arm-glowfruit-craft-verification";
@@ -6008,7 +6596,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
+            case TeleportCerealDropsThroughOpenings: return "teleport-cereal-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
+            case VerifyCerealCraft: return "verify-cereal-craft";
             case DeleteLiquidTransferSourceItem: return "delete-liquid-transfer-source-item";
             case ObserveLiquidTransferSourceDeletion: return "observe-liquid-transfer-source-deletion";
             case FinishLiquidTransferAfterSourceDeletion: return "finish-liquid-transfer-after-source-deletion";
@@ -6049,11 +6639,17 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-crafting-open": type = WaitForCraftingOpen; return true;
             case "open-crafting": type = OpenCrafting; return true;
             case "select-glowfruit-biochem": type = SelectGlowfruitBiochem; return true;
+            case "select-cereal-recipe": type = SelectCerealRecipe; return true;
             case "click-craft-button": type = ClickCraftButton; return true;
+            case "click-cereal-craft-button": type = ClickCerealCraftButton; return true;
             case "wait-liquid-transfer-minigame": type = WaitForLiquidTransferMinigame; return true;
             case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
+            case "prepare-cereal-direct-loadout": type = PrepareCerealDirectLoadout; return true;
+            case "prepare-cereal-intermediate-loadout":
+                type = PrepareCerealIntermediateLoadout;
+                return true;
             case "prepare-multi-glowfruit-craft-loadout": type = PrepareMultiGlowfruitCraftLoadout; return true;
             case "prepare-ground-glowfruit-deletion-loadout":
                 type = PrepareGroundGlowfruitDeletionLoadout;
@@ -6064,7 +6660,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "teleport-liquid-drops-through-openings":
                 type = TeleportLiquidDropsThroughOpeningsAction;
                 return true;
+            case "teleport-cereal-drops-through-openings":
+                type = TeleportCerealDropsThroughOpenings;
+                return true;
             case "verify-game-liquid-drain-transfer": type = VerifyGameLiquidDrainTransfer; return true;
+            case "verify-cereal-craft": type = VerifyCerealCraft; return true;
             case "delete-liquid-transfer-source-item": type = DeleteLiquidTransferSourceItem; return true;
             case "observe-liquid-transfer-source-deletion":
                 type = ObserveLiquidTransferSourceDeletion;
