@@ -2906,8 +2906,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         string testError = null;
         try
         {
-            testPassed = TryVerifyCerealCraftBlocked(out testError)
-                && TryVerifyGlowfruitCraftBlocked(out testError);
+            testPassed = TryVerifyCerealCraftUsesVanillaRecipe(out testError)
+                && TryVerifyGlowfruitCraftUsesVanillaRecipe(out testError);
         }
         catch (Exception exception)
         {
@@ -2926,19 +2926,18 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         if (!testPassed)
         {
-            error = testError ?? "the realistic-crafting setting did not block both recipes.";
+            error = testError ?? "the vanilla crafting paths did not complete for both recipes.";
             return false;
         }
 
-        var message = "Verified realistic crafting disabled for cereal and Glowfruit Biochem; "
-            + "both ingredient sets remained unchanged and no minigames opened.";
+        var message = "Verified vanilla cereal and Glowfruit Biochem crafting succeeds with realistic crafting disabled.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
         return true;
     }
 
-    private bool TryVerifyCerealCraftBlocked(out string error)
+    private bool TryVerifyCerealCraftUsesVanillaRecipe(out string error)
     {
         if (!TryPrepareCerealCraftLoadout(useQolIntermediate: false, out error))
         {
@@ -2971,23 +2970,26 @@ internal sealed class InputRecorderController : MonoBehaviour
             string.Equals(item.id, "cereal", StringComparison.Ordinal));
         var bowlCount = cerealItems.Count(item =>
             string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal));
-        var remainingMilk = GetCerealTestLiquidTotal(cerealItems, "milk");
+        var cerealOutput = cerealItems
+            .Where(item => item.TryGetComponent<WaterContainerItem>(out _))
+            .Sum(item => item.GetComponent<WaterContainerItem>().AmountOf("cereal"));
         if (activeMinigame
-            || !HasCerealCraftLoadout(player.body, useQolIntermediate: false))
+            || !IsCerealCraftResultReady())
         {
-            error = $"the disabled cereal craft opened '{activeMinigame?.GetType().Name ?? "no minigame"}' "
-                + $"or changed its inputs (cereal={cerealCount}, bowls={bowlCount}, "
-                + $"milk={remainingMilk:F3} mL).";
+            error = $"vanilla cereal crafting with the setting enabled did not produce the expected result "
+                + $"(minigame={activeMinigame?.GetType().Name ?? "none"}, cereal={cerealCount}, "
+                + $"bowls={bowlCount}, cerealOutput={cerealOutput:F3} mL).";
             return false;
         }
 
-        logger.LogInfo("Verified the disabled cereal craft left the cereal and 500 mL milk loadout unchanged.");
-        WritePlaybackRunLog("Verified disabled cereal craft left its inputs unchanged.");
+        logger.LogInfo(
+            $"Verified vanilla cereal crafting produced {bowlCount} bowls containing {cerealOutput:F3} mL.");
+        WritePlaybackRunLog("Verified vanilla cereal crafting succeeds while the realistic-crafting setting is enabled.");
         error = null;
         return true;
     }
 
-    private bool TryVerifyGlowfruitCraftBlocked(out string error)
+    private bool TryVerifyGlowfruitCraftUsesVanillaRecipe(out string error)
     {
         var player = PlayerCamera.main;
         if (!player || !player.body || !player.craftingPanel)
@@ -3052,19 +3054,21 @@ internal sealed class InputRecorderController : MonoBehaviour
         var remainingFruitCount = GetGlowfruitItems(body).Count;
         var remainingBiochem = GetGlowfruitVerificationContainers(body).Sum(GetBiochemAmount);
         if (activeMinigame
-            || remainingFruitCount != initialFruitCount
-            || Mathf.Abs(remainingBiochem - initialBiochem) > CerealCraftAmountTolerance)
+            || remainingFruitCount != 0
+            || Mathf.Abs(remainingBiochem - (initialBiochem + GlowfruitCraftOutputMilliliters))
+                > CerealCraftAmountTolerance)
         {
-            error = $"the disabled Glowfruit craft opened '{activeMinigame?.GetType().Name ?? "no minigame"}' "
-                + $"or changed its inputs (fruits={remainingFruitCount}/{initialFruitCount}, "
-                + $"Biochem={remainingBiochem:F3}/{initialBiochem:F3} mL).";
+            error = $"vanilla Glowfruit Biochem crafting with the setting enabled did not produce the expected result "
+                + $"(minigame={activeMinigame?.GetType().Name ?? "none"}, "
+                + $"fruits={remainingFruitCount}/{initialFruitCount}, "
+                + $"Biochem={remainingBiochem:F3}/{initialBiochem + GlowfruitCraftOutputMilliliters:F3} mL).";
             return false;
         }
 
         logger.LogInfo(
-            $"Verified the disabled Glowfruit Biochem craft left {remainingFruitCount} fruit(s) "
-            + $"and {remainingBiochem:F3} mL Biochem unchanged.");
-        WritePlaybackRunLog("Verified disabled Glowfruit Biochem craft left its inputs unchanged.");
+            $"Verified vanilla Glowfruit Biochem crafting consumed the fruit and produced "
+            + $"{GlowfruitCraftOutputMilliliters:F3} mL Biochem.");
+        WritePlaybackRunLog("Verified vanilla Glowfruit Biochem crafting succeeds with realistic crafting disabled.");
         error = null;
         return true;
     }

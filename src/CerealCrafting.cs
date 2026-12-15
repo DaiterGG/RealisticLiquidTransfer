@@ -69,9 +69,8 @@ internal static class CerealCraftingPatch
             + $"result='{recipe.result.id}', route={route}.");
         if (DisableRealisticCraftingSetting.IsEnabled)
         {
-            Plugin.LogInfo("Blocked cereal crafting because realistic crafting is disabled.");
-            __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return false;
+            Plugin.LogDiagnostic("Realistic cereal crafting is disabled; passing through to the vanilla recipe.");
+            return true;
         }
 
         if (route == TransferCommitRoute.Unavailable)

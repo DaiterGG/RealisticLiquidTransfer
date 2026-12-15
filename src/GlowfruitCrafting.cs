@@ -48,9 +48,9 @@ internal static class GlowfruitCraftingPatch
 
         if (DisableRealisticCraftingSetting.IsEnabled)
         {
-            Plugin.LogInfo("Blocked Glowfruit Biochem crafting because realistic crafting is disabled.");
-            __instance.PlayUISound(PlayerCamera.UISoundType.Deny);
-            return false;
+            Plugin.LogDiagnostic(
+                "Realistic Glowfruit crafting is disabled; passing through to the vanilla recipe.");
+            return true;
         }
 
         var route = MultiplayerTransferBridge.GetRoute();

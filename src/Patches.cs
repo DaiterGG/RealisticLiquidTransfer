@@ -27,7 +27,6 @@ internal static class DisableSteamInitializationForNonSteamLaunchPatch
         return true;
     }
 }
-
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.StartLiquidTransfer))]
 internal static class StartLiquidTransferPatch
 {
@@ -241,9 +240,10 @@ internal static class UnlockQuickLiquidTransferSetting
 internal static class DisableRealisticCraftingSetting
 {
     internal const string Name = "realliquidtransfer.disablerealisticcrafting";
-    internal const string Label = "[Liquid] Disable realistic crafting";
+    internal const string Label = "[Liquid] Use vanilla cereal and Biochem crafting";
     internal const string Description =
-        "Disable realistic cereal and Biochem crafting minigames. Liquid transfers and draining remain available.";
+        "Use vanilla cereal and Biochem recipes instead of realistic crafting minigames. "
+        + "Liquid transfers and draining remain available.";
 
     internal static bool IsEnabled
     {
@@ -719,29 +719,5 @@ internal static class LiquidTransferSettingsLocalizationPatch
         {
             __result = ContainerCollisionSoundsVolumeSetting.Description;
         }
-    }
-}
-
-[HarmonyPatch(typeof(Recipe), nameof(Recipe.TryMake))]
-[HarmonyPriority(Priority.First)]
-internal static class DisableRealisticNativeRecipeCraftPatch
-{
-    [HarmonyPrefix]
-    private static bool Prefix(Recipe __instance)
-    {
-        if (!CerealCraftingPatch.IsCerealCraftRecipe(__instance)
-            && !GlowfruitCraftingPatch.IsGlowfruitRecipe(__instance))
-        {
-            return true;
-        }
-
-        if (!DisableRealisticCraftingSetting.IsEnabled)
-        {
-            return true;
-        }
-
-        Plugin.LogInfo(
-            $"Blocked native '{__instance.result.id}' crafting because realistic crafting is disabled.");
-        return false;
     }
 }
