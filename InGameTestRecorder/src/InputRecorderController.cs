@@ -74,6 +74,17 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int ObserveLiquidTransferReceiverDeletion = 42;
     private const int FinishLiquidTransferAfterReceiverDeletion = 43;
     private const int ReportLiquidTransferReceiverDeletionOutcome = 44;
+    private const int PrepareBottleCapsTransferLoadout = 45;
+    private const int UnsealBottleCapsReceiver = 46;
+    private const int UnsealBottleCapsSourceOne = 47;
+    private const int UnsealBottleCapsSourceTwo = 48;
+    private const int AssertBottleCapsSourceBlocksTransfer = 49;
+    private const int StartBottleCapsTransferOne = 50;
+    private const int ApplyBottleCapToReceiver = 51;
+    private const int AssertBottleCapsReceiverBlocksTransfer = 52;
+    private const int StartBottleCapsTransferTwo = 53;
+    private const int VerifyBottleCapsTransfer = 54;
+    private const int WaitForBottleCapsTransferLoadout = 55;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -156,6 +167,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool liquidTransferReceiverDeletionObserved;
     private bool liquidTransferMinigameOpenAfterReceiverDeletion;
     private bool liquidTransferSimulationCapturedAfterReceiverDeletion;
+    private WaterContainerItem bottleCapsTransferSourceOne;
+    private WaterContainerItem bottleCapsTransferSourceTwo;
+    private WaterContainerItem bottleCapsTransferReceiver;
+    private bool bottleCapsTransferLoadoutPrepared;
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
@@ -1137,6 +1152,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                     || inputEvent.type == WaitForGlowfruitCraftLoadout
                     || inputEvent.type == WaitForGroundGlowfruitDeletionLoadout
                     || inputEvent.type == WaitForGroundGlowfruitDeleted
+                    || inputEvent.type == WaitForBottleCapsTransferLoadout
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForGlowfruitCraftVerified
                         ? GlowfruitCraftVerificationTimeoutMilliseconds
@@ -1290,6 +1306,142 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!TryPrepareGroundGlowfruitDeletionLoadout(out var preparationError))
                 {
                     StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == PrepareBottleCapsTransferLoadout)
+            {
+                if (!TryPrepareBottleCapsTransferLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == UnsealBottleCapsReceiver)
+            {
+                if (!TryUnsealBottleCapsContainer(bottleCapsTransferReceiver, "receiver", out var unsealError))
+                {
+                    StopPlayback($"Replay failed: {unsealError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == UnsealBottleCapsSourceOne)
+            {
+                if (!TryUnsealBottleCapsContainer(bottleCapsTransferSourceOne, "first source", out var unsealError))
+                {
+                    StopPlayback($"Replay failed: {unsealError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == UnsealBottleCapsSourceTwo)
+            {
+                if (!TryUnsealBottleCapsContainer(bottleCapsTransferSourceTwo, "second source", out var unsealError))
+                {
+                    StopPlayback($"Replay failed: {unsealError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == AssertBottleCapsSourceBlocksTransfer)
+            {
+                if (!TryAssertBottleCapsTransferBlocked(
+                        bottleCapsTransferSourceOne,
+                        bottleCapsTransferReceiver,
+                        "sealed source",
+                        out var blockError))
+                {
+                    StopPlayback($"Replay failed: {blockError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == StartBottleCapsTransferOne)
+            {
+                if (!TryStartBottleCapsTransfer(
+                        bottleCapsTransferSourceOne,
+                        bottleCapsTransferReceiver,
+                        "first",
+                        out var startError))
+                {
+                    StopPlayback($"Replay failed: {startError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ApplyBottleCapToReceiver)
+            {
+                if (!TryApplyBottleCapToReceiver(out var capError))
+                {
+                    StopPlayback($"Replay failed: {capError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == AssertBottleCapsReceiverBlocksTransfer)
+            {
+                if (!TryAssertBottleCapsTransferBlocked(
+                        bottleCapsTransferSourceTwo,
+                        bottleCapsTransferReceiver,
+                        "sealed receiver",
+                        out var blockError))
+                {
+                    StopPlayback($"Replay failed: {blockError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == StartBottleCapsTransferTwo)
+            {
+                if (!TryStartBottleCapsTransfer(
+                        bottleCapsTransferSourceTwo,
+                        bottleCapsTransferReceiver,
+                        "second",
+                        out var startError))
+                {
+                    StopPlayback($"Replay failed: {startError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == VerifyBottleCapsTransfer)
+            {
+                if (!TryVerifyBottleCapsTransfer(out var verificationError))
+                {
+                    StopPlayback($"Replay failed: {verificationError}", true);
                     return;
                 }
 
@@ -2945,6 +3097,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             return IsGroundGlowfruitDeletionComplete();
         }
 
+        if (conditionType == WaitForBottleCapsTransferLoadout)
+        {
+            return IsBottleCapsTransferLoadoutReady();
+        }
+
         if (conditionType == WaitForInventoryOpen)
         {
             return PlayerCamera.main && PlayerCamera.main.radialOpen;
@@ -3048,6 +3205,580 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         return fruitCount == 1 && biochemBottleCount == 1;
+    }
+
+    private bool TryPrepareBottleCapsTransferLoadout(out string error)
+    {
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!body)
+        {
+            error = "the player body is unavailable for the bottle-cap liquid-transfer test.";
+            return false;
+        }
+
+        if (!TryGetBottleCapsModSettings(out var modActive, out var autoSealNewContainers, out error))
+        {
+            return false;
+        }
+
+        if (!modActive || !autoSealNewContainers)
+        {
+            error = $"Bottles Now With Caps must be active with AutoSealNewContainers enabled "
+                + $"(active={modActive}, autoSealNewContainers={autoSealNewContainers}).";
+            return false;
+        }
+
+        var sourceMatches = body.GetAllItemsThorough()
+            .Where(item => item
+                && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out var container)
+                && Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+                && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .ToList();
+        if (sourceMatches.Count != 1)
+        {
+            error = $"expected one debug 10 mL Biochem waterbottle, found {sourceMatches.Count}.";
+            return false;
+        }
+
+        foreach (var fruit in GetGlowfruitItems(body))
+        {
+            body.DropItem(fruit);
+        }
+
+        bottleCapsTransferSourceOne = sourceMatches[0];
+        if (!TryCreateBottleCapsTestContainer(
+                body,
+                "waterbottle",
+                10f,
+                out bottleCapsTransferSourceTwo,
+                out error)
+            || !TryCreateBottleCapsTestContainer(
+                body,
+                "canteen",
+                0f,
+                out bottleCapsTransferReceiver,
+                out error))
+        {
+            return false;
+        }
+
+        bottleCapsTransferLoadoutPrepared = true;
+        var message = "Prepared two 10 mL Biochem sources and an empty canteen for the bottle-cap transfer lifecycle.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private static bool TryCreateBottleCapsTestContainer(
+        Body body,
+        string itemId,
+        float biochemAmount,
+        out WaterContainerItem container,
+        out string error)
+    {
+        container = null;
+        var prefab = Resources.Load<GameObject>(itemId);
+        if (!prefab)
+        {
+            error = $"the game's '{itemId}' prefab is unavailable for the bottle-cap test.";
+            return false;
+        }
+
+        var instance = UnityEngine.Object.Instantiate(
+            prefab,
+            body.transform.position,
+            Quaternion.identity);
+        var item = instance.GetComponent<Item>();
+        container = instance.GetComponent<WaterContainerItem>();
+        if (!item || !container)
+        {
+            UnityEngine.Object.Destroy(instance);
+            container = null;
+            error = $"the game's '{itemId}' prefab is missing its item or liquid-container component.";
+            return false;
+        }
+
+        container.DrainAll();
+        if (biochemAmount > 0f
+            && Mathf.Abs(container.AddLiquid("biochem", biochemAmount) - biochemAmount) > 0.001f)
+        {
+            UnityEngine.Object.Destroy(instance);
+            container = null;
+            error = $"the new '{itemId}' could not hold {biochemAmount:F3} mL of Biochem.";
+            return false;
+        }
+
+        var slotIndex = body.FirstEmptySlot();
+        if (!slotIndex.HasValue)
+        {
+            UnityEngine.Object.Destroy(instance);
+            container = null;
+            error = $"the player inventory has no slot for the bottle-cap test's '{itemId}'.";
+            return false;
+        }
+
+        body.PickUpItem(item, slotIndex.Value, force: true);
+        if (body.GetItem(slotIndex.Value) != item)
+        {
+            UnityEngine.Object.Destroy(instance);
+            container = null;
+            error = $"the new '{itemId}' could not be added to the player inventory.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool IsBottleCapsTransferLoadoutReady()
+    {
+        if (!bottleCapsTransferLoadoutPrepared
+            || !bottleCapsTransferSourceOne
+            || !bottleCapsTransferSourceTwo
+            || !bottleCapsTransferReceiver)
+        {
+            return false;
+        }
+
+        if (!TryGetBottleCapsModSettings(out var modActive, out var autoSealNewContainers, out _)
+            || !modActive
+            || !autoSealNewContainers)
+        {
+            return false;
+        }
+
+        return IsBottleCapSealed(bottleCapsTransferSourceOne)
+            && IsBottleCapSealed(bottleCapsTransferSourceTwo)
+            && IsBottleCapSealed(bottleCapsTransferReceiver)
+            && Mathf.Abs(bottleCapsTransferSourceOne.CurrentTotal - 10f) <= 0.001f
+            && Mathf.Abs(bottleCapsTransferSourceOne.AmountOf("biochem") - 10f) <= 0.001f
+            && Mathf.Abs(bottleCapsTransferSourceTwo.CurrentTotal - 10f) <= 0.001f
+            && Mathf.Abs(bottleCapsTransferSourceTwo.AmountOf("biochem") - 10f) <= 0.001f
+            && Mathf.Abs(bottleCapsTransferReceiver.CurrentTotal) <= 0.001f;
+    }
+
+    private static bool TryGetBottleCapsModSettings(
+        out bool active,
+        out bool autoSealNewContainers,
+        out string error)
+    {
+        active = false;
+        autoSealNewContainers = false;
+        var assembly = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.GetName().Name,
+                "BottlesNowWithCaps",
+                StringComparison.Ordinal));
+        var pluginType = assembly?.GetType("BottlesNowWithCaps.Plugin", throwOnError: false);
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var activeProperty = pluginType?.GetProperty("Active", flags);
+        var autoSealProperty = pluginType?.GetProperty("AutoSealNewContainers", flags);
+        if (activeProperty == null || autoSealProperty == null)
+        {
+            error = "Bottles Now With Caps is not loaded with its expected runtime API.";
+            return false;
+        }
+
+        try
+        {
+            active = (bool)activeProperty.GetValue(null, null);
+            autoSealNewContainers = (bool)autoSealProperty.GetValue(null, null);
+        }
+        catch (Exception exception)
+        {
+            error = $"could not read Bottles Now With Caps runtime settings: {exception.Message}";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static bool IsBottleCapSealed(WaterContainerItem container)
+    {
+        if (!container)
+        {
+            return false;
+        }
+
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var assembly = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.GetName().Name,
+                "BottlesNowWithCaps",
+                StringComparison.Ordinal));
+        var operationsType = assembly?.GetType("BottlesNowWithCaps.BottleOperations", throwOnError: false);
+        var isSealed = operationsType?.GetMethod(
+            "IsSealed",
+            flags,
+            null,
+            new[] { typeof(Item) },
+            null);
+        var item = container.GetComponent<Item>();
+        return item && isSealed?.Invoke(null, new object[] { item }) is bool result && result;
+    }
+
+    private bool TryUnsealBottleCapsContainer(
+        WaterContainerItem container,
+        string label,
+        out string error)
+    {
+        var player = PlayerCamera.main;
+        if (!player
+            || !container
+            || !bottleCapsTransferLoadoutPrepared
+            || !IsBottleCapSealed(container))
+        {
+            error = $"the {label} is unavailable or not sealed before the cap-removal interaction.";
+            return false;
+        }
+
+        var beforeCapCount = GetBottleCapCount(player.body);
+        var item = container.GetComponent<Item>();
+        var method = typeof(PlayerCamera).GetMethod(
+            "TryPerformRadialAction",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            new[] { typeof(RaycastResult) },
+            null);
+        if (!item || method == null || !player.radialMenu || !player.radialCircle)
+        {
+            error = "the game's radial cap-removal action is unavailable.";
+            return false;
+        }
+
+        var originalDragItem = player.dragItem;
+        var originalRadialOpen = player.radialOpen;
+        var originalRadialMenuActive = player.radialMenu.gameObject.activeSelf;
+        var originalRadialMenuScale = player.radialMenu.localScale;
+        var originalRadialCirclePosition = player.radialCircle.transform.position;
+        try
+        {
+            player.dragItem = item;
+            player.radialOpen = true;
+            player.radialMenu.gameObject.SetActive(true);
+            player.radialMenu.localScale = Vector3.one;
+            player.radialCircle.transform.position = Input.mousePosition;
+            var radialCenter = GameObject.FindGameObjectWithTag("RadialCenter");
+            if (!radialCenter)
+            {
+                error = "the game's radial center was unavailable after opening the inventory menu.";
+                return false;
+            }
+
+            var hit = new RaycastResult { gameObject = radialCenter };
+            if (!(method.Invoke(player, new object[] { hit }) is bool handled) || !handled)
+            {
+                error = $"the game's radial action did not handle removing the {label} cap.";
+                return false;
+            }
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the game's radial cap-removal action failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the game's radial cap-removal action failed: {exception.Message}";
+            return false;
+        }
+        finally
+        {
+            player.dragItem = originalDragItem;
+            player.radialOpen = originalRadialOpen;
+            player.radialMenu.localScale = originalRadialMenuScale;
+            player.radialMenu.gameObject.SetActive(originalRadialMenuActive);
+            player.radialCircle.transform.position = originalRadialCirclePosition;
+        }
+
+        var afterCapCount = GetBottleCapCount(player.body);
+        if (IsBottleCapSealed(container) || afterCapCount != beforeCapCount + 1)
+        {
+            error = $"removing the {label} cap did not open the container and add exactly one cap "
+                + $"(sealed={IsBottleCapSealed(container)}, caps={beforeCapCount}->{afterCapCount}).";
+            return false;
+        }
+
+        var message = $"Bottle-cap interaction opened the {label} and added one inventory cap.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private static int GetBottleCapCount(Body body)
+    {
+        return body
+            ? body.GetAllItemsThorough().Count(item => item
+                && string.Equals(item.id, "bnwc_bottlecap", StringComparison.Ordinal))
+            : 0;
+    }
+
+    private bool TryApplyBottleCapToReceiver(out string error)
+    {
+        var player = PlayerCamera.main;
+        var receiver = bottleCapsTransferReceiver;
+        if (!player || !receiver || IsBottleCapSealed(receiver))
+        {
+            error = "the receiver is unavailable or already capped.";
+            return false;
+        }
+
+        var cap = player.body.GetAllItemsThorough()
+            .FirstOrDefault(item => item
+                && string.Equals(item.id, "bnwc_bottlecap", StringComparison.Ordinal));
+        var receiverItem = receiver.GetComponent<Item>();
+        var method = typeof(PlayerCamera).GetMethod(
+            "TryPerformInventoryAction",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            new[] { typeof(RaycastResult), typeof(List<RaycastResult>) },
+            null);
+        if (!cap || !receiverItem || method == null || !player.radialMenu)
+        {
+            error = "the game's inventory cap-install action or its receiver slot is unavailable.";
+            return false;
+        }
+
+        var originalDragItem = player.dragItem;
+        var originalRadialOpen = player.radialOpen;
+        var originalRadialMenuActive = player.radialMenu.gameObject.activeSelf;
+        var originalRadialMenuScale = player.radialMenu.localScale;
+        var originalRadialMenuPosition = player.radialMenu.position;
+        try
+        {
+            player.dragItem = cap;
+            player.radialOpen = true;
+            player.radialMenu.gameObject.SetActive(true);
+            player.radialMenu.localScale = Vector3.one;
+            var radialMenuPosition = player.radialMenu.position;
+            radialMenuPosition.x = Input.mousePosition.x - 200f * PlayerCamera.uiScale;
+            radialMenuPosition.y = Input.mousePosition.y;
+            player.radialMenu.position = radialMenuPosition;
+            var inventoryButton = UnityEngine.Object.FindObjectsOfType<InvButton>()
+                .FirstOrDefault(button => button
+                    && button.isBody
+                    && button.GetItem() == receiverItem);
+            if (!inventoryButton)
+            {
+                error = "the receiver's inventory slot did not appear when the inventory was opened.";
+                return false;
+            }
+
+            var hit = new RaycastResult { gameObject = inventoryButton.gameObject };
+            var casts = new List<RaycastResult> { hit };
+            if (!(method.Invoke(player, new object[] { hit, casts }) is bool handled) || !handled)
+            {
+                error = "the game's inventory action did not handle installing the bottle cap.";
+                return false;
+            }
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the game's inventory cap-install action failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the game's inventory cap-install action failed: {exception.Message}";
+            return false;
+        }
+        finally
+        {
+            player.dragItem = originalDragItem;
+            player.radialOpen = originalRadialOpen;
+            player.radialMenu.localScale = originalRadialMenuScale;
+            player.radialMenu.position = originalRadialMenuPosition;
+            player.radialMenu.gameObject.SetActive(originalRadialMenuActive);
+        }
+
+        if (!IsBottleCapSealed(receiver))
+        {
+            error = "the inventory cap-install action did not seal the receiving canteen.";
+            return false;
+        }
+
+        logger.LogInfo("Bottle-cap inventory interaction resealed the receiving canteen.");
+        WritePlaybackRunLog("Resealed receiving canteen with a detached inventory cap.");
+        error = null;
+        return true;
+    }
+
+    private bool TryAssertBottleCapsTransferBlocked(
+        WaterContainerItem source,
+        WaterContainerItem receiver,
+        string label,
+        out string error)
+    {
+        var player = PlayerCamera.main;
+        var sourceItem = source ? source.GetComponent<Item>() : null;
+        var receiverItem = receiver ? receiver.GetComponent<Item>() : null;
+        if (!player || !player.body || !source || !receiver || !sourceItem || !receiverItem)
+        {
+            error = $"the {label} transfer endpoints are unavailable.";
+            return false;
+        }
+
+        var sourceSealed = IsBottleCapSealed(source);
+        var receiverSealed = IsBottleCapSealed(receiver);
+        if ((label == "sealed source" && (!sourceSealed || receiverSealed))
+            || (label == "sealed receiver" && (sourceSealed || !receiverSealed)))
+        {
+            error = $"the {label} test requires only the named endpoint to be sealed "
+                + $"(sourceSealed={sourceSealed}, receiverSealed={receiverSealed}).";
+            return false;
+        }
+
+        if (IsAnyLiquidTransferOpen())
+        {
+            error = "a liquid-transfer UI was already open before the blocked-transfer check.";
+            return false;
+        }
+
+        var sourceAmount = source.CurrentTotal;
+        var receiverAmount = receiver.CurrentTotal;
+        try
+        {
+            player.body.CombineItems(receiverItem, sourceItem);
+        }
+        catch (Exception exception)
+        {
+            error = $"the game could not attempt the {label} liquid transfer: {exception.Message}";
+            return false;
+        }
+
+        if (IsAnyLiquidTransferOpen()
+            || Mathf.Abs(source.CurrentTotal - sourceAmount) > GlowfruitCraftAmountTolerance
+            || Mathf.Abs(receiver.CurrentTotal - receiverAmount) > GlowfruitCraftAmountTolerance)
+        {
+            error = $"the cap did not block the {label} transfer without changing liquid "
+                + $"(transferOpen={IsAnyLiquidTransferOpen()}, source={source.CurrentTotal:F3}/"
+                + $"{sourceAmount:F3} mL, receiver={receiver.CurrentTotal:F3}/{receiverAmount:F3} mL).";
+            return false;
+        }
+
+        var message = $"Verified the cap blocked transfer with only the {label} capped; liquid amounts were unchanged.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryStartBottleCapsTransfer(
+        WaterContainerItem source,
+        WaterContainerItem receiver,
+        string label,
+        out string error)
+    {
+        var player = PlayerCamera.main;
+        var sourceItem = source ? source.GetComponent<Item>() : null;
+        var receiverItem = receiver ? receiver.GetComponent<Item>() : null;
+        if (!player || !player.body || !source || !receiver || !sourceItem || !receiverItem
+            || IsBottleCapSealed(source) || IsBottleCapSealed(receiver))
+        {
+            error = $"the {label} transfer requires two available, uncapped containers.";
+            return false;
+        }
+
+        if (IsAnyLiquidTransferOpen())
+        {
+            error = "a liquid-transfer UI was already open before the successful transfer.";
+            return false;
+        }
+
+        liquidDrainTestSource = source;
+        liquidDrainTestReceiver = receiver;
+        liquidDrainTestInitialSourceAmount = source.CurrentTotal;
+        liquidDrainTestInitialSourceBiochem = source.AmountOf("biochem");
+        liquidDrainTestInitialReceiverAmount = receiver.CurrentTotal;
+        liquidDrainTestInitialReceiverBiochem = receiver.AmountOf("biochem");
+        liquidDrainTestExpectedTotal = source.CurrentTotal + receiver.CurrentTotal;
+        try
+        {
+            player.body.CombineItems(receiverItem, sourceItem);
+        }
+        catch (Exception exception)
+        {
+            error = $"the game could not start the {label} liquid transfer: {exception.Message}";
+            return false;
+        }
+
+        if (!IsLiquidTransferMinigameOpen())
+        {
+            error = $"the uncapped {label} container pair did not open the liquid-transfer minigame "
+                + $"(transferUiOpen={IsAnyLiquidTransferOpen()}).";
+            return false;
+        }
+
+        var message = $"Started {label} liquid transfer through the game's container-combine action "
+            + $"(source={source.CurrentTotal:F3} mL, receiver={receiver.CurrentTotal:F3} mL).";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryVerifyBottleCapsTransfer(out string error)
+    {
+        var sourceOne = bottleCapsTransferSourceOne;
+        var sourceTwo = bottleCapsTransferSourceTwo;
+        var receiver = bottleCapsTransferReceiver;
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!sourceOne || !sourceTwo || !receiver || !body || IsAnyLiquidTransferOpen())
+        {
+            error = "the final bottle-cap transfer state is incomplete or a transfer UI remains open.";
+            return false;
+        }
+
+        var totalBiochem = sourceOne.AmountOf("biochem")
+            + sourceTwo.AmountOf("biochem")
+            + receiver.AmountOf("biochem");
+        var totalLiquid = sourceOne.CurrentTotal + sourceTwo.CurrentTotal + receiver.CurrentTotal;
+        var caps = GetBottleCapCount(body);
+        if (sourceOne.CurrentTotal > LiquidTransferLossTolerance
+            || sourceOne.AmountOf("biochem") > LiquidTransferLossTolerance
+            || sourceTwo.CurrentTotal > LiquidTransferLossTolerance
+            || sourceTwo.AmountOf("biochem") > LiquidTransferLossTolerance
+            || receiver.CurrentTotal < 20f - 2f * LiquidTransferLossTolerance
+            || receiver.AmountOf("biochem") < 20f - 2f * LiquidTransferLossTolerance
+            || totalLiquid < 20f - 2f * LiquidTransferLossTolerance
+            || totalLiquid > 20f + GlowfruitCraftAmountTolerance
+            || totalBiochem < 20f - 2f * LiquidTransferLossTolerance
+            || totalBiochem > 20f + GlowfruitCraftAmountTolerance
+            || !IsBottleCapSealed(receiver)
+            || IsBottleCapSealed(sourceOne)
+            || IsBottleCapSealed(sourceTwo)
+            || caps != 2)
+        {
+            error = $"bottle-cap transfer lifecycle did not reconcile "
+                + $"(sourceOne={sourceOne.CurrentTotal:F3}, sourceTwo={sourceTwo.CurrentTotal:F3}, "
+                + $"receiver={receiver.CurrentTotal:F3}, Biochem={totalBiochem:F3}/20.000 mL, "
+                + $"inventoryCaps={caps}, receiverSealed={IsBottleCapSealed(receiver)}, "
+                + $"sourcesOpen={!IsBottleCapSealed(sourceOne) && !IsBottleCapSealed(sourceTwo)}).";
+            return false;
+        }
+
+        var message = $"Verified capped-container liquid transfer lifecycle: "
+            + $"sourceOne={sourceOne.CurrentTotal:F3} mL, sourceTwo={sourceTwo.CurrentTotal:F3} mL, "
+            + $"receiver={receiver.CurrentTotal:F3} mL, conserved={totalLiquid:F3}/20.000 mL "
+            + $"(up to {2f * LiquidTransferLossTolerance:F3} mL loss), "
+            + $"receiver sealed, remaining caps={caps}.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private static bool IsAnyLiquidTransferOpen()
+    {
+        return IsLiquidTransferMinigameOpen()
+            || UnityEngine.Object.FindObjectOfType<LiquidTransfer>();
     }
 
     private bool TryStartGameLiquidDrainTransfer(out string error)
@@ -3605,12 +4336,13 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         var initialSourceAmount = InvokeFloatMethod(getContainerAmount, simulation, 1);
         var initialReceiverAmount = InvokeFloatMethod(getContainerAmount, simulation, 0);
-        if (Mathf.Abs(initialSourceAmount - liquidDrainTestExpectedTotal) > 0.05f
-            || Mathf.Abs(initialReceiverAmount) > 0.05f)
+        if (Mathf.Abs(initialSourceAmount - liquidDrainTestInitialSourceAmount) > 0.05f
+            || Mathf.Abs(initialReceiverAmount - liquidDrainTestInitialReceiverAmount) > 0.05f)
         {
             throw new InvalidOperationException(
                 $"The actual minigame seeded unexpected liquid amounts "
-                    + $"(source={initialSourceAmount:F3} mL, receiver={initialReceiverAmount:F3} mL).");
+                    + $"(source={initialSourceAmount:F3}/{liquidDrainTestInitialSourceAmount:F3} mL, "
+                    + $"receiver={initialReceiverAmount:F3}/{liquidDrainTestInitialReceiverAmount:F3} mL).");
         }
 
         var initialDrops = CaptureLiquidDropStates(captureDrops, simulation);
@@ -3719,7 +4451,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         if (transferredDrops == 0
             || finalSourceAmount > LiquidTransferLossTolerance
             || finalReceiverAmount
-                < liquidDrainTestExpectedTotal - LiquidTransferLossTolerance
+                < liquidDrainTestInitialReceiverAmount
+                    + liquidDrainTestInitialSourceAmount - LiquidTransferLossTolerance
             || finalSourceAmount + finalReceiverAmount
                 > liquidDrainTestExpectedTotal + GlowfruitCraftAmountTolerance)
         {
@@ -4087,6 +4820,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         || conditionType == WaitForGlowfruitCraftLoadout
         || conditionType == WaitForGroundGlowfruitDeletionLoadout
         || conditionType == WaitForGroundGlowfruitDeleted
+        || conditionType == WaitForBottleCapsTransferLoadout
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
@@ -4104,6 +4838,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForGlowfruitCraftLoadout: return "Glowfruit craft loadout";
             case WaitForGroundGlowfruitDeletionLoadout: return "ground Glowfruit deletion loadout";
             case WaitForGroundGlowfruitDeleted: return "host-authoritative Glowplant fruit deletion";
+            case WaitForBottleCapsTransferLoadout: return "Bottles Now With Caps transfer loadout";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
@@ -4130,6 +4865,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Scenario verified one ground Glowplant fruit and 1 mL Biochem for this player.";
             case WaitForGroundGlowfruitDeleted:
                 return "Scenario verified the ground Glowplant fruit was deleted by the host.";
+            case WaitForBottleCapsTransferLoadout:
+                return "Scenario verified the caps mod sealed both new containers and the test loadout is ready.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
@@ -4161,6 +4898,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: the host did not prepare the ground fruit and 1 mL Biochem bottle before the timeout.";
             case WaitForGroundGlowfruitDeleted:
                 return "Replay failed: the host's Glowplant fruit deletion did not reach this player before the timeout.";
+            case WaitForBottleCapsTransferLoadout:
+                return "Replay failed: the caps mod did not seal the prepared test containers before the timeout.";
             case WaitForInventoryOpen:
                 return "Replay failed: inventory did not open before the timeout.";
             case WaitForCraftingOpen:
@@ -4529,6 +5268,17 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != ReportLiquidTransferReceiverDeletionOutcome
                 && inputEvent.type != DeleteGroundGlowfruit
                 && inputEvent.type != WaitForGlowfruitCraftVerified
+                && inputEvent.type != WaitForBottleCapsTransferLoadout
+                && inputEvent.type != PrepareBottleCapsTransferLoadout
+                && inputEvent.type != UnsealBottleCapsReceiver
+                && inputEvent.type != UnsealBottleCapsSourceOne
+                && inputEvent.type != UnsealBottleCapsSourceTwo
+                && inputEvent.type != AssertBottleCapsSourceBlocksTransfer
+                && inputEvent.type != StartBottleCapsTransferOne
+                && inputEvent.type != ApplyBottleCapToReceiver
+                && inputEvent.type != AssertBottleCapsReceiverBlocksTransfer
+                && inputEvent.type != StartBottleCapsTransferTwo
+                && inputEvent.type != VerifyBottleCapsTransfer
                 && inputEvent.type != ExitGame)
             {
                 error = $"Scenario contains an unknown event type ({inputEvent.type}).";
@@ -4820,6 +5570,17 @@ internal sealed class InputRecorderController : MonoBehaviour
             case ReportLiquidTransferReceiverDeletionOutcome:
             case DeleteGroundGlowfruit:
             case WaitForGlowfruitCraftVerified:
+            case PrepareBottleCapsTransferLoadout:
+            case UnsealBottleCapsReceiver:
+            case UnsealBottleCapsSourceOne:
+            case UnsealBottleCapsSourceTwo:
+            case AssertBottleCapsSourceBlocksTransfer:
+            case StartBottleCapsTransferOne:
+            case ApplyBottleCapToReceiver:
+            case AssertBottleCapsReceiverBlocksTransfer:
+            case StartBottleCapsTransferTwo:
+            case VerifyBottleCapsTransfer:
+            case WaitForBottleCapsTransferLoadout:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -4914,6 +5675,17 @@ internal sealed class InputRecorderController : MonoBehaviour
             case ClickAllGlowfruitSources: return "click-all-glowfruit-sources";
             case DeleteGroundGlowfruit: return "delete-ground-glowfruit";
             case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
+            case PrepareBottleCapsTransferLoadout: return "prepare-bottle-caps-transfer-loadout";
+            case UnsealBottleCapsReceiver: return "unseal-bottle-caps-receiver";
+            case UnsealBottleCapsSourceOne: return "unseal-bottle-caps-source-one";
+            case UnsealBottleCapsSourceTwo: return "unseal-bottle-caps-source-two";
+            case AssertBottleCapsSourceBlocksTransfer: return "assert-bottle-caps-source-blocks-transfer";
+            case StartBottleCapsTransferOne: return "start-bottle-caps-transfer-one";
+            case ApplyBottleCapToReceiver: return "apply-bottle-cap-to-receiver";
+            case AssertBottleCapsReceiverBlocksTransfer: return "assert-bottle-caps-receiver-blocks-transfer";
+            case StartBottleCapsTransferTwo: return "start-bottle-caps-transfer-two";
+            case VerifyBottleCapsTransfer: return "verify-bottle-caps-transfer";
+            case WaitForBottleCapsTransferLoadout: return "wait-bottle-caps-transfer-loadout";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
@@ -4996,6 +5768,21 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return true;
             case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
+            case "prepare-bottle-caps-transfer-loadout": type = PrepareBottleCapsTransferLoadout; return true;
+            case "unseal-bottle-caps-receiver": type = UnsealBottleCapsReceiver; return true;
+            case "unseal-bottle-caps-source-one": type = UnsealBottleCapsSourceOne; return true;
+            case "unseal-bottle-caps-source-two": type = UnsealBottleCapsSourceTwo; return true;
+            case "assert-bottle-caps-source-blocks-transfer":
+                type = AssertBottleCapsSourceBlocksTransfer;
+                return true;
+            case "start-bottle-caps-transfer-one": type = StartBottleCapsTransferOne; return true;
+            case "apply-bottle-cap-to-receiver": type = ApplyBottleCapToReceiver; return true;
+            case "assert-bottle-caps-receiver-blocks-transfer":
+                type = AssertBottleCapsReceiverBlocksTransfer;
+                return true;
+            case "start-bottle-caps-transfer-two": type = StartBottleCapsTransferTwo; return true;
+            case "verify-bottle-caps-transfer": type = VerifyBottleCapsTransfer; return true;
+            case "wait-bottle-caps-transfer-loadout": type = WaitForBottleCapsTransferLoadout; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
             case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
             case "capture-screen": type = CaptureScreen; return true;

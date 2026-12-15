@@ -92,6 +92,14 @@ To verify that the actual liquid-transfer minigame transfers liquid between inve
 
 The test starts the real minigame with the debug Basic Training loadout's 10 mL Biochem source bottle and an empty receiver. Its only simulation intervention is to teleport existing drops through the source and receiver opening segments; physics, liquid accounting, and inventory commit run normally. It asserts the receiver gets at least 8 mL Biochem, the source retains at most 2 mL, and the total does not exceed the initial 10 mL; this allows one 2 mL drop to be lost.
 
+To verify that Bottles Now With Caps blocks transfers through sealed containers and permits transfers after the caps are removed:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialBottleCapsLiquidTransferScenario.ps1
+```
+
+The runner temporarily copies `BepInEx\BottlesNowWithCaps.dll` into `BepInEx\plugins`, enables the mod with auto-sealing for the scenario, and restores the previous plugin/config state afterward. The test removes and reapplies caps through the game's container interactions, checks that a sealed source and then a sealed receiver each block transfer without changing liquid, and completes two actual liquid-transfer minigames. It verifies both source bottles are empty within the 2 mL-per-pour loss allowance, the receiver contains the remaining Biochem, and its cap is reinstalled.
+
 To observe deleting the source item after the simulated pour while the minigame is still open:
 
 ```powershell

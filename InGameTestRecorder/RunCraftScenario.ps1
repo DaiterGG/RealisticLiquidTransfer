@@ -8,6 +8,7 @@ param(
     [switch]$ExpectedNoCraft,
     [switch]$TutorialMultiGlowfruit,
     [switch]$TutorialGroundGlowfruitDeletion,
+    [switch]$EnableBottlesNowWithCaps,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -30,6 +31,9 @@ $gameExecutable = Join-Path $gameRoot 'CasualtiesUnknown.exe'
 $launcherPath = Join-Path $PSScriptRoot 'RunGame.ps1'
 $rltPluginPath = Join-Path $pluginsRoot 'RealisticLiquidTransfer.dll'
 $recorderPluginPath = Join-Path $pluginsRoot 'InGameTestRecorder.dll'
+$bottlesNowWithCapsSourcePath = Join-Path $gameRoot 'BepInEx\BottlesNowWithCaps.dll'
+$bottlesNowWithCapsPluginPath = Join-Path $pluginsRoot 'BottlesNowWithCaps.dll'
+$bottlesNowWithCapsConfigPath = Join-Path $configRoot 'BottlesNowWithCaps.cfg'
 $rltBuildPath = Join-Path $repoRoot 'bin\Release\net48\RealisticLiquidTransfer.dll'
 $recorderBuildPath = Join-Path $repoRoot 'InGameTestRecorder\bin\Release\net48\InGameTestRecorder.dll'
 $sourceScenarioPath = Join-Path $PSScriptRoot "Scenarios\$scenarioName.csv"
@@ -77,11 +81,18 @@ if ($TutorialGroundGlowfruitDeletion -and
 if ($ExpectedNoCraft -and -not $HostClient) {
     throw 'ExpectedNoCraft can only be used with the host/client runner.'
 }
+if ($EnableBottlesNowWithCaps -and ($NonSteamHost -or $HostClient)) {
+    throw 'The local Bottles Now With Caps scenario cannot be combined with multiplayer launch modes.'
+}
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
 }
 if (-not (Test-Path -LiteralPath $sourceScenarioPath -PathType Leaf)) {
     throw "Crafting scenario not found: $sourceScenarioPath"
+}
+if ($EnableBottlesNowWithCaps -and
+    -not (Test-Path -LiteralPath $bottlesNowWithCapsSourcePath -PathType Leaf)) {
+    throw "Bottles Now With Caps DLL was not found at its installed path: $bottlesNowWithCapsSourcePath"
 }
 if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
     throw "Game launcher not found: $launcherPath"
@@ -97,6 +108,12 @@ $managedFiles = @(
     @{ Path = $mainLogPath; BackupName = 'LogOutput.log'; Existed = $false; RestoreAfterTest = $true }
     @{ Path = $scenarioPath; BackupName = 'scenario.csv'; Existed = $false; RestoreAfterTest = $true }
 )
+if ($EnableBottlesNowWithCaps) {
+    $managedFiles += @(
+        @{ Path = $bottlesNowWithCapsPluginPath; BackupName = 'BottlesNowWithCaps.plugins.dll'; Existed = $false; RestoreAfterTest = $true }
+        @{ Path = $bottlesNowWithCapsConfigPath; BackupName = 'BottlesNowWithCaps.cfg'; Existed = $false; RestoreAfterTest = $true }
+    )
+}
 
 $priorDebugLogPaths = @()
 if (Test-Path -LiteralPath $debugLogRoot -PathType Container) {
@@ -345,6 +362,24 @@ try {
     Copy-Item -LiteralPath $rltBuildPath -Destination $rltPluginPath -Force
     Copy-Item -LiteralPath $recorderBuildPath -Destination $recorderPluginPath -Force
     Copy-Item -LiteralPath $sourceScenarioPath -Destination $scenarioPath -Force
+    if ($EnableBottlesNowWithCaps) {
+        Copy-Item -LiteralPath $bottlesNowWithCapsSourcePath -Destination $bottlesNowWithCapsPluginPath -Force
+        $bottlesNowWithCapsTestConfig = @'
+[General]
+EnableMod = true
+AutoSealNewContainers = true
+
+[Inventory]
+FullInventoryCapBehavior = WarnAndKeepSealed
+
+[Diagnostics]
+EnableDebugLogging = true
+'@
+        [System.IO.File]::WriteAllText(
+            $bottlesNowWithCapsConfigPath,
+            $bottlesNowWithCapsTestConfig + "`r`n",
+            [System.Text.UTF8Encoding]::new($false))
+    }
 
     if ($managedFiles[2].Existed) {
         $configText = [System.IO.File]::ReadAllText($configPath)
@@ -610,7 +645,7 @@ try {
         Write-Host 'Relevant game log:'
         $mainLogText -split "\r?\n" |
             Where-Object {
-                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
+                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Bottles|Bottle Cap|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Bottle-cap|Bottle cap|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
             } |
             ForEach-Object { Write-Host $_ }
 

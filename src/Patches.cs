@@ -247,8 +247,13 @@ internal static class CombineLiquidContainersPatch
         if (!it1
             || !it2
             || !it1.TryGetComponent<WaterContainerItem>(out var target)
-            || !it2.TryGetComponent<WaterContainerItem>(out var source)
-            || !__instance.CanCombine(it1, it2)
+            || !it2.TryGetComponent<WaterContainerItem>(out var source))
+        {
+            return true;
+        }
+
+        LiquidTransferSettingsPatch.EnsureCurrentSettingsRegistered();
+        if (!__instance.CanCombine(it1, it2)
             || target.SpaceLeft <= 0f
             || it1.id == "craftingbottle"
             || (UnlockQuickLiquidTransferSetting.IsEnabled
