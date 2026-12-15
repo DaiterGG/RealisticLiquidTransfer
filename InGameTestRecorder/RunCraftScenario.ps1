@@ -9,6 +9,7 @@ param(
     [switch]$TutorialMultiGlowfruit,
     [switch]$TutorialGroundGlowfruitDeletion,
     [switch]$EnableBottlesNowWithCaps,
+    [switch]$CerealCraft,
     [switch]$DisableQoL,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
@@ -80,6 +81,14 @@ if ($TutorialGroundGlowfruitDeletion -and
 }
 if ($ExpectedNoCraft -and -not $HostClient) {
     throw 'ExpectedNoCraft can only be used with the host/client runner.'
+}
+if ($CerealCraft -and -not $HostClient) {
+    throw 'CerealCraft can only be used with the host/client runner.'
+}
+if ($CerealCraft -and $ScenarioName -notin @(
+        'nonsteam-host-client-cereal-craft-without-qol',
+        'nonsteam-host-client-cereal-craft-qol-intermediate')) {
+    throw 'CerealCraft requires one of the registered host/client cereal scenarios.'
 }
 if ($EnableBottlesNowWithCaps -and $NonSteamHost) {
     throw 'The Bottles Now With Caps scenario requires either single-player or host/client launch mode.'
@@ -256,6 +265,35 @@ function Test-GlowfruitCraftResult {
     return $liquidLogText -match $resultPattern
 }
 
+function Test-CerealCraftResult {
+    param(
+        [Parameter(Mandatory)]
+        [int]$ProcessId,
+        [Parameter(Mandatory)]
+        [string]$LogRoot
+    )
+
+    $liquidLog = Get-ChildItem `
+        -LiteralPath $LogRoot `
+        -Filter "RealisticLiquidTransfer-debug-$ProcessId-*.log" `
+        -File `
+        -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTimeUtc -ge $runStartedUtc } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+    if (-not $liquidLog) {
+        return $false
+    }
+
+    try {
+        $liquidLogText = Get-Content -LiteralPath $liquidLog.FullName -Raw -ErrorAction Stop
+    } catch [System.IO.IOException] {
+        return $false
+    }
+
+    return $liquidLogText -notmatch 'Could not submit native multiplayer cereal crafting|Multiplayer cereal craft could not be submitted'
+}
+
 function Initialize-ClientGameRoot {
     param(
         [Parameter(Mandatory)]
@@ -408,33 +446,6 @@ EnableDebugLogging = true
         $clientGameRoot = Join-Path $runLogDirectory 'client-game'
         Initialize-ClientGameRoot -DestinationPath $clientGameRoot
         $clientUnityLogPath = Join-Path $runLogDirectory 'client-unity.log'
-        $clientArguments = @(
-            '-screen-fullscreen', '0',
-            '-screen-width', '640',
-            '-screen-height', '360',
-            '-screen-position', '660', '0',
-            '-logFile', $clientUnityLogPath,
-            '--mp-ip-port', '127.0.0.1:7790',
-            '--mp-setname', 'RLT_Client',
-            '--mp-immidiate-start',
-            '--mp-setstarttutorial',
-            '--mp-startclient',
-            '--mp-nosteam',
-            '--mp-verbose')
-        $clientLauncherParameters = @{
-            GamePath = $clientGameRoot
-            PassThru = $true
-            GameArguments = $clientArguments
-            WindowStyle = 'Minimized'
-        }
-        if ($DisableQoL) {
-            $clientLauncherParameters.DisableQoL = $true
-        }
-        $clientLaunchedProcessId = & $launcherPath @clientLauncherParameters
-        if (-not $clientLaunchedProcessId) {
-            throw 'Game launcher did not return a client process ID.'
-        }
-        $clientProcessId = [int]$clientLaunchedProcessId
         $hostArguments = @(
             '-screen-fullscreen', '0',
             '-screen-width', '640',
@@ -463,6 +474,70 @@ EnableDebugLogging = true
             throw 'Game launcher did not return a host process ID.'
         }
         $hostProcessId = [int]$hostLaunchedProcessId
+
+        $hostReadyDeadline = [System.DateTime]::UtcNow.AddSeconds([Math]::Min($ScenarioTimeoutSeconds, 90))
+        $hostReady = $false
+        while ([System.DateTime]::UtcNow -lt $hostReadyDeadline) {
+            if (-not (Get-Process -Id $hostProcessId -ErrorAction SilentlyContinue)) {
+                throw 'The host exited before becoming ready for its client.'
+            }
+
+            if (-not $hostScenarioLogPath) {
+                $hostScenarioLogPath = Find-ScenarioRunLog -ProcessId $hostProcessId -StartedUtc $runStartedUtc |
+                    Select-Object -ExpandProperty FullName -ErrorAction SilentlyContinue
+            }
+            if ($hostScenarioLogPath -and (Test-Path -LiteralPath $hostScenarioLogPath -PathType Leaf)) {
+                try {
+                    $hostReadyLog = Get-Content -LiteralPath $hostScenarioLogPath -Raw -ErrorAction Stop
+                } catch [System.IO.IOException] {
+                    Start-Sleep -Milliseconds 250
+                    continue
+                }
+
+                if ($hostReadyLog -match 'RESULT=FAIL') {
+                    throw "The host scenario failed before client launch; see $hostScenarioLogPath."
+                }
+                if (($hostReadyLog -match 'WAITING_FOR=non-Steam host/client gameplay') -or
+                    ($hostReadyLog -match 'Scenario verified the non-Steam host/client session has two players')) {
+                    $hostReady = $true
+                    break
+                }
+            }
+
+            Start-Sleep -Milliseconds 250
+        }
+        if (-not $hostReady) {
+            throw 'The host did not become ready for a client before the startup deadline.'
+        }
+
+        $clientArguments = @(
+            '-screen-fullscreen', '0',
+            '-screen-width', '640',
+            '-screen-height', '360',
+            '-screen-position', '660', '0',
+            '-logFile', $clientUnityLogPath,
+            '--mp-ip-port', '127.0.0.1:7790',
+            '--mp-setname', 'RLT_Client',
+            '--mp-immidiate-start',
+            '--mp-setstarttutorial',
+            '--mp-startclient',
+            '--mp-nosteam',
+            '--mp-verbose')
+        $clientLauncherParameters = @{
+            GamePath = $clientGameRoot
+            PassThru = $true
+            GameArguments = $clientArguments
+            WindowStyle = 'Minimized'
+        }
+        if ($DisableQoL) {
+            $clientLauncherParameters.DisableQoL = $true
+        }
+        $env:RLT_HOST_CLIENT_SHUTDOWN_SIGNAL = $clientShutdownSignalPath
+        $clientLaunchedProcessId = & $launcherPath @clientLauncherParameters
+        if (-not $clientLaunchedProcessId) {
+            throw 'Game launcher did not return a client process ID.'
+        }
+        $clientProcessId = [int]$clientLaunchedProcessId
         $deadline = [System.DateTime]::UtcNow.AddSeconds($ScenarioTimeoutSeconds)
         while ([System.DateTime]::UtcNow -lt $deadline) {
             if (-not $hostScenarioLogPath) {
@@ -524,7 +599,21 @@ EnableDebugLogging = true
                         $clientPassObservedAt = [System.DateTime]::UtcNow
                     }
 
-                    if ($ExpectedNoCraft -or $EnableBottlesNowWithCaps) {
+                    if ($CerealCraft) {
+                        if (Test-CerealCraftResult `
+                                -ProcessId $entry.ProcessId `
+                                -LogRoot $entry.LiquidLogRoot) {
+                            if ($entry.Role -eq 'host') {
+                                $hostResult = 'completed'
+                            } else {
+                                $clientResult = 'completed'
+                            }
+                        } else {
+                            $scenarioResult =
+                                "$($entry.Role) cereal craft reported a native multiplayer submission error."
+                            break
+                        }
+                    } elseif ($ExpectedNoCraft -or $EnableBottlesNowWithCaps) {
                         if ($entry.Role -eq 'host') {
                             $hostResult = 'completed'
                         } else {

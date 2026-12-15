@@ -63,6 +63,15 @@ To test cereal crafting directly with QoL Unknown disabled, then through QoL's p
 
 Both runs open the game's cereal recipe and complete the cereal liquid-transfer minigame. The direct run starts with cereal and 500 mL of milk. The QoL run starts with cereal, 30 mL of powdered milk, and 470 mL of water; QoL must craft the 500 mL milk intermediate before the cereal minigame. Each scenario transfers the simulated milk and cereal particles, then verifies that the recipe inputs were consumed and three cereal bowls contain at least 1,470 mL total cereal.
 
+To run both cereal workflows with a non-Steam Together host and client:
+
+```powershell
+& .\InGameTestRecorder\RunNonSteamHostClientCerealCraftWithoutQoLScenario.ps1
+& .\InGameTestRecorder\RunNonSteamHostClientCerealCraftWithPowderedMilkAndWaterScenario.ps1
+```
+
+In each run, the host prepares cereal ingredients for both players and performs one cereal craft. The client skips the local minigame, waits for the host's synchronized bowls and consumed inputs, and independently verifies the same result. The runner reports success only after both peers pass; the direct workflow disables QoL, while the intermediate workflow requires it.
+
 To test several fruits in one host-only run, with no pre-existing Biochem bottle:
 
 ```powershell
@@ -181,3 +190,5 @@ The `Scenarios\nonsteam-host-craft-glowfruit-biochem.csv` scenario is run by `Ru
 The `Scenarios\nonsteam-host-craft-multiple-glowfruit-tempcontainer-biochem.csv` scenario is run by `RunNonSteamHostMultiGlowfruitCraftScenario.ps1`; it runs a host without a client, equips three fruits with no existing Biochem container, starts every source, and verifies all fruit and output-liquid state after minigame exit.
 
 The `Scenarios\nonsteam-host-client-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostClientCraftScenario.ps1`; both instances wait for two connected players and the host-provisioned test loadout, then commit the Glowfruit craft. It does not exit either game from the scenario; the runner closes both only after both per-process result logs report success.
+
+The `Scenarios\nonsteam-host-client-cereal-craft-without-qol.csv` and `Scenarios\nonsteam-host-client-cereal-craft-qol-intermediate.csv` scenarios are run by their matching `RunNonSteamHostClientCerealCraft*Scenario.ps1` wrappers. The host crafts once after provisioning both inventories; both host and client verify the resulting synchronized bowls and input accounting.

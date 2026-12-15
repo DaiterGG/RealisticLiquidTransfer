@@ -93,14 +93,18 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int ClickCerealCraftButton = 61;
     private const int TeleportCerealDropsThroughOpenings = 62;
     private const int VerifyCerealCraft = 63;
+    private const int WaitForCerealCraftLoadout = 64;
+    private const int WaitForCerealCraftVerified = 65;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
     private const int BasicTutorialTimeoutMilliseconds = 120000;
     private const int NonSteamHostTimeoutMilliseconds = 120000;
+    private const int CerealCraftMultiplayerTimeoutMilliseconds = 240000;
     private const int InventoryTimeoutMilliseconds = 15000;
     private const int MinigameCloseTimeoutMilliseconds = 3000;
     private const int GlowfruitCraftVerificationTimeoutMilliseconds = 30000;
+    private const int CerealCraftVerificationTimeoutMilliseconds = 120000;
     private const float CerealIngredientAmountMilliliters = 500f;
     private const float CerealSimulationLossToleranceMilliliters = 10f;
     private const float CerealCraftAmountTolerance = 0.1f;
@@ -1162,10 +1166,17 @@ internal sealed class InputRecorderController : MonoBehaviour
 
                 waitingForCondition = true;
                 waitingConditionType = inputEvent.type;
-                var timeoutMilliseconds = inputEvent.type == WaitForNonSteamHostGameplay
+                var cerealMultiplayerWait = IsHostClientCerealCraftScenario()
+                    && (inputEvent.type == WaitForNonSteamMultiplayerPair
+                        || inputEvent.type == WaitForNonSteamClientLateJoin
+                        || inputEvent.type == WaitForCerealCraftLoadout);
+                var timeoutMilliseconds = cerealMultiplayerWait
+                    ? CerealCraftMultiplayerTimeoutMilliseconds
+                    : inputEvent.type == WaitForNonSteamHostGameplay
                     || inputEvent.type == WaitForNonSteamMultiplayerPair
                     || inputEvent.type == WaitForNonSteamClientLateJoin
                     || inputEvent.type == WaitForGlowfruitCraftLoadout
+                    || inputEvent.type == WaitForCerealCraftLoadout
                     || inputEvent.type == WaitForGroundGlowfruitDeletionLoadout
                     || inputEvent.type == WaitForGroundGlowfruitDeleted
                     || inputEvent.type == WaitForBottleCapsTransferLoadout
@@ -1173,6 +1184,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForGlowfruitCraftVerified
                         ? GlowfruitCraftVerificationTimeoutMilliseconds
+                    : inputEvent.type == WaitForCerealCraftVerified
+                        ? CerealCraftVerificationTimeoutMilliseconds
                     : inputEvent.type == WaitForBasicTutorial
                         ? BasicTutorialTimeoutMilliseconds
                         : inputEvent.type == WaitForLiquidTransferMinigameClosed
@@ -1206,6 +1219,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
             if (inputEvent.type == OpenCrafting)
             {
+                if (IsCerealCraftClientObserver())
+                {
+                    playbackEventIndex++;
+                    logger.LogInfo("Scenario client skipped the host-only cereal crafting UI.");
+                    WritePlaybackRunLog("Client skipped host-only cereal crafting UI.");
+                    continue;
+                }
+
                 var player = PlayerCamera.main;
                 var world = WorldGeneration.world;
                 if (!player || !world || world.generatingWorld || !world.worldExists)
@@ -1601,6 +1622,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
             if (inputEvent.type == TeleportCerealDropsThroughOpenings)
             {
+                if (IsCerealCraftClientObserver())
+                {
+                    playbackEventIndex++;
+                    logger.LogInfo("Scenario client skipped the host-only cereal minigame simulation.");
+                    WritePlaybackRunLog("Client skipped host-only cereal minigame simulation.");
+                    continue;
+                }
+
                 if (!TryCreateCerealDropTransferRoutine(out var cerealTransferError))
                 {
                     StopPlayback($"Replay failed: {cerealTransferError}", true);
@@ -1732,6 +1761,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
             if (inputEvent.type == FinishLiquidTransferMinigame)
             {
+                if (IsCerealCraftClientObserver())
+                {
+                    playbackEventIndex++;
+                    logger.LogInfo("Scenario client skipped finishing the host-only cereal minigame.");
+                    WritePlaybackRunLog("Client skipped finishing the host-only cereal minigame.");
+                    continue;
+                }
+
                 if (!FinishActiveLiquidTransferMinigame(out var finishError))
                 {
                     StopPlayback($"Replay failed: {finishError}", true);
@@ -2742,29 +2779,167 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        foreach (var existingItem in UnityEngine.Object.FindObjectsOfType<Item>())
+        cerealCraftIntermediateLoadout = useQolIntermediate;
+        cerealCraftLoadoutPrepared = false;
+
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (netType != null && GetStaticBoolean(netType, "IsRunning"))
         {
-            if (!IsCerealTestItem(existingItem))
+            if (GetStaticBoolean(netType, "IsRunningSteam"))
+            {
+                error = "the cereal host/client scenario requires a non-Steam Together session.";
+                return false;
+            }
+
+            if (!GetStaticBoolean(netType, "IsHost"))
+            {
+                logger.LogInfo("Scenario client is waiting for the host to prepare both cereal craft loadouts.");
+                WritePlaybackRunLog("Client waiting for host-authoritative cereal craft loadouts.");
+                error = null;
+                return true;
+            }
+
+            var multiplayerPlayerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+            var allPlayersProperty = multiplayerPlayerType?.GetProperty(
+                "AllPlayers",
+                BindingFlags.Public | BindingFlags.Static);
+            if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
+            {
+                error = "the connected multiplayer player list is unavailable for cereal loadout setup.";
+                return false;
+            }
+
+            var preparedCount = 0;
+            foreach (var multiplayerPlayer in players)
+            {
+                var playerBody = GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer);
+                if (!playerBody)
+                {
+                    error = "a connected multiplayer player has no ready body for cereal loadout setup.";
+                    return false;
+                }
+
+                if (!TryPrepareCerealCraftLoadoutForBody(useQolIntermediate, playerBody, out error))
+                {
+                    return false;
+                }
+
+                preparedCount++;
+            }
+
+            if (preparedCount < 2)
+            {
+                error = $"cereal loadout setup found only {preparedCount} connected multiplayer player(s).";
+                return false;
+            }
+
+            cerealCraftLoadoutPrepared = true;
+            if (qolAvailable && !TryInvalidateCerealCraftInventoryCache(qolModule, out error))
+            {
+                return false;
+            }
+
+            var multiplayerMessage =
+                $"Scenario host prepared cereal craft loadouts for {preparedCount} connected players.";
+            logger.LogInfo(multiplayerMessage);
+            WritePlaybackRunLog(multiplayerMessage);
+            error = null;
+            return true;
+        }
+
+        if (!TryPrepareCerealCraftLoadoutForBody(useQolIntermediate, body, out error))
+        {
+            return false;
+        }
+
+        if (qolAvailable && !TryInvalidateCerealCraftInventoryCache(qolModule, out error))
+        {
+            return false;
+        }
+
+        cerealCraftLoadoutPrepared = true;
+        var message = useQolIntermediate
+            ? "Prepared cereal, 30 mL powdered milk, and 470 mL water for the QoL milk-intermediate chain."
+            : "Prepared cereal and 500 mL milk for direct crafting with QoL disabled.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool IsHostClientCerealCraftScenario() =>
+        playbackScenario != null
+        && (playbackScenario.name == "nonsteam-host-client-cereal-craft-without-qol"
+            || playbackScenario.name == "nonsteam-host-client-cereal-craft-qol-intermediate");
+
+    private bool IsCerealCraftClientObserver()
+    {
+        if (!IsHostClientCerealCraftScenario())
+        {
+            return false;
+        }
+
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        return netType != null
+            && GetStaticBoolean(netType, "IsRunning")
+            && !GetStaticBoolean(netType, "IsRunningSteam")
+            && !GetStaticBoolean(netType, "IsHost");
+    }
+
+    private Body GetCerealCraftVerificationBody()
+    {
+        var localBody = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!IsCerealCraftClientObserver())
+        {
+            return localBody;
+        }
+
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var multiplayerPlayerType = netType?.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+        var allPlayersProperty = multiplayerPlayerType?.GetProperty(
+            "AllPlayers",
+            BindingFlags.Public | BindingFlags.Static);
+        if (!(allPlayersProperty?.GetValue(null, null) is IEnumerable players))
+        {
+            return null;
+        }
+
+        Body hostBody = null;
+        foreach (var multiplayerPlayer in players)
+        {
+            var playerBody = GetMultiplayerPlayerBody(multiplayerPlayerType, multiplayerPlayer);
+            if (!playerBody || playerBody == localBody)
             {
                 continue;
             }
 
-            if (body.HoldingItem(existingItem))
+            if (hostBody)
             {
-                body.DropItem(existingItem);
+                return null;
             }
 
-            UnityEngine.Object.Destroy(existingItem.gameObject);
+            hostBody = playerBody;
         }
 
+        return hostBody;
+    }
+
+    private bool TryPrepareCerealCraftLoadoutForBody(
+        bool useQolIntermediate,
+        Body body,
+        out string error)
+    {
         foreach (var item in body.GetAllItemsThorough().Where(item => item).ToList())
         {
             body.DropItem(item);
             UnityEngine.Object.Destroy(item.gameObject);
         }
-
-        cerealCraftIntermediateLoadout = useQolIntermediate;
-        cerealCraftLoadoutPrepared = false;
 
         if (!TryAddCerealTestItem(body, "cereal", out _, out error))
         {
@@ -2773,20 +2948,8 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         if (useQolIntermediate)
         {
-            if (!TryAddCerealTestContainer(
-                    body,
-                    "waterbottle",
-                    "powderedmilk",
-                    30f,
-                    out _,
-                    out error)
-                || !TryAddCerealTestContainer(
-                    body,
-                    "waterbottle",
-                    "water",
-                    470f,
-                    out _,
-                    out error))
+            if (!TryAddCerealTestContainer(body, "waterbottle", "powderedmilk", 30f, out _, out error)
+                || !TryAddCerealTestContainer(body, "waterbottle", "water", 470f, out _, out error))
             {
                 return false;
             }
@@ -2808,55 +2971,83 @@ internal sealed class InputRecorderController : MonoBehaviour
             body.skills.UpdateExpBoundaries();
         }
 
-        if (qolAvailable)
-        {
-            var invalidateInventory = qolModule.GetMethod(
-                "InvalidateInventoryCache",
-                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            if (invalidateInventory == null)
-            {
-                error = "QoL Unknown's inventory cache could not be refreshed for the test loadout.";
-                return false;
-            }
-
-            try
-            {
-                invalidateInventory.Invoke(null, null);
-            }
-            catch (Exception exception)
-            {
-                error = $"QoL Unknown's inventory cache refresh failed: {exception.Message}";
-                return false;
-            }
-        }
-
-        cerealCraftLoadoutPrepared = true;
-        var message = useQolIntermediate
-            ? "Prepared cereal, 30 mL powdered milk, and 470 mL water for the QoL milk-intermediate chain."
-            : "Prepared cereal and 500 mL milk for direct crafting with QoL disabled.";
-        logger.LogInfo(message);
-        WritePlaybackRunLog(message);
         error = null;
         return true;
     }
 
-    private static bool IsCerealTestItem(Item item)
+    private static bool HasCerealCraftLoadout(Body body, bool useQolIntermediate)
     {
-        if (!item)
+        if (!body)
         {
             return false;
         }
 
-        if (string.Equals(item.id, "cereal", StringComparison.Ordinal)
-            || string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal))
+        var items = body.GetAllItemsThorough().Where(item => item).ToList();
+        if (items.Count(item => string.Equals(item.id, "cereal", StringComparison.Ordinal)) != 1
+            || items.Any(item => string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal)))
         {
-            return true;
+            return false;
         }
 
-        return item.TryGetComponent<WaterContainerItem>(out var container)
-            && (container.AmountOf("milk") > 0.001f
-                || container.AmountOf("powderedmilk") > 0.001f
-                || container.AmountOf("water") > 0.001f);
+        var milk = GetCerealTestLiquidTotal(items, "milk");
+        var powderedMilk = GetCerealTestLiquidTotal(items, "powderedmilk");
+        var water = GetCerealTestLiquidTotal(items, "water");
+        return useQolIntermediate
+            ? Mathf.Abs(powderedMilk - 30f) <= CerealCraftAmountTolerance
+                && Mathf.Abs(water - 470f) <= CerealCraftAmountTolerance
+                && milk <= CerealCraftAmountTolerance
+            : Mathf.Abs(milk - CerealIngredientAmountMilliliters) <= CerealCraftAmountTolerance
+                && powderedMilk <= CerealCraftAmountTolerance
+                && water <= CerealCraftAmountTolerance;
+    }
+
+    private bool IsCerealCraftResultReady()
+    {
+        var body = GetCerealCraftVerificationBody();
+        if (!cerealCraftLoadoutPrepared || !body || IsAnyLiquidTransferOpen())
+        {
+            return false;
+        }
+
+        var items = body.GetAllItemsThorough().Where(item => item).ToList();
+        var bowls = items
+            .Where(item => string.Equals(item.id, "bowlofcereal", StringComparison.Ordinal))
+            .ToList();
+        var outputAmount = bowls
+            .Where(item => item.TryGetComponent<WaterContainerItem>(out _))
+            .Sum(item => item.GetComponent<WaterContainerItem>().AmountOf("cereal"));
+        return bowls.Count == 3
+            && outputAmount >= 3f * (CerealIngredientAmountMilliliters - CerealSimulationLossToleranceMilliliters)
+            && outputAmount <= 1500f + CerealCraftAmountTolerance
+            && GetCerealTestLiquidTotal(items, "milk") <= CerealCraftAmountTolerance
+            && GetCerealTestLiquidTotal(items, "powderedmilk") <= CerealCraftAmountTolerance
+            && GetCerealTestLiquidTotal(items, "water") <= CerealCraftAmountTolerance
+            && items.Count(item => string.Equals(item.id, "cereal", StringComparison.Ordinal)) == 0;
+    }
+
+    private static bool TryInvalidateCerealCraftInventoryCache(Type qolModule, out string error)
+    {
+        var invalidateInventory = qolModule.GetMethod(
+            "InvalidateInventoryCache",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        if (invalidateInventory == null)
+        {
+            error = "QoL Unknown's inventory cache could not be refreshed for the test loadout.";
+            return false;
+        }
+
+        try
+        {
+            invalidateInventory.Invoke(null, null);
+        }
+        catch (Exception exception)
+        {
+            error = $"QoL Unknown's inventory cache refresh failed: {exception.Message}";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     private bool TryAddCerealTestItem(
@@ -2968,6 +3159,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private bool TrySelectCerealRecipe(out string error)
     {
+        if (IsCerealCraftClientObserver())
+        {
+            logger.LogInfo("Scenario client skipped selecting the host-only cereal recipe.");
+            WritePlaybackRunLog("Client skipped selecting the host-only cereal recipe.");
+            error = null;
+            return true;
+        }
+
         var player = PlayerCamera.main;
         if (!cerealCraftLoadoutPrepared
             || !player
@@ -3010,6 +3209,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private bool TryClickCerealCraftButton(out string error)
     {
+        if (IsCerealCraftClientObserver())
+        {
+            logger.LogInfo("Scenario client skipped crafting; it will verify the host-synchronized result.");
+            WritePlaybackRunLog("Client waiting for the host's synchronized cereal craft result.");
+            error = null;
+            return true;
+        }
+
         var player = PlayerCamera.main;
         if (!cerealCraftLoadoutPrepared
             || !player
@@ -3027,6 +3234,29 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (!HasCerealCraftLoadout(player.body, cerealCraftIntermediateLoadout))
+        {
+            error = "the local player does not have the synchronized cereal craft ingredients.";
+            return false;
+        }
+
+        if (cerealCraftIntermediateLoadout)
+        {
+            var qolModule = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("QoL_Unknown.CraftingModule", throwOnError: false))
+                .FirstOrDefault(type => type != null);
+            if (qolModule == null)
+            {
+                error = "QoL Unknown's crafting module is unavailable before the cereal craft.";
+                return false;
+            }
+
+            if (!TryInvalidateCerealCraftInventoryCache(qolModule, out error))
+            {
+                return false;
+            }
+        }
+
         player.TryCraft();
         logger.LogInfo("Invoked the game's cereal recipe craft action.");
         WritePlaybackRunLog("Invoked the cereal recipe craft action.");
@@ -3036,7 +3266,7 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private bool TryVerifyCerealCraft(out string error)
     {
-        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        var body = GetCerealCraftVerificationBody();
         if (!cerealCraftLoadoutPrepared || !body || IsAnyLiquidTransferOpen())
         {
             error = "the cereal craft did not reach a closed, verifiable state.";
@@ -3072,7 +3302,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        var message = $"Verified cereal craft "
+        var message = $"{(IsCerealCraftClientObserver() ? "Verified host-synchronized cereal craft" : "Verified cereal craft")} "
             + $"(QoL intermediate={cerealCraftIntermediateLoadout}, bowls={bowls.Count}, "
             + $"cerealOutput={outputAmount:F3} mL, remaining milk/powdered milk/water="
             + $"{remainingMilk:F3}/{remainingPowderedMilk:F3}/{remainingWater:F3} mL).";
@@ -3645,6 +3875,23 @@ internal sealed class InputRecorderController : MonoBehaviour
             return HasGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null);
         }
 
+        if (conditionType == WaitForCerealCraftLoadout)
+        {
+            var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+            if (!HasCerealCraftLoadout(body, cerealCraftIntermediateLoadout))
+            {
+                return false;
+            }
+
+            cerealCraftLoadoutPrepared = true;
+            return true;
+        }
+
+        if (conditionType == WaitForCerealCraftVerified)
+        {
+            return IsCerealCraftResultReady();
+        }
+
         if (conditionType == WaitForGroundGlowfruitDeletionLoadout)
         {
             return HasGroundGlowfruitDeletionLoadout(
@@ -3673,9 +3920,10 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         if (conditionType == WaitForCraftingOpen)
         {
-            return PlayerCamera.main
+            return IsCerealCraftClientObserver()
+                || (PlayerCamera.main
                 && PlayerCamera.main.craftingPanel
-                && PlayerCamera.main.craftingPanel.activeSelf;
+                && PlayerCamera.main.craftingPanel.activeSelf);
         }
 
         if (conditionType == WaitForLiquidTransferMinigameClosed)
@@ -3691,7 +3939,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         return conditionType == WaitForLiquidTransferMinigame
-            && IsLiquidTransferMinigameOpen();
+            && (IsCerealCraftClientObserver() || IsLiquidTransferMinigameOpen());
     }
 
     private static bool IsLiquidTransferMinigameOpen() =>
@@ -5694,6 +5942,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         || conditionType == WaitForNonSteamMultiplayerPair
         || conditionType == WaitForNonSteamClientLateJoin
         || conditionType == WaitForGlowfruitCraftLoadout
+        || conditionType == WaitForCerealCraftLoadout
+        || conditionType == WaitForCerealCraftVerified
         || conditionType == WaitForGroundGlowfruitDeletionLoadout
         || conditionType == WaitForGroundGlowfruitDeleted
         || conditionType == WaitForBottleCapsTransferLoadout
@@ -5713,6 +5963,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair: return "non-Steam host/client gameplay";
             case WaitForNonSteamClientLateJoin: return "client join readiness";
             case WaitForGlowfruitCraftLoadout: return "Glowfruit craft loadout";
+            case WaitForCerealCraftLoadout: return "synchronized cereal craft loadout";
+            case WaitForCerealCraftVerified: return "synchronized cereal craft result";
             case WaitForGroundGlowfruitDeletionLoadout: return "ground Glowfruit deletion loadout";
             case WaitForGroundGlowfruitDeleted: return "host-authoritative Glowplant fruit deletion";
             case WaitForBottleCapsTransferLoadout: return "Bottles Now With Caps transfer loadout";
@@ -5726,7 +5978,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
     }
 
-    private static string GetConditionSuccessMessage(int conditionType)
+    private string GetConditionSuccessMessage(int conditionType)
     {
         switch (conditionType)
         {
@@ -5739,6 +5991,12 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Scenario verified the client is at character selection or has joined gameplay.";
             case WaitForGlowfruitCraftLoadout:
                 return "Scenario verified the local player has one Glowplant fruit and a 10 mL Biochem waterbottle.";
+            case WaitForCerealCraftLoadout:
+                return "Scenario verified the local player has the host-prepared cereal craft ingredients.";
+            case WaitForCerealCraftVerified:
+                return IsCerealCraftClientObserver()
+                    ? "Scenario client verified the host's cereal craft result has synchronized."
+                    : "Scenario verified the host's multiplayer cereal craft result.";
             case WaitForGroundGlowfruitDeletionLoadout:
                 return "Scenario verified one ground Glowplant fruit and 1 mL Biochem for this player.";
             case WaitForGroundGlowfruitDeleted:
@@ -5748,11 +6006,18 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBottleCapsStateChange:
                 return "Scenario verified the bottle-cap state and inventory update synchronized.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
-            case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
+            case WaitForCraftingOpen:
+                return IsCerealCraftClientObserver()
+                    ? "Scenario client skipped opening the host's crafting UI."
+                    : "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
-                return "Scenario verified that the liquid-transfer minigame opened.";
+                return IsCerealCraftClientObserver()
+                    ? "Scenario client skipped the host-owned liquid-transfer minigame."
+                    : "Scenario verified that the liquid-transfer minigame opened.";
             case WaitForLiquidTransferMinigameClosed:
-                return "Scenario verified that the liquid-transfer minigame closed.";
+                return IsCerealCraftClientObserver()
+                    ? "Scenario client skipped waiting for the host-owned liquid-transfer minigame to close."
+                    : "Scenario verified that the liquid-transfer minigame closed.";
             case WaitForGlowfruitCraftVerified:
                 return "Scenario verified the clicked Glowplant fruits disappeared and Biochem reconciled.";
             default: throw new InvalidDataException($"Unknown wait condition {conditionType}.");
@@ -5774,6 +6039,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForGlowfruitCraftLoadout:
                 return "Replay failed: the expected Glowfruit craft loadout did not reach the local player before the timeout. "
                     + $"{DescribeGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null)}.";
+            case WaitForCerealCraftLoadout:
+                return "Replay failed: the host-prepared cereal craft ingredients did not synchronize to the local player before the timeout.";
+            case WaitForCerealCraftVerified:
+                return "Replay failed: three cereal bowls and the consumed ingredients did not synchronize to this player before the timeout.";
             case WaitForGroundGlowfruitDeletionLoadout:
                 return "Replay failed: the host did not prepare the ground fruit and 1 mL Biochem bottle before the timeout.";
             case WaitForGroundGlowfruitDeleted:
@@ -6119,6 +6388,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForNonSteamClientLateJoin
                 && inputEvent.type != JoinNonSteamClientLateJoin
                 && inputEvent.type != WaitForGlowfruitCraftLoadout
+                && inputEvent.type != WaitForCerealCraftLoadout
+                && inputEvent.type != WaitForCerealCraftVerified
                 && inputEvent.type != WaitForGroundGlowfruitDeletionLoadout
                 && inputEvent.type != WaitForGroundGlowfruitDeleted
                 && inputEvent.type != WaitForBottleCapsTransferLoadout
@@ -6431,6 +6702,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamMultiplayerPair:
             case WaitForNonSteamClientLateJoin:
             case WaitForGlowfruitCraftLoadout:
+            case WaitForCerealCraftLoadout:
+            case WaitForCerealCraftVerified:
             case WaitForGroundGlowfruitDeletionLoadout:
             case WaitForGroundGlowfruitDeleted:
             case WaitForBottleCapsTransferLoadout:
@@ -6559,6 +6832,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamClientLateJoin: return "wait-nonsteam-client-late-join";
             case JoinNonSteamClientLateJoin: return "join-nonsteam-client-late-join";
             case WaitForGlowfruitCraftLoadout: return "wait-glowfruit-craft-loadout";
+            case WaitForCerealCraftLoadout: return "wait-cereal-craft-loadout";
+            case WaitForCerealCraftVerified: return "wait-cereal-craft-verified";
             case WaitForGroundGlowfruitDeletionLoadout: return "wait-ground-glowfruit-deletion-loadout";
             case WaitForGroundGlowfruitDeleted: return "wait-ground-glowfruit-deleted";
             case OpenInventory: return "open-inventory";
@@ -6630,6 +6905,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-nonsteam-client-late-join": type = WaitForNonSteamClientLateJoin; return true;
             case "join-nonsteam-client-late-join": type = JoinNonSteamClientLateJoin; return true;
             case "wait-glowfruit-craft-loadout": type = WaitForGlowfruitCraftLoadout; return true;
+            case "wait-cereal-craft-loadout": type = WaitForCerealCraftLoadout; return true;
+            case "wait-cereal-craft-verified": type = WaitForCerealCraftVerified; return true;
             case "wait-ground-glowfruit-deletion-loadout":
                 type = WaitForGroundGlowfruitDeletionLoadout;
                 return true;
