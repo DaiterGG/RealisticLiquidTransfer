@@ -81,8 +81,8 @@ if ($TutorialGroundGlowfruitDeletion -and
 if ($ExpectedNoCraft -and -not $HostClient) {
     throw 'ExpectedNoCraft can only be used with the host/client runner.'
 }
-if ($EnableBottlesNowWithCaps -and ($NonSteamHost -or $HostClient)) {
-    throw 'The local Bottles Now With Caps scenario cannot be combined with multiplayer launch modes.'
+if ($EnableBottlesNowWithCaps -and $NonSteamHost) {
+    throw 'The Bottles Now With Caps scenario requires either single-player or host/client launch mode.'
 }
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
@@ -506,17 +506,25 @@ EnableDebugLogging = true
                 }
 
                 if ($runLogText -match 'RESULT=FAIL') {
-                    $scenarioResult = "$($entry.Role) replay failed; see $($entry.LogPath)"
-                    break
+                    if ($EnableBottlesNowWithCaps) {
+                        if ($entry.Role -eq 'host') {
+                            $hostResult = "failed; see $($entry.LogPath)"
+                        } else {
+                            $clientResult = "failed; see $($entry.LogPath)"
+                        }
+                    } else {
+                        $scenarioResult = "$($entry.Role) replay failed; see $($entry.LogPath)"
+                        break
+                    }
                 }
-                if ($runLogText -match 'RESULT=PASS') {
+                if ($runLogText -match 'RESULT=PASS' -and $runLogText -notmatch 'RESULT=FAIL') {
                     if ($entry.Role -eq 'host' -and -not $hostPassObservedAt) {
                         $hostPassObservedAt = [System.DateTime]::UtcNow
                     } elseif ($entry.Role -eq 'client' -and -not $clientPassObservedAt) {
                         $clientPassObservedAt = [System.DateTime]::UtcNow
                     }
 
-                    if ($ExpectedNoCraft) {
+                    if ($ExpectedNoCraft -or $EnableBottlesNowWithCaps) {
                         if ($entry.Role -eq 'host') {
                             $hostResult = 'completed'
                         } else {
@@ -547,6 +555,15 @@ EnableDebugLogging = true
             }
 
             if ($scenarioResult) {
+                break
+            }
+            if ($EnableBottlesNowWithCaps -and $hostResult -and $clientResult) {
+                if ($hostResult -eq 'completed' -and $clientResult -eq 'completed') {
+                    $scenarioResult = 'completed'
+                } else {
+                    $scenarioResult = "host/client cap checks failed (host=$hostResult; client=$clientResult)."
+                }
+
                 break
             }
             if ($hostResult -eq 'completed' -and $clientResult -eq 'completed') {

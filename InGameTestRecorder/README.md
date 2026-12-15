@@ -100,6 +100,14 @@ To verify that Bottles Now With Caps blocks transfers through sealed containers 
 
 The runner temporarily copies `BepInEx\BottlesNowWithCaps.dll` into `BepInEx\plugins`, enables the mod with auto-sealing for the scenario, and restores the previous plugin/config state afterward. The test removes and reapplies caps through the game's container interactions, checks that a sealed source and then a sealed receiver each block transfer without changing liquid, and completes two actual liquid-transfer minigames. It verifies both source bottles are empty within the 2 mL-per-pour loss allowance, the receiver contains the remaining Biochem, and its cap is reinstalled.
 
+To run the same cap and liquid-transfer lifecycle on both a local Together host and client:
+
+```powershell
+& .\InGameTestRecorder\RunNonSteamHostClientBottleCapsLiquidTransferScenario.ps1
+```
+
+The host prepares separate sealed test containers for both players. Both peers first check that multiplayer support is active, then verify synchronized cap and inventory state, check that either sealed endpoint blocks a transfer, and complete two real minigame transfers. The runner temporarily installs the Caps DLL and test config in both game roots, then restores the host installation and removes the temporary client root. Bottles Now With Caps only enables multiplayer synchronization with Together 5.5.4–5.5.6; unsupported versions fail the explicit prerequisite instead of treating single-player fallback as a passing multiplayer test.
+
 To observe deleting the source item after the simulated pour while the minigame is still open:
 
 ```powershell

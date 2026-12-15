@@ -85,6 +85,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int StartBottleCapsTransferTwo = 53;
     private const int VerifyBottleCapsTransfer = 54;
     private const int WaitForBottleCapsTransferLoadout = 55;
+    private const int WaitForBottleCapsStateChange = 56;
+    private const int AssertBottleCapsMultiplayerReady = 57;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
@@ -170,6 +172,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private WaterContainerItem bottleCapsTransferSourceOne;
     private WaterContainerItem bottleCapsTransferSourceTwo;
     private WaterContainerItem bottleCapsTransferReceiver;
+    private WaterContainerItem bottleCapsExpectedStateContainer;
+    private bool bottleCapsExpectedSealed;
+    private int bottleCapsExpectedCapCount;
     private bool bottleCapsTransferLoadoutPrepared;
     private bool waitingForCondition;
     private int waitingConditionType;
@@ -1153,6 +1158,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                     || inputEvent.type == WaitForGroundGlowfruitDeletionLoadout
                     || inputEvent.type == WaitForGroundGlowfruitDeleted
                     || inputEvent.type == WaitForBottleCapsTransferLoadout
+                    || inputEvent.type == WaitForBottleCapsStateChange
                     ? NonSteamHostTimeoutMilliseconds
                     : inputEvent.type == WaitForGlowfruitCraftVerified
                         ? GlowfruitCraftVerificationTimeoutMilliseconds
@@ -1306,6 +1312,18 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!TryPrepareGroundGlowfruitDeletionLoadout(out var preparationError))
                 {
                     StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == AssertBottleCapsMultiplayerReady)
+            {
+                if (!TryAssertBottleCapsMultiplayerReady(out var compatibilityError))
+                {
+                    StopPlayback($"Replay failed: {compatibilityError}", true);
                     return;
                 }
 
@@ -3102,6 +3120,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             return IsBottleCapsTransferLoadoutReady();
         }
 
+        if (conditionType == WaitForBottleCapsStateChange)
+        {
+            return IsBottleCapsStateChangeComplete();
+        }
+
         if (conditionType == WaitForInventoryOpen)
         {
             return PlayerCamera.main && PlayerCamera.main.radialOpen;
@@ -3216,6 +3239,16 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var multiplayerRunning = netType != null && GetStaticBoolean(netType, "IsRunning");
+        if (multiplayerRunning && GetStaticBoolean(netType, "IsRunningSteam"))
+        {
+            error = "the bottle-cap host/client scenario requires a non-Steam Together session.";
+            return false;
+        }
+
         if (!TryGetBottleCapsModSettings(out var modActive, out var autoSealNewContainers, out error))
         {
             return false;
@@ -3228,6 +3261,189 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (multiplayerRunning && !GetStaticBoolean(netType, "IsHost"))
+        {
+            bottleCapsTransferLoadoutPrepared = true;
+            const string clientMessage =
+                "Client is waiting for the host to prepare synchronized bottle-cap test containers.";
+            logger.LogInfo(clientMessage);
+            WritePlaybackRunLog(clientMessage);
+            error = null;
+            return true;
+        }
+
+        if (multiplayerRunning)
+        {
+            var tutorial = TutorialHandler.main;
+            var setupType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType(
+                    "RealisticLiquidTransfer.DebugLaunchTutorialPatch",
+                    throwOnError: false))
+                .FirstOrDefault(type => type != null);
+            var prepareMethod = setupType?.GetMethod(
+                "PrepareGlowfruitCraftLoadout",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            if (!tutorial || prepareMethod == null)
+            {
+                error = "the host tutorial loadout helper is unavailable for bottle-cap test setup.";
+                return false;
+            }
+
+            var playerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+            var playersProperty = playerType?.GetProperty(
+                "AllPlayers",
+                BindingFlags.Public | BindingFlags.Static);
+            if (!(playersProperty?.GetValue(null, null) is IEnumerable players))
+            {
+                error = "the host could not read Together's player list for bottle-cap test setup.";
+                return false;
+            }
+
+            var preparedCount = 0;
+            foreach (var multiplayerPlayer in players)
+            {
+                var playerBody = GetMultiplayerPlayerBody(playerType, multiplayerPlayer);
+                if (!playerBody)
+                {
+                    error = "a connected player body is unavailable for bottle-cap test setup.";
+                    return false;
+                }
+
+                try
+                {
+                    if (prepareMethod.Invoke(null, new object[] { tutorial, playerBody }) is not bool prepared
+                        || !prepared)
+                    {
+                        error = "the host could not prepare the standard liquid-transfer loadout for every player.";
+                        return false;
+                    }
+                }
+                catch (TargetInvocationException exception)
+                {
+                    error = $"the host's multiplayer bottle-cap loadout setup failed: "
+                        + $"{exception.InnerException?.Message ?? exception.Message}";
+                    return false;
+                }
+                catch (Exception exception)
+                {
+                    error = $"the host's multiplayer bottle-cap loadout setup failed: {exception.Message}";
+                    return false;
+                }
+
+                if (!TryAddBottleCapsContainersToBody(playerBody, out error))
+                {
+                    return false;
+                }
+
+                preparedCount++;
+            }
+
+            if (preparedCount != 2)
+            {
+                error = $"the bottle-cap multiplayer loadout expected two players, found {preparedCount}.";
+                return false;
+            }
+
+            bottleCapsTransferLoadoutPrepared = true;
+            if (!TryBindBottleCapsTransferContainers(body))
+            {
+                error = "the host could not bind its synchronized bottle-cap test containers.";
+                return false;
+            }
+
+            var hostMessage =
+                $"Host prepared sealed bottle-cap test containers for both players ({preparedCount} players).";
+            logger.LogInfo(hostMessage);
+            WritePlaybackRunLog(hostMessage);
+            error = null;
+            return true;
+        }
+
+        if (!TryAddBottleCapsContainersToBody(body, out error))
+        {
+            return false;
+        }
+
+        bottleCapsTransferLoadoutPrepared = true;
+        if (!TryBindBottleCapsTransferContainers(body))
+        {
+            error = "the local player could not bind the bottle-cap test containers.";
+            return false;
+        }
+
+        var message = "Prepared two 10 mL Biochem sources and an empty canteen for the bottle-cap transfer lifecycle.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryAssertBottleCapsMultiplayerReady(out string error)
+    {
+        if (!TryGetBottleCapsModSettings(out var modActive, out var autoSealNewContainers, out error))
+        {
+            return false;
+        }
+
+        var capsAssembly = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.GetName().Name,
+                "BottlesNowWithCaps",
+                StringComparison.Ordinal));
+        var pluginType = capsAssembly?.GetType("BottlesNowWithCaps.Plugin", throwOnError: false);
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var togetherProperty = pluginType?.GetProperty("Together", flags);
+        string togetherStatus;
+        try
+        {
+            var togetherIntegration = togetherProperty?.GetValue(null, null);
+            var statusField = togetherIntegration?.GetType().GetField(
+                "status",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            togetherStatus = statusField?.GetValue(togetherIntegration)?.ToString();
+        }
+        catch (Exception exception)
+        {
+            error = $"could not read Bottles Now With Caps Together status: {exception.Message}";
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(togetherStatus))
+        {
+            error = "Bottles Now With Caps does not expose the expected Together integration status.";
+            return false;
+        }
+
+        if (!string.Equals(togetherStatus, "Ready", StringComparison.Ordinal))
+        {
+            error = $"Bottles Now With Caps Together synchronization is unavailable (status={togetherStatus}); "
+                + "verify that all peers use Together 5.5.4-5.5.6.";
+            return false;
+        }
+
+        if (!modActive || !autoSealNewContainers)
+        {
+            error = "Bottles Now With Caps multiplayer integration is inactive or auto-sealing is disabled "
+                + $"(active={modActive}, autoSealNewContainers={autoSealNewContainers}); "
+                + "verify that all peers use a Together version supported by the installed Caps mod.";
+            return false;
+        }
+
+        const string message =
+            "Verified Bottles Now With Caps multiplayer integration is active with auto-sealing enabled.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryAddBottleCapsContainersToBody(Body body, out string error)
+    {
+        foreach (var fruit in GetGlowfruitItems(body))
+        {
+            body.DropItem(fruit);
+        }
+
         var sourceMatches = body.GetAllItemsThorough()
             .Where(item => item
                 && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
@@ -3238,37 +3454,55 @@ internal sealed class InputRecorderController : MonoBehaviour
             .ToList();
         if (sourceMatches.Count != 1)
         {
-            error = $"expected one debug 10 mL Biochem waterbottle, found {sourceMatches.Count}.";
+            error = $"expected one 10 mL Biochem waterbottle before creating the test loadout, found {sourceMatches.Count}.";
             return false;
         }
 
-        foreach (var fruit in GetGlowfruitItems(body))
-        {
-            body.DropItem(fruit);
-        }
-
-        bottleCapsTransferSourceOne = sourceMatches[0];
         if (!TryCreateBottleCapsTestContainer(
                 body,
                 "waterbottle",
                 10f,
-                out bottleCapsTransferSourceTwo,
+                out _,
                 out error)
             || !TryCreateBottleCapsTestContainer(
                 body,
                 "canteen",
                 0f,
-                out bottleCapsTransferReceiver,
+                out _,
                 out error))
         {
             return false;
         }
 
-        bottleCapsTransferLoadoutPrepared = true;
-        var message = "Prepared two 10 mL Biochem sources and an empty canteen for the bottle-cap transfer lifecycle.";
-        logger.LogInfo(message);
-        WritePlaybackRunLog(message);
-        error = null;
+        return true;
+    }
+
+    private bool TryBindBottleCapsTransferContainers(Body body)
+    {
+        var containers = body ? body.GetAllItemsThorough()
+            .Where(item => item && item.TryGetComponent<WaterContainerItem>(out _))
+            .ToList() : new List<Item>();
+        var sources = containers
+            .Where(item => string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out var container)
+                && Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+                && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .ToList();
+        var receivers = containers
+            .Where(item => string.Equals(item.id, "canteen", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out var container)
+                && Mathf.Abs(container.CurrentTotal) <= 0.001f)
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .ToList();
+        if (sources.Count != 2 || receivers.Count != 1)
+        {
+            return false;
+        }
+
+        bottleCapsTransferSourceOne = sources[0];
+        bottleCapsTransferSourceTwo = sources[1];
+        bottleCapsTransferReceiver = receivers[0];
         return true;
     }
 
@@ -3335,10 +3569,16 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     private bool IsBottleCapsTransferLoadoutReady()
     {
-        if (!bottleCapsTransferLoadoutPrepared
-            || !bottleCapsTransferSourceOne
-            || !bottleCapsTransferSourceTwo
-            || !bottleCapsTransferReceiver)
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!bottleCapsTransferLoadoutPrepared || !body)
+        {
+            return false;
+        }
+
+        if ((!bottleCapsTransferSourceOne
+                || !bottleCapsTransferSourceTwo
+                || !bottleCapsTransferReceiver)
+            && !TryBindBottleCapsTransferContainers(body))
         {
             return false;
         }
@@ -3358,6 +3598,21 @@ internal sealed class InputRecorderController : MonoBehaviour
             && Mathf.Abs(bottleCapsTransferSourceTwo.CurrentTotal - 10f) <= 0.001f
             && Mathf.Abs(bottleCapsTransferSourceTwo.AmountOf("biochem") - 10f) <= 0.001f
             && Mathf.Abs(bottleCapsTransferReceiver.CurrentTotal) <= 0.001f;
+    }
+
+    private bool IsBottleCapsStateChangeComplete()
+    {
+        var container = bottleCapsExpectedStateContainer;
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!container || !body
+            || IsBottleCapSealed(container) != bottleCapsExpectedSealed
+            || GetBottleCapCount(body) != bottleCapsExpectedCapCount)
+        {
+            return false;
+        }
+
+        bottleCapsExpectedStateContainer = null;
+        return true;
     }
 
     private static bool TryGetBottleCapsModSettings(
@@ -3496,6 +3751,17 @@ internal sealed class InputRecorderController : MonoBehaviour
             player.radialCircle.transform.position = originalRadialCirclePosition;
         }
 
+        if (IsBottleCapsNetworkClient())
+        {
+            QueueBottleCapsStateWait(
+                container,
+                sealedAfterAction: false,
+                expectedCapCount: beforeCapCount + 1);
+            logger.LogInfo($"Requested host-authoritative removal of the {label} cap.");
+            error = null;
+            return true;
+        }
+
         var afterCapCount = GetBottleCapCount(player.body);
         if (IsBottleCapSealed(container) || afterCapCount != beforeCapCount + 1)
         {
@@ -3504,6 +3770,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        QueueBottleCapsStateWait(
+            container,
+            sealedAfterAction: false,
+            expectedCapCount: afterCapCount);
         var message = $"Bottle-cap interaction opened the {label} and added one inventory cap.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
@@ -3532,6 +3802,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         var cap = player.body.GetAllItemsThorough()
             .FirstOrDefault(item => item
                 && string.Equals(item.id, "bnwc_bottlecap", StringComparison.Ordinal));
+        var beforeCapCount = GetBottleCapCount(player.body);
         var receiverItem = receiver.GetComponent<Item>();
         var method = typeof(PlayerCamera).GetMethod(
             "TryPerformInventoryAction",
@@ -3598,16 +3869,51 @@ internal sealed class InputRecorderController : MonoBehaviour
             player.radialMenu.gameObject.SetActive(originalRadialMenuActive);
         }
 
+        if (IsBottleCapsNetworkClient())
+        {
+            QueueBottleCapsStateWait(
+                receiver,
+                sealedAfterAction: true,
+                expectedCapCount: beforeCapCount - 1);
+            logger.LogInfo("Requested host-authoritative installation of the receiver cap.");
+            error = null;
+            return true;
+        }
+
         if (!IsBottleCapSealed(receiver))
         {
             error = "the inventory cap-install action did not seal the receiving canteen.";
             return false;
         }
 
+        QueueBottleCapsStateWait(
+            receiver,
+            sealedAfterAction: true,
+            expectedCapCount: GetBottleCapCount(player.body));
         logger.LogInfo("Bottle-cap inventory interaction resealed the receiving canteen.");
         WritePlaybackRunLog("Resealed receiving canteen with a detached inventory cap.");
         error = null;
         return true;
+    }
+
+    private bool IsBottleCapsNetworkClient()
+    {
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        return netType != null
+            && GetStaticBoolean(netType, "IsRunning")
+            && !GetStaticBoolean(netType, "IsHost");
+    }
+
+    private void QueueBottleCapsStateWait(
+        WaterContainerItem container,
+        bool sealedAfterAction,
+        int expectedCapCount)
+    {
+        bottleCapsExpectedStateContainer = container;
+        bottleCapsExpectedSealed = sealedAfterAction;
+        bottleCapsExpectedCapCount = expectedCapCount;
     }
 
     private bool TryAssertBottleCapsTransferBlocked(
@@ -4821,6 +5127,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         || conditionType == WaitForGroundGlowfruitDeletionLoadout
         || conditionType == WaitForGroundGlowfruitDeleted
         || conditionType == WaitForBottleCapsTransferLoadout
+        || conditionType == WaitForBottleCapsStateChange
         || conditionType == WaitForInventoryOpen
         || conditionType == WaitForCraftingOpen
         || conditionType == WaitForLiquidTransferMinigame
@@ -4839,6 +5146,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForGroundGlowfruitDeletionLoadout: return "ground Glowfruit deletion loadout";
             case WaitForGroundGlowfruitDeleted: return "host-authoritative Glowplant fruit deletion";
             case WaitForBottleCapsTransferLoadout: return "Bottles Now With Caps transfer loadout";
+            case WaitForBottleCapsStateChange: return "Bottles Now With Caps network state change";
             case WaitForInventoryOpen: return "inventory open";
             case WaitForCraftingOpen: return "crafting UI open";
             case WaitForLiquidTransferMinigame: return "liquid-transfer minigame";
@@ -4867,6 +5175,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Scenario verified the ground Glowplant fruit was deleted by the host.";
             case WaitForBottleCapsTransferLoadout:
                 return "Scenario verified the caps mod sealed both new containers and the test loadout is ready.";
+            case WaitForBottleCapsStateChange:
+                return "Scenario verified the bottle-cap state and inventory update synchronized.";
             case WaitForInventoryOpen: return "Scenario verified that the inventory is open.";
             case WaitForCraftingOpen: return "Scenario verified that the crafting UI is open.";
             case WaitForLiquidTransferMinigame:
@@ -4900,6 +5210,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return "Replay failed: the host's Glowplant fruit deletion did not reach this player before the timeout.";
             case WaitForBottleCapsTransferLoadout:
                 return "Replay failed: the caps mod did not seal the prepared test containers before the timeout.";
+            case WaitForBottleCapsStateChange:
+                return "Replay failed: the bottle-cap state or cap inventory change did not synchronize before the timeout.";
             case WaitForInventoryOpen:
                 return "Replay failed: inventory did not open before the timeout.";
             case WaitForCraftingOpen:
@@ -5237,6 +5549,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForGlowfruitCraftLoadout
                 && inputEvent.type != WaitForGroundGlowfruitDeletionLoadout
                 && inputEvent.type != WaitForGroundGlowfruitDeleted
+                && inputEvent.type != WaitForBottleCapsTransferLoadout
+                && inputEvent.type != WaitForBottleCapsStateChange
+                && inputEvent.type != AssertBottleCapsMultiplayerReady
                 && inputEvent.type != WaitForInventoryOpen
                 && inputEvent.type != OpenInventory
                 && inputEvent.type != CaptureScreen
@@ -5540,6 +5855,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForGlowfruitCraftLoadout:
             case WaitForGroundGlowfruitDeletionLoadout:
             case WaitForGroundGlowfruitDeleted:
+            case WaitForBottleCapsTransferLoadout:
+            case WaitForBottleCapsStateChange:
+            case AssertBottleCapsMultiplayerReady:
             case JoinNonSteamClientLateJoin:
             case WaitForInventoryOpen:
             case WaitForCraftingOpen:
@@ -5580,7 +5898,6 @@ internal sealed class InputRecorderController : MonoBehaviour
             case AssertBottleCapsReceiverBlocksTransfer:
             case StartBottleCapsTransferTwo:
             case VerifyBottleCapsTransfer:
-            case WaitForBottleCapsTransferLoadout:
             case CaptureScreen:
             case MinimizeWindow:
             case ExitGame:
@@ -5676,6 +5993,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case DeleteGroundGlowfruit: return "delete-ground-glowfruit";
             case WaitForGlowfruitCraftVerified: return "wait-glowfruit-craft-verified";
             case PrepareBottleCapsTransferLoadout: return "prepare-bottle-caps-transfer-loadout";
+            case AssertBottleCapsMultiplayerReady: return "assert-bottle-caps-multiplayer-ready";
             case UnsealBottleCapsReceiver: return "unseal-bottle-caps-receiver";
             case UnsealBottleCapsSourceOne: return "unseal-bottle-caps-source-one";
             case UnsealBottleCapsSourceTwo: return "unseal-bottle-caps-source-two";
@@ -5686,6 +6004,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case StartBottleCapsTransferTwo: return "start-bottle-caps-transfer-two";
             case VerifyBottleCapsTransfer: return "verify-bottle-caps-transfer";
             case WaitForBottleCapsTransferLoadout: return "wait-bottle-caps-transfer-loadout";
+            case WaitForBottleCapsStateChange: return "wait-bottle-caps-state-change";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
@@ -5769,6 +6088,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "delete-ground-glowfruit": type = DeleteGroundGlowfruit; return true;
             case "wait-glowfruit-craft-verified": type = WaitForGlowfruitCraftVerified; return true;
             case "prepare-bottle-caps-transfer-loadout": type = PrepareBottleCapsTransferLoadout; return true;
+            case "assert-bottle-caps-multiplayer-ready": type = AssertBottleCapsMultiplayerReady; return true;
             case "unseal-bottle-caps-receiver": type = UnsealBottleCapsReceiver; return true;
             case "unseal-bottle-caps-source-one": type = UnsealBottleCapsSourceOne; return true;
             case "unseal-bottle-caps-source-two": type = UnsealBottleCapsSourceTwo; return true;
@@ -5783,6 +6103,7 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "start-bottle-caps-transfer-two": type = StartBottleCapsTransferTwo; return true;
             case "verify-bottle-caps-transfer": type = VerifyBottleCapsTransfer; return true;
             case "wait-bottle-caps-transfer-loadout": type = WaitForBottleCapsTransferLoadout; return true;
+            case "wait-bottle-caps-state-change": type = WaitForBottleCapsStateChange; return true;
             case "finish-liquid-transfer-minigame": type = FinishLiquidTransferMinigame; return true;
             case "prepare-glowfruit-craft-loadout": type = PrepareGlowfruitCraftLoadout; return true;
             case "capture-screen": type = CaptureScreen; return true;
