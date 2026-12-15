@@ -2744,10 +2744,9 @@ internal sealed class InputRecorderController : MonoBehaviour
         var world = WorldGeneration.world;
         var player = PlayerCamera.main;
         var body = player ? player.body : null;
-        if (!world || world.generatingWorld || !world.worldExists || !player || !body
-            || !(TutorialHandler.main && TutorialHandler.main.activeCourse is BasicCourse))
+        if (!world || world.generatingWorld || !world.worldExists || !player || !body)
         {
-            error = "the Basic Training player is not ready for the cereal-crafting loadout.";
+            error = "the game world player is not ready for the cereal-crafting loadout.";
             return false;
         }
 
@@ -3955,13 +3954,27 @@ internal sealed class InputRecorderController : MonoBehaviour
                 .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
                 .FirstOrDefault(type => type != null);
             var lateJoinType = netType?.Assembly.GetType("Together.CharacterSelectWait", throwOnError: false);
-            return netType != null
-                && lateJoinType != null
-                && GetStaticBoolean(netType, "IsRunning")
-                && !GetStaticBoolean(netType, "IsRunningSteam")
-                && (GetStaticBoolean(netType, "IsHost")
-                    || GetStaticBoolean(lateJoinType, "Waiting")
-                    || IsNonSteamClientGameplayReady(netType));
+            if (netType == null
+                || lateJoinType == null
+                || !GetStaticBoolean(netType, "IsRunning")
+                || GetStaticBoolean(netType, "IsRunningSteam"))
+            {
+                return false;
+            }
+
+            if (GetStaticBoolean(netType, "IsHost"))
+            {
+                var playerType = netType.Assembly.GetType("Together.ScavPlayer", throwOnError: false);
+                var playersField = playerType?.GetField(
+                    "ClientIdToPlayerDict",
+                    BindingFlags.Public | BindingFlags.Static);
+                return GetStaticBoolean(lateJoinType, "Waiting")
+                    && playersField?.GetValue(null) is IDictionary players
+                    && players.Count >= 2;
+            }
+
+            return GetStaticBoolean(lateJoinType, "Waiting")
+                || IsNonSteamClientGameplayReady(netType);
         }
 
         if (conditionType == WaitForGlowfruitCraftLoadout)
@@ -6176,16 +6189,25 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        if (GetStaticBoolean(netType, "IsHost"))
-        {
-            logger.LogInfo("Scenario host skipped the client's character-selection confirmation.");
-            WritePlaybackRunLog("Host skipped the client's character-selection confirmation.");
-            error = null;
-            return true;
-        }
-
+        var isHost = GetStaticBoolean(netType, "IsHost");
         if (!GetStaticBoolean(lateJoinType, "Waiting"))
         {
+            if (isHost)
+            {
+                var world = WorldGeneration.world;
+                var player = PlayerCamera.main;
+                if (world && world.worldExists && !world.generatingWorld && player && player.body)
+                {
+                    logger.LogInfo("Scenario host already started the normal world.");
+                    WritePlaybackRunLog("Host already started the normal world.");
+                    error = null;
+                    return true;
+                }
+
+                error = "the host is not at the normal-run ready gate.";
+                return false;
+            }
+
             if (IsNonSteamClientGameplayReady(netType))
             {
                 logger.LogInfo("Scenario client already joined the active game.");
@@ -6216,17 +6238,20 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
         catch (TargetInvocationException exception)
         {
-            error = $"Together could not confirm the late join: {exception.InnerException?.Message ?? exception.Message}";
+            error = $"Together could not confirm run readiness: {exception.InnerException?.Message ?? exception.Message}";
             return false;
         }
         catch (Exception exception)
         {
-            error = $"Together could not confirm the late join: {exception.Message}";
+            error = $"Together could not confirm run readiness: {exception.Message}";
             return false;
         }
 
-        logger.LogInfo("Scenario confirmed the client's character selection.");
-        WritePlaybackRunLog("Client confirmed its character selection.");
+        var readinessMessage = isHost
+            ? "Scenario host confirmed normal-run readiness."
+            : "Scenario confirmed the client's character selection.";
+        logger.LogInfo(readinessMessage);
+        WritePlaybackRunLog(readinessMessage);
         error = null;
         return true;
     }

@@ -22,9 +22,11 @@ internal static class DebugLaunchMenuPatch
         }
 
         launchStarted = true;
-        if (MultiplayerTransferBridge.IsMultiplayerSessionRunning)
+        if (MultiplayerTransferBridge.IsMultiplayerSessionRunning
+            || IsMultiplayerHostLaunchRequested()
+            || IsMultiplayerClientLaunchRequested())
         {
-            Plugin.LogInfo("Debug startup: skipped tutorial because a multiplayer session is active.");
+            Plugin.LogInfo("Debug startup: skipped tutorial for a multiplayer launch.");
             return;
         }
 

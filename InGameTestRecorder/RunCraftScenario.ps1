@@ -428,7 +428,6 @@ EnableDebugLogging = true
             '--mp-setrule', 'LateJoinAllowed', '1',
             '--mp-starthost',
             '--mp-immidiate-start',
-            '--mp-setstarttutorial',
             '--mp-nosteam',
             '--mp-verbose')
         $hostLauncherParameters = @{
@@ -468,7 +467,8 @@ EnableDebugLogging = true
                 if ($hostReadyLog -match 'RESULT=FAIL') {
                     throw "The host scenario failed before client launch; see $hostScenarioLogPath."
                 }
-                if (($hostReadyLog -match 'WAITING_FOR=non-Steam host/client gameplay') -or
+                if (($hostReadyLog -match 'WAITING_FOR=client join readiness') -or
+                    ($hostReadyLog -match 'WAITING_FOR=non-Steam host/client gameplay') -or
                     ($hostReadyLog -match 'Scenario verified the non-Steam host/client session has two players')) {
                     $hostReady = $true
                     break
@@ -490,7 +490,6 @@ EnableDebugLogging = true
             '--mp-ip-port', '127.0.0.1:7790',
             '--mp-setname', 'RLT_Client',
             '--mp-immidiate-start',
-            '--mp-setstarttutorial',
             '--mp-startclient',
             '--mp-nosteam',
             '--mp-verbose')

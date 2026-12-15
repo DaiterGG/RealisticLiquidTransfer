@@ -104,7 +104,10 @@ internal static class MultiplayerTransferBridge
     private static Assembly nativeCerealCraftGuardAssembly;
     private static Assembly nativeCraftResultCaptureAttemptedAssembly;
     private static Assembly nativeCraftResultCaptureAssembly;
+    private static Assembly unboundMedicalHealthSyncAttemptedAssembly;
+    private static PropertyInfo netBodySyncBodyProperty;
     private static int nativeCerealCraftSubmissionDepth;
+    private static readonly HashSet<int> UnboundHealthSyncWarnings = new HashSet<int>();
     private static readonly Dictionary<ulong, NativeCraftCommitResult> NativeCraftResults =
         new Dictionary<ulong, NativeCraftCommitResult>();
     private static readonly List<ulong> NativeCraftResultOrder = new List<ulong>();
@@ -165,6 +168,7 @@ internal static class MultiplayerTransferBridge
 
         PatchNativeCerealCraftGuard(harmony, assembly);
         PatchNativeCraftResultCapture(harmony, assembly);
+        PatchUnboundMedicalHealthSync(harmony, assembly);
         if (assembly == minigameSyncCompatibilityAttemptedAssembly)
         {
             return;
@@ -299,6 +303,80 @@ internal static class MultiplayerTransferBridge
             Plugin.ReportNetworkWarning(
                 $"Could not capture Together's native craft results for Glowfruit crafting: {exception}");
         }
+    }
+
+    private static void PatchUnboundMedicalHealthSync(
+        HarmonyLib.Harmony harmony,
+        Assembly assembly)
+    {
+        if (assembly == unboundMedicalHealthSyncAttemptedAssembly)
+        {
+            return;
+        }
+
+        unboundMedicalHealthSyncAttemptedAssembly = assembly;
+        try
+        {
+            var netBodyType = assembly.GetType("Together.NetBody", false);
+            var medicalSyncType = assembly.GetType("Together.MedicalSync", false);
+            netBodySyncBodyProperty = netBodyType?.GetProperty(
+                "syncBody",
+                BindingFlags.Public | BindingFlags.Instance);
+            var sendHealth = medicalSyncType == null || netBodyType == null
+                ? null
+                : FindStaticMethod(
+                    medicalSyncType,
+                    "SendHealth",
+                    parameters => parameters.Length == 4
+                        && parameters[0].ParameterType == netBodyType);
+            if (netBodySyncBodyProperty == null || sendHealth == null)
+            {
+                throw new MissingMethodException(
+                    "Could not find Together's medical SendHealth(NetBody, ...) method or NetBody.syncBody.");
+            }
+
+            var prefix = typeof(MultiplayerTransferBridge).GetMethod(
+                nameof(ShouldSendTogetherHealth),
+                BindingFlags.NonPublic | BindingFlags.Static);
+            if (prefix == null)
+            {
+                throw new MissingMethodException(
+                    typeof(MultiplayerTransferBridge).FullName,
+                    nameof(ShouldSendTogetherHealth));
+            }
+
+            harmony.Patch(
+                sendHealth,
+                prefix: new HarmonyLib.HarmonyMethod(prefix));
+            DebugLog.Write(
+                "Installed guard to skip Together health packets for NetBody instances without SyncBody.");
+        }
+        catch (Exception exception)
+        {
+            Plugin.ReportNetworkWarning(
+                $"Could not guard Together health sync for unbound NetBody instances: {exception}");
+        }
+    }
+
+    private static bool ShouldSendTogetherHealth(object[] __args)
+    {
+        if (__args == null
+            || __args.Length == 0
+            || __args[0] == null
+            || netBodySyncBodyProperty?.GetValue(__args[0], null) != null)
+        {
+            return true;
+        }
+
+        if (__args[0] is UnityEngine.Component component
+            && component
+            && UnboundHealthSyncWarnings.Add(component.GetInstanceID()))
+        {
+            Plugin.LogDiagnostic(
+                $"Skipped Together health sync for NetBody '{component.name}' because it has no SyncBody.");
+        }
+
+        return false;
     }
 
     private static void CaptureNativeCraftCommitResult(object __result, object[] __args)
