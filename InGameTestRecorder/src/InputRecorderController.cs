@@ -116,6 +116,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private Vector3 previousMousePosition;
     private IntPtr playbackWindow;
     private ConfigEntry<string> autoRunScenario;
+    private string hostClientShutdownSignalPath;
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
@@ -140,6 +141,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     {
         logger = pluginLogger;
         autoRunScenario = configuredAutoRunScenario;
+        hostClientShutdownSignalPath =
+            Environment.GetEnvironmentVariable("RLT_HOST_CLIENT_SHUTDOWN_SIGNAL");
         unattendedTestMode = !string.IsNullOrWhiteSpace(autoRunScenario.Value);
         Application.runInBackground = true;
         Screen.fullScreen = false;
@@ -231,6 +234,14 @@ internal sealed class InputRecorderController : MonoBehaviour
 
     internal void Tick()
     {
+        if (!string.IsNullOrWhiteSpace(hostClientShutdownSignalPath)
+            && File.Exists(hostClientShutdownSignalPath))
+        {
+            logger.LogInfo("Host/client runner confirmed both results; exiting the game.");
+            Application.Quit();
+            return;
+        }
+
         Application.runInBackground = true;
         TryConfigureTestWindowAndStartScenario();
         MaintainUnattendedTestMode();
@@ -2815,6 +2826,42 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         var fruitCount = 0;
+        var biochemBottleCount = 0;
+        for (var index = 0; index < body.slots.Length; index++)
+        {
+            var item = body.GetItem(index);
+            if (!item)
+            {
+                continue;
+            }
+
+            if (string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal))
+            {
+                fruitCount++;
+            }
+            else if (string.Equals(item.id, "waterbottle", StringComparison.Ordinal))
+            {
+                var container = item.GetComponent<WaterContainerItem>();
+                if (container
+                    && Mathf.Abs(container.CurrentTotal - 10f) <= 0.001f
+                    && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+                {
+                    biochemBottleCount++;
+                }
+            }
+        }
+
+        return fruitCount == 1 && biochemBottleCount == 1;
+    }
+
+    private static string DescribeGlowfruitCraftLoadout(Body body)
+    {
+        if (!body || body.slots == null)
+        {
+            return "player body is unavailable";
+        }
+
+        var fruitCount = 0;
         var bottleCount = 0;
         var biochemBottleCount = 0;
         for (var index = 0; index < body.slots.Length; index++)
@@ -2842,7 +2889,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             }
         }
 
-        return fruitCount == 1 && bottleCount == 1 && biochemBottleCount == 1;
+        return $"fruits={fruitCount}, waterbottles={bottleCount}, "
+            + $"10mLBiochemBottles={biochemBottleCount}";
     }
 
     private static bool HasGroundGlowfruitDeletionLoadout(Body body)
@@ -2947,7 +2995,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForNonSteamClientLateJoin:
                 return "Replay failed: the client did not reach character selection or join gameplay before the timeout.";
             case WaitForGlowfruitCraftLoadout:
-                return "Replay failed: the host did not equip the local player's Glowfruit craft loadout before the timeout.";
+                return "Replay failed: the expected Glowfruit craft loadout did not reach the local player before the timeout. "
+                    + $"{DescribeGlowfruitCraftLoadout(PlayerCamera.main ? PlayerCamera.main.body : null)}.";
             case WaitForGroundGlowfruitDeletionLoadout:
                 return "Replay failed: the host did not prepare the ground fruit and 1 mL Biochem bottle before the timeout.";
             case WaitForGroundGlowfruitDeleted:

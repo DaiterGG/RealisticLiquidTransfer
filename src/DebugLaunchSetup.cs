@@ -60,6 +60,19 @@ internal static class DebugLaunchMenuPatch
         return false;
     }
 
+    internal static bool IsMultiplayerClientLaunchRequested()
+    {
+        foreach (var argument in Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(argument, "--mp-startclient", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static bool IsTutorialMultiGlowfruitScenarioLaunchRequested()
     {
         foreach (var argument in Environment.GetCommandLineArgs())
@@ -130,6 +143,12 @@ internal static class DebugLaunchTutorialPatch
         if (DebugLaunchMenuPatch.IsMultiplayerHostLaunchRequested())
         {
             Plugin.LogInfo("Debug startup: skipped the default loadout for the multiplayer host scenario.");
+            return;
+        }
+
+        if (DebugLaunchMenuPatch.IsMultiplayerClientLaunchRequested())
+        {
+            Plugin.LogInfo("Debug startup: skipped the default loadout for the multiplayer client scenario.");
             return;
         }
 
@@ -239,12 +258,115 @@ internal static class DebugLaunchTutorialPatch
 
         overflowItemCount = 0;
         overflowItemNextX = float.NaN;
-        var bottleAdded = GiveContainer(
-            body,
-            "waterbottle",
-            new[] { LiquidMix.WithAmount("biochem", 10f) },
-            requireInventorySlot: true);
-        var fruitAdded = GiveItem(body, "glowplantfruit", requireInventorySlot: true);
+        if (!TryResolveLiquidId("biochem", out var biochemId))
+        {
+            return false;
+        }
+
+        var bottlePrepared = false;
+        var fruitPrepared = false;
+        WaterContainerItem preparedBottle = null;
+        for (var index = 0; index < body.slots.Length; index++)
+        {
+            var item = body.GetItem(index);
+            if (!item)
+            {
+                continue;
+            }
+
+            if (!fruitPrepared && string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal))
+            {
+                fruitPrepared = true;
+            }
+
+            if (!bottlePrepared
+                && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out var existingBottle))
+            {
+                existingBottle.DrainAll();
+                var accepted = existingBottle.AddLiquid(biochemId, 10f);
+                if (Mathf.Abs(accepted - 10f) > 0.001f)
+                {
+                    Plugin.LogError(
+                        $"Debug scenario: existing waterbottle accepted only {accepted:0.###} mL of Biochem.");
+                    return false;
+                }
+
+                bottlePrepared = true;
+                preparedBottle = existingBottle;
+                Plugin.LogInfo("Debug scenario: filled an existing waterbottle with 10 mL Biochem.");
+            }
+        }
+
+        if (!bottlePrepared)
+        {
+            bottlePrepared = GiveContainer(
+                body,
+                "waterbottle",
+                new[] { LiquidMix.WithAmount("biochem", 10f) },
+                requireInventorySlot: true);
+            if (bottlePrepared)
+            {
+                for (var index = 0; index < body.slots.Length; index++)
+                {
+                    var item = body.GetItem(index);
+                    if (item
+                        && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                        && item.TryGetComponent<WaterContainerItem>(out var container)
+                        && Mathf.Abs(container.AmountOf("biochem") - 10f) <= 0.001f)
+                    {
+                        preparedBottle = container;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (preparedBottle)
+        {
+            foreach (var item in body.GetAllItemsThorough())
+            {
+                if (item
+                    && item.TryGetComponent<WaterContainerItem>(out var container)
+                    && !ReferenceEquals(container, preparedBottle)
+                    && container.AmountOf("biochem") > 0f)
+                {
+                    container.DrainAll();
+                }
+            }
+        }
+
+        if (!fruitPrepared)
+        {
+            if (bottlePrepared && FindEmptySlot(body, handsOnly: false) < 0)
+            {
+                for (var index = 0; index < body.slots.Length; index++)
+                {
+                    var item = body.GetItem(index);
+                    if (!item
+                        || string.Equals(item.id, "glowplantfruit", StringComparison.Ordinal)
+                        || (preparedBottle
+                            && item.TryGetComponent<WaterContainerItem>(out var container)
+                            && ReferenceEquals(container, preparedBottle)))
+                    {
+                        continue;
+                    }
+
+                    body.DropItem(item);
+                    if (!body.HoldingItem(item))
+                    {
+                        Plugin.LogInfo(
+                            $"Debug scenario: dropped '{item.id}' to free one slot for the Glowplant fruit.");
+                        break;
+                    }
+                }
+            }
+
+            fruitPrepared = GiveItem(body, "glowplantfruit", requireInventorySlot: true);
+        }
+
+        var bottleAdded = bottlePrepared;
+        var fruitAdded = fruitPrepared;
         if (!bottleAdded || !fruitAdded)
         {
             Plugin.LogError(

@@ -54,6 +54,11 @@ $hostResult = $null
 $clientResult = $null
 $hostPassObservedAt = $null
 $clientPassObservedAt = $null
+$clientShutdownSignalPath = $null
+$hostShutdownSignalPath = $null
+$previousHostClientShutdownSignal = [System.Environment]::GetEnvironmentVariable(
+    'RLT_HOST_CLIENT_SHUTDOWN_SIGNAL',
+    [System.EnvironmentVariableTarget]::Process)
 $debugBuildAttempted = $false
 $installationModified = $false
 $scenarioRootExisted = Test-Path -LiteralPath $scenarioRoot -PathType Container
@@ -120,10 +125,34 @@ function Stop-GameProcess {
         [Parameter(Mandatory)]
         [int]$ProcessId,
         [ValidateRange(1, 120)]
-        [int]$TimeoutSeconds = 30
+        [int]$TimeoutSeconds = 20,
+        [switch]$CloseRequested,
+        [switch]$WaitOnly
     )
 
+    if (-not $CloseRequested -and -not $WaitOnly) {
+        $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+        if ($process -and $process.CloseMainWindow()) {
+            $CloseRequested = $true
+        }
+    }
+
+    if ($CloseRequested -or $WaitOnly) {
+        try {
+            Wait-Process -Id $ProcessId -Timeout $TimeoutSeconds -ErrorAction Stop
+        } catch {
+            if (-not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) {
+                return $true
+            }
+        }
+
+        if (-not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) {
+            return $true
+        }
+    }
+
     if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+        Write-Host "Graceful shutdown did not finish for game process $ProcessId; forcing stop."
         Stop-Process -Id $ProcessId -Force -ErrorAction Stop
     }
 
@@ -336,6 +365,9 @@ try {
             'obj\liquid-multiplayer-scenarios\host-client-' +
             [System.DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))
         New-Item -ItemType Directory -Path $runLogDirectory -Force | Out-Null
+        $clientShutdownSignalPath = Join-Path $runLogDirectory 'shutdown-client.signal'
+        $hostShutdownSignalPath = Join-Path $runLogDirectory 'shutdown-host.signal'
+        $env:RLT_HOST_CLIENT_SHUTDOWN_SIGNAL = $clientShutdownSignalPath
 
         $hostUnityLogPath = Join-Path $runLogDirectory 'host-unity.log'
         $clientGameRoot = Join-Path $runLogDirectory 'client-game'
@@ -390,6 +422,7 @@ try {
         if ($DisableQoL) {
             $hostLauncherParameters.DisableQoL = $true
         }
+        $env:RLT_HOST_CLIENT_SHUTDOWN_SIGNAL = $hostShutdownSignalPath
         $hostLaunchedProcessId = & $launcherPath @hostLauncherParameters
         if (-not $hostLaunchedProcessId) {
             throw 'Game launcher did not return a host process ID.'
@@ -601,21 +634,83 @@ try {
     }
 } finally {
     $cleanupErrors = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $previousHostClientShutdownSignal) {
+        Remove-Item Env:RLT_HOST_CLIENT_SHUTDOWN_SIGNAL -ErrorAction SilentlyContinue
+    } else {
+        $env:RLT_HOST_CLIENT_SHUTDOWN_SIGNAL = $previousHostClientShutdownSignal
+    }
+
     $gameExited = $true
     $processIdsToStop = if ($HostClient) {
         @($clientProcessId, $hostProcessId)
     } else {
         @($gameProcessId)
     }
+    $coordinatedExit = $HostClient -and $scenarioResult -eq 'completed'
+    $clientShutdownSignalPublished = $false
+    $hostShutdownSignalPublished = $false
+    $clientExitedForShutdown = $false
+    if ($coordinatedExit) {
+        try {
+            [System.IO.File]::WriteAllText(
+                $clientShutdownSignalPath,
+                'Both host and client reported success; client may exit.',
+                [System.Text.UTF8Encoding]::new($false))
+            $clientShutdownSignalPublished = $true
+        } catch {
+            $coordinatedExit = $false
+            $cleanupErrors.Add("Could not signal the client to exit: $($_.Exception.Message)")
+        }
+    }
+
+    $closeRequestedProcessIds = [System.Collections.Generic.HashSet[int]]::new()
+    if ($HostClient -and -not $coordinatedExit) {
+        foreach ($processIdToStop in $processIdsToStop) {
+            if (-not $processIdToStop) {
+                continue
+            }
+
+            try {
+                $process = Get-Process -Id $processIdToStop -ErrorAction SilentlyContinue
+                if ($process -and $process.CloseMainWindow()) {
+                    [void]$closeRequestedProcessIds.Add($processIdToStop)
+                }
+            } catch {
+                $cleanupErrors.Add(
+                    "Could not request graceful close for game process ${processIdToStop}: $($_.Exception.Message)")
+            }
+        }
+    }
+
     foreach ($processIdToStop in $processIdsToStop) {
         if (-not $processIdToStop) {
             continue
         }
 
         try {
-            if (-not (Stop-GameProcess -ProcessId $processIdToStop)) {
+            $stopParameters = @{ ProcessId = $processIdToStop }
+            if ($coordinatedExit -and $processIdToStop -eq $clientProcessId) {
+                $stopParameters.WaitOnly = $true
+            } elseif ($coordinatedExit -and $clientExitedForShutdown -and
+                $processIdToStop -eq $hostProcessId) {
+                if (-not $hostShutdownSignalPublished) {
+                    [System.IO.File]::WriteAllText(
+                        $hostShutdownSignalPath,
+                        'Both results are complete and the client has exited; host may exit.',
+                        [System.Text.UTF8Encoding]::new($false))
+                    $hostShutdownSignalPublished = $true
+                }
+
+                $stopParameters.WaitOnly = $true
+            } elseif ($closeRequestedProcessIds.Contains($processIdToStop)) {
+                $stopParameters.CloseRequested = $true
+            }
+            $processStopped = Stop-GameProcess @stopParameters
+            if (-not $processStopped) {
                 $gameExited = $false
-                $cleanupErrors.Add("Game process $processIdToStop did not exit within 30 seconds.")
+                $cleanupErrors.Add("Game process $processIdToStop did not exit after shutdown was requested.")
+            } elseif ($coordinatedExit -and $processIdToStop -eq $clientProcessId) {
+                $clientExitedForShutdown = $true
             }
         } catch {
             $gameExited = $false
@@ -756,4 +851,5 @@ try {
     if ($backupRoot -and (Test-Path -LiteralPath $backupRoot -PathType Container)) {
         Remove-Item -LiteralPath $backupRoot -Recurse -Force
     }
+
 }
