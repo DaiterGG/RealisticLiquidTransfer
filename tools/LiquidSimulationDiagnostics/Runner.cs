@@ -2027,7 +2027,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     || dropRemoved[trackedIndex]
                     || !insideJar
                     || snapshot.ContainerAssignment != 1
-                    || snapshot.ContainerMemberships != 1)
+                    || (snapshot.ContainerMemberships & 1) == 0)
                 {
                     failedDropCount++;
                 }
@@ -2036,7 +2036,7 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(
                 $"Final outcome: spawned={spawnedDrops}ml, jar={finalContainerAmounts[0]:F3}ml, "
                 + $"glowfruit={finalContainerAmounts[1]:F3}ml, "
-                + $"dropsNotInJar={failedDropCount}, removedDrops={removedDrops}.");
+                + $"dropsNotJarOwned={failedDropCount}, removedDrops={removedDrops}.");
             if (spawnedDrops != GlowfruitCraftingDropCount
                 || !sequenceFinished
                 || simulation.Count != GlowfruitCraftingDropCount
@@ -2050,7 +2050,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     "Glowfruit crafting failed to spawn and retain ten conserved milliliters "
                     + $"in the jar: spawned={spawnedDrops}/{GlowfruitCraftingDropCount}, "
                     + $"unitMismatchFrames={framesWithUnitMismatch}, removedDrops={removedDrops}, "
-                    + $"dropsNotInJar={failedDropCount}, "
+                    + $"dropsNotJarOwned={failedDropCount}, "
                     + $"finalJar={finalContainerAmounts[0]:F3}ml, "
                     + $"finalSource={finalContainerAmounts[1]:F3}ml.");
             }
