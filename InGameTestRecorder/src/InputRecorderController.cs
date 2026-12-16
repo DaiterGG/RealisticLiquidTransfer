@@ -2609,9 +2609,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private static bool IsTempContainerItem(Item item)
     {
         return item
-            && (string.Equals(item.id, "craftingbottle", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(item.id, "tempcontainer", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(item.id, "temporarybottle", StringComparison.OrdinalIgnoreCase));
+            && string.Equals(item.id, "craftingbottle", StringComparison.OrdinalIgnoreCase);
     }
 
     private static float GetBiochemAmount(WaterContainerItem container)

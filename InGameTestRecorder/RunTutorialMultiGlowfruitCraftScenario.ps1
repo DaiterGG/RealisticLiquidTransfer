@@ -10,6 +10,6 @@ Set-StrictMode -Version Latest
 
 & (Join-Path $PSScriptRoot 'RunCraftScenario.ps1') `
     -GamePath $GamePath `
-    -ScenarioName 'tutorial-multi-glowfruit-tempcontainer-biochem' `
+    -ScenarioName 'tutorial-multi-glowfruit-craftingbottle-biochem' `
     -TutorialMultiGlowfruit `
     -ScenarioTimeoutSeconds $ScenarioTimeoutSeconds

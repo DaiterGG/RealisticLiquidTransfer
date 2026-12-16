@@ -27,5 +27,5 @@ Use the game's normal Glowfruit crafting behavior for each participating fruit, 
 ## Validation
 
 - Build the release mod.
-- Manually verify local and multiplayer cases: full yield, skill-reduced/failed yield, partial pour, all drops lost, unavailable next fruit, matching tempcontainer, and fallback crafting bottle.
+- Manually verify local and multiplayer cases: full yield, skill-reduced/failed yield, partial pour, all drops lost, unavailable next fruit, matching craftingbottle, and fallback crafting bottle.
 - Do not run headless liquid diagnostics unless explicitly requested.

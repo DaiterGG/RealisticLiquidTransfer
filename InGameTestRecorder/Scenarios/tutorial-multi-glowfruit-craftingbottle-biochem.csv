@@ -1,5 +1,5 @@
 recording,1,,,,
-name,tutorial-multi-glowfruit-tempcontainer-biochem,,,,
+name,tutorial-multi-glowfruit-craftingbottle-biochem,,,,
 resolution,640,360,,,
 time_ms,action,x,y,button,key
 0,wait-basic-tutorial,,,,

@@ -87,7 +87,6 @@ internal static class ContainerMaterialCatalog
             "liquidpouch",
             "canteen",
             "craftingbottle",
-            "temporarybottle",
             FunnelItem.Id);
 
         Add(materialById, ContainerMaterial.Glass,

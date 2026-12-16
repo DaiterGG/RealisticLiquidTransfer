@@ -187,7 +187,7 @@ The included `Scenarios\tutorial-craft-glowfruit-biochem.csv` uses the debug Bas
 
 The `Scenarios\nonsteam-host-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostCraftScenario.ps1`; Together's supported launch flags start a non-Steam host and Basic Training before the scenario equips its focused crafting loadout.
 
-The `Scenarios\nonsteam-host-craft-multiple-glowfruit-tempcontainer-biochem.csv` scenario is run by `RunNonSteamHostMultiGlowfruitCraftScenario.ps1`; it runs a host without a client, equips three fruits with no existing Biochem container, starts every source, and verifies all fruit and output-liquid state after minigame exit.
+The `Scenarios\nonsteam-host-craft-multiple-glowfruit-craftingbottle-biochem.csv` scenario is run by `RunNonSteamHostMultiGlowfruitCraftScenario.ps1`; it runs a host without a client, equips three fruits with no existing Biochem container, starts every source, and verifies all fruit and output-liquid state after minigame exit.
 
 The `Scenarios\nonsteam-host-client-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostClientCraftScenario.ps1`; both instances wait for two connected players and the host-provisioned test loadout, then commit the Glowfruit craft. It does not exit either game from the scenario; the runner closes both only after both per-process result logs report success.
 

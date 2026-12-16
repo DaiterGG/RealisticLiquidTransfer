@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 
 $runnerParameters = @{
     GamePath = $GamePath
-    ScenarioName = 'nonsteam-host-craft-multiple-glowfruit-tempcontainer-biochem'
+    ScenarioName = 'nonsteam-host-craft-multiple-glowfruit-craftingbottle-biochem'
     NonSteamHost = $true
     ScenarioTimeoutSeconds = $ScenarioTimeoutSeconds
 }
