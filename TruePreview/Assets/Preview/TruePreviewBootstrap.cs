@@ -754,6 +754,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Destroy(simulationRoot.gameObject);
         }
 
+        glowfruitJarFillSlider = null;
+        glowfruitJarFillValueText = null;
         simulationRoot = CreateRect(contentRoot, "LiquidSimulationRoot");
         simulationRoot.anchorMin = new Vector2(0.5f, 0.5f);
         simulationRoot.anchorMax = new Vector2(0.5f, 0.5f);
@@ -762,13 +764,19 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         var scenario = Scenarios[selectedScenarioIndex];
         var isGlowfruitJarScenario = scenario.Id == GlowfruitJarScenarioId;
+        if (isGlowfruitJarScenario)
+        {
+            glowfruitJarFillAmount = Mathf.Clamp(
+                Mathf.Round(PlayerPrefs.GetFloat(
+                    GlowfruitJarFillAmountPreference,
+                    DefaultGlowfruitJarFillAmount)),
+                0f,
+                GlowfruitJarFillAmountMaximum);
+        }
+
         var receiverAmount = isGlowfruitJarScenario
             ? glowfruitJarFillAmount
             : scenario.ReceiverAmount;
-        if (glowfruitJarFillSlider)
-        {
-            glowfruitJarFillSlider.interactable = isGlowfruitJarScenario;
-        }
 
         if (scenario.CircularSourceLayout)
         {
@@ -1136,7 +1144,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         liquidSimulation.ConfigureForMinigame(false);
         if (isGlowfruitJarScenario)
         {
-            CreateContainerCapacityLabel(receiverTransform, scenario.ReceiverCapacity);
+            CreateGlowfruitJarFillSlider(receiverTransform);
         }
 
         if (scenario.CircularSourceLayout)
@@ -1247,26 +1255,44 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         return container.rectTransform;
     }
 
-    private static void CreateContainerCapacityLabel(
-        RectTransform container,
-        float capacity)
+    private void CreateGlowfruitJarFillSlider(RectTransform container)
     {
-        var label = CreateText(
+        const float sliderCenterXMultiplier = 0.32f;
+        var sliderCenterX = container.rect.width * sliderCenterXMultiplier;
+        glowfruitJarFillValueText = CreateText(
             container,
-            "CapacityLabel",
-            $"{capacity:N0} ml",
+            "GlowfruitJarFillValue",
+            string.Empty,
             14,
-            new Color(0.06f, 0.1f, 0.14f),
-            new Vector2(0f, container.rect.height * 0.18f),
-            new Vector2(container.rect.width * 0.8f, 28f),
+            Color.white,
+            new Vector2(sliderCenterX, container.rect.height * 0.35f),
+            new Vector2(container.rect.width * 0.6f, 24f),
             TextAnchor.MiddleCenter);
-        var canvas = label.gameObject.AddComponent<Canvas>();
-        canvas.overrideSorting = true;
-        canvas.sortingOrder = 10;
+        glowfruitJarFillSlider = CreateSliderControl(
+            container,
+            "GlowfruitJarFillSlider",
+            0f,
+            GlowfruitJarFillAmountMaximum,
+            glowfruitJarFillAmount,
+            OnGlowfruitJarFillSliderChanged,
+            new Vector2(20f, container.rect.height * 0.56f),
+            vertical: true,
+            centerX: sliderCenterX);
+        glowfruitJarFillSlider.wholeNumbers = true;
+        glowfruitJarFillSlider.SetValueWithoutNotify(
+            Mathf.Round(glowfruitJarFillSlider.value));
+        SetGlowfruitJarFillAmount(glowfruitJarFillSlider.value, false);
 
-        var outline = label.gameObject.AddComponent<Outline>();
-        outline.effectColor = Color.white;
-        outline.effectDistance = new Vector2(1f, -1f);
+        var sliderCanvas = glowfruitJarFillSlider.gameObject.AddComponent<Canvas>();
+        sliderCanvas.overrideSorting = true;
+        sliderCanvas.sortingOrder = 10;
+        glowfruitJarFillSlider.gameObject.AddComponent<GraphicRaycaster>();
+        var valueCanvas = glowfruitJarFillValueText.gameObject.AddComponent<Canvas>();
+        valueCanvas.overrideSorting = true;
+        valueCanvas.sortingOrder = 10;
+        var valueOutline = glowfruitJarFillValueText.gameObject.AddComponent<Outline>();
+        valueOutline.effectColor = Color.black;
+        valueOutline.effectDistance = new Vector2(1f, -1f);
     }
 
     private static void PositionContainerBeside(
@@ -2846,53 +2872,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateMoldCircleCoverageSlider(panel);
         CreatePreviewScaleSlider(panel);
         CreateDropSizeSlider(panel);
-        CreateGlowfruitJarFillSlider(panel);
-    }
-
-    private void CreateGlowfruitJarFillSlider(RectTransform parent)
-    {
-        const float groupCenter = -225f;
-        CreateText(
-            parent,
-            "GlowfruitJarFillLabel",
-            "Jar starting Biochem amount",
-            15,
-            new Color(0.76f, 0.84f, 0.9f),
-            new Vector2(0f, groupCenter + 28f),
-            new Vector2(280f, 24f),
-            TextAnchor.MiddleCenter);
-        glowfruitJarFillValueText = CreateText(
-            parent,
-            "GlowfruitJarFillValue",
-            string.Empty,
-            20,
-            new Color(0.5f, 0.87f, 1f),
-            new Vector2(0f, groupCenter + 3f),
-            new Vector2(160f, 30f),
-            TextAnchor.MiddleCenter);
-        var savedAmount = PlayerPrefs.GetFloat(
-            GlowfruitJarFillAmountPreference,
-            DefaultGlowfruitJarFillAmount);
-        glowfruitJarFillSlider = CreateSliderControl(
-            parent,
-            "GlowfruitJarFillSlider",
-            groupCenter - 20f,
-            GlowfruitJarFillAmountMaximum,
-            savedAmount,
-            OnGlowfruitJarFillSliderChanged);
-        glowfruitJarFillSlider.wholeNumbers = true;
-        glowfruitJarFillSlider.SetValueWithoutNotify(
-            Mathf.Round(glowfruitJarFillSlider.value));
-        SetGlowfruitJarFillAmount(glowfruitJarFillSlider.value, false);
-        CreateText(
-            parent,
-            "GlowfruitJarFillRange",
-            "0 - 1,000 ml (apply on reset)",
-            12,
-            new Color(0.63f, 0.76f, 0.84f),
-            new Vector2(0f, groupCenter - 42f),
-            new Vector2(280f, 22f),
-            TextAnchor.MiddleCenter);
     }
 
     private void OnGlowfruitJarFillSliderChanged(float sliderValue)
@@ -3184,7 +3163,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         float centerY,
         float maximum,
         float initialValue,
-        UnityEngine.Events.UnityAction<float> onValueChanged)
+        UnityEngine.Events.UnityAction<float> onValueChanged,
+        Vector2? size = null,
+        bool vertical = false,
+        float centerX = 0f)
     {
         var sliderObject = new GameObject(
             objectName,
@@ -3196,8 +3178,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         sliderRect.anchorMin = new Vector2(0.5f, 0.5f);
         sliderRect.anchorMax = new Vector2(0.5f, 0.5f);
         sliderRect.pivot = new Vector2(0.5f, 0.5f);
-        sliderRect.anchoredPosition = new Vector2(0f, centerY);
-        sliderRect.sizeDelta = new Vector2(240f, 20f);
+        sliderRect.anchoredPosition = new Vector2(centerX, centerY);
+        sliderRect.sizeDelta = size
+            ?? (vertical ? new Vector2(20f, 240f) : new Vector2(240f, 20f));
 
         var background = new GameObject(
                 "Background",
@@ -3216,8 +3199,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var fillArea = CreateRect(sliderRect, "Fill Area");
         fillArea.anchorMin = Vector2.zero;
         fillArea.anchorMax = Vector2.one;
-        fillArea.offsetMin = new Vector2(8f, 6f);
-        fillArea.offsetMax = new Vector2(-8f, -6f);
+        fillArea.offsetMin = vertical
+            ? new Vector2(6f, 8f)
+            : new Vector2(8f, 6f);
+        fillArea.offsetMax = vertical
+            ? new Vector2(-6f, -8f)
+            : new Vector2(-8f, -6f);
         var fill = new GameObject(
                 "Fill",
                 typeof(RectTransform),
@@ -3235,8 +3222,12 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         var handleArea = CreateRect(sliderRect, "Handle Slide Area");
         handleArea.anchorMin = Vector2.zero;
         handleArea.anchorMax = Vector2.one;
-        handleArea.offsetMin = new Vector2(8f, 0f);
-        handleArea.offsetMax = new Vector2(-8f, 0f);
+        handleArea.offsetMin = vertical
+            ? new Vector2(0f, 8f)
+            : new Vector2(8f, 0f);
+        handleArea.offsetMax = vertical
+            ? new Vector2(0f, -8f)
+            : new Vector2(-8f, 0f);
         var handle = new GameObject(
                 "Handle",
                 typeof(RectTransform),
@@ -3244,16 +3235,21 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 typeof(UnityEngine.UI.Image))
             .GetComponent<UnityEngine.UI.Image>();
         handle.transform.SetParent(handleArea, false);
-        handle.rectTransform.anchorMin = new Vector2(0f, 0f);
-        handle.rectTransform.anchorMax = new Vector2(0f, 1f);
-        handle.rectTransform.sizeDelta = new Vector2(14f, 0f);
+        handle.rectTransform.anchorMin = Vector2.zero;
+        handle.rectTransform.anchorMax = vertical
+            ? new Vector2(1f, 0f)
+            : new Vector2(0f, 1f);
+        handle.rectTransform.sizeDelta = vertical
+            ? new Vector2(0f, 14f)
+            : new Vector2(14f, 0f);
         handle.color = Color.white;
         handle.raycastTarget = true;
 
         slider.minValue = 0f;
         slider.maxValue = maximum;
-        slider.direction =
-            UnityEngine.UI.Slider.Direction.LeftToRight;
+        slider.direction = vertical
+            ? UnityEngine.UI.Slider.Direction.BottomToTop
+            : UnityEngine.UI.Slider.Direction.LeftToRight;
         slider.fillRect = fill.rectTransform;
         slider.handleRect = handle.rectTransform;
         slider.targetGraphic = handle;
