@@ -102,7 +102,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float ThreeContainerMaximumSourceRelativeDrift = 15f;
     private const float ThreeContainerMaximumTrackedSpeed = 35f;
     private const string GlowfruitCraftingScenario = "glowfruit-crafting-10ml";
-    private const int GlowfruitCraftingTraceDurationSeconds = 16;
+    private const int GlowfruitCraftingTraceDurationSeconds = 10;
     private const float GlowfruitCraftingSequenceDurationSeconds = 2f;
     private const int GlowfruitCraftingDropCount = 10;
     private const float GlowfruitDropSpawnHeightFraction = 0.3f;
