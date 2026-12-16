@@ -33,10 +33,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         if (!gameContainer
             || !gameContainer.TryGetComponent<Item>(out var item)
-            || (!string.Equals(item.id, "craftingbottle", System.StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(item.id, "tempcontainer", System.StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(item.id, "tempbottle", System.StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(item.id, "temporarybottle", System.StringComparison.OrdinalIgnoreCase)))
+            || !string.Equals(item.id, "craftingbottle", System.StringComparison.OrdinalIgnoreCase))
         {
             return originalCapacity;
         }
