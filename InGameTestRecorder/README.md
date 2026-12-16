@@ -96,7 +96,10 @@ The single game launch captures the no-existing-Biochem craft layout, the craft 
 490 mL bottle (98% of its 500 mL capacity), and a regular container transfer with a nearly-full
 source. It closes each minigame without finishing or committing it, then closes the game. Only the
 test recorder and Realistic Liquid Transfer remain enabled. The last capture is the one-container
-liquid-draining minigame, also using a 490 mL source.
+liquid-draining minigame, also using a 490 mL source, and the cereal crafting minigame. The cereal
+minigame is only opened and captured; it is closed without transferring liquid or finishing the craft.
+The same run also captures a minibarrel-source transfer, a transfer with a funnel, and a transfer
+between two soda cans; those are closed without committing liquid as well.
 
 For the equivalent single-player Basic Training run, without starting a multiplayer host:
 

@@ -101,6 +101,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int CloseLiquidTransferMinigameWithoutFinishing = 69;
     private const int PrepareLocalGlowfruitCraftLoadout = 70;
     private const int StartNearFullLiquidDrainingMinigame = 71;
+    private const int StartMinibarrelSourceTransfer = 72;
+    private const int StartFunnelTransfer = 73;
+    private const int StartSodaCanTransfer = 74;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
@@ -1669,6 +1672,20 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!TryStartNearFullLiquidDrainingMinigame(out var drainError))
                 {
                     StopPlayback($"Replay failed: {drainError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == StartMinibarrelSourceTransfer
+                || inputEvent.type == StartFunnelTransfer
+                || inputEvent.type == StartSodaCanTransfer)
+            {
+                if (!TryStartSpecialContainerTransfer(inputEvent.type, out var transferError))
+                {
+                    StopPlayback($"Replay failed: {transferError}", true);
                     return;
                 }
 
@@ -5586,6 +5603,242 @@ internal sealed class InputRecorderController : MonoBehaviour
         return true;
     }
 
+    private bool TryStartSpecialContainerTransfer(int actionType, out string error)
+    {
+        string sourceId;
+        string liquidId;
+        float sourceAmount;
+        string receiverId;
+        bool includeFunnel;
+        switch (actionType)
+        {
+            case StartMinibarrelSourceTransfer:
+                sourceId = "minibarrel";
+                liquidId = "water";
+                sourceAmount = 1000f;
+                receiverId = "canteen";
+                includeFunnel = false;
+                break;
+            case StartFunnelTransfer:
+                sourceId = "waterbottle";
+                liquidId = "biochem";
+                sourceAmount = 490f;
+                receiverId = "canteen";
+                includeFunnel = true;
+                break;
+            case StartSodaCanTransfer:
+                sourceId = "sodacan";
+                liquidId = "soda";
+                sourceAmount = 245f;
+                receiverId = "sodacan";
+                includeFunnel = false;
+                break;
+            default:
+                error = $"unsupported special container transfer action {actionType}.";
+                return false;
+        }
+
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!body)
+        {
+            error = "the player body is unavailable for the special container-transfer test.";
+            return false;
+        }
+
+        var manager = MinigameBase.main;
+        if (!manager || manager.currentMinigame)
+        {
+            error = "the game minigame manager is unavailable or already active.";
+            return false;
+        }
+
+        foreach (var item in body.GetAllItemsThorough().Where(item => item).ToList())
+        {
+            body.DropItem(item);
+            UnityEngine.Object.Destroy(item.gameObject);
+        }
+
+        if (!TryAddTransferTestContainer(body, sourceId, liquidId, sourceAmount, out var source, out error)
+            || !TryAddTransferTestContainer(body, receiverId, liquidId, 0f, out var receiver, out error))
+        {
+            return false;
+        }
+
+        if (includeFunnel && !TryAddTestFunnel(body, out error))
+        {
+            return false;
+        }
+
+        var player = PlayerCamera.main;
+        if (!player)
+        {
+            error = "the player camera is unavailable to start the special container transfer.";
+            return false;
+        }
+
+        try
+        {
+            player.StartLiquidTransfer(receiver, source);
+        }
+        catch (Exception exception)
+        {
+            error = $"the game could not start the {GetSpecialTransferLabel(actionType)}: {exception.Message}";
+            return false;
+        }
+
+        var message = $"Started {GetSpecialTransferLabel(actionType)} with "
+            + $"{source.CurrentTotal:F3}/{source.Capacity:F3} mL {liquidId} in '{sourceId}' "
+            + $"and an empty '{receiverId}' receiver"
+            + (includeFunnel ? " and funnel." : ".");
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryAddTransferTestContainer(
+        Body body,
+        string itemId,
+        string liquidId,
+        float amount,
+        out WaterContainerItem addedContainer,
+        out string error)
+    {
+        addedContainer = null;
+        var prefab = Resources.Load<GameObject>(itemId);
+        if (!prefab)
+        {
+            error = $"the game's '{itemId}' container prefab is unavailable.";
+            return false;
+        }
+
+        var slotIndex = FindEmptyItemSlot(body);
+        if (slotIndex < 0)
+        {
+            error = $"the special transfer test inventory has no free slot for '{itemId}'.";
+            return false;
+        }
+
+        var instance = UnityEngine.Object.Instantiate(
+            prefab,
+            body.transform.position,
+            Quaternion.identity);
+        var item = instance.GetComponent<Item>();
+        addedContainer = instance.GetComponent<WaterContainerItem>();
+        if (!item || !addedContainer || !string.Equals(item.id, itemId, StringComparison.Ordinal))
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedContainer = null;
+            error = $"the game's '{itemId}' prefab is missing its expected liquid-container components.";
+            return false;
+        }
+
+        addedContainer.DrainAll();
+        if (amount > 0f)
+        {
+            var acceptedAmount = addedContainer.AddLiquid(liquidId, amount);
+            if (Mathf.Abs(acceptedAmount - amount) > 0.001f)
+            {
+                UnityEngine.Object.Destroy(instance);
+                addedContainer = null;
+                error = $"the '{itemId}' container accepted {acceptedAmount:F3}/{amount:F3} mL of {liquidId}.";
+                return false;
+            }
+        }
+
+        body.PickUpItem(item, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != item)
+        {
+            UnityEngine.Object.Destroy(instance);
+            addedContainer = null;
+            error = $"the '{itemId}' container could not be added to the test inventory.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool TryAddTestFunnel(Body body, out string error)
+    {
+        var funnelType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.FunnelItem",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var createMethod = funnelType?.GetMethod(
+            "Create",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+            binder: null,
+            types: new[] { typeof(Vector2), typeof(float) },
+            modifiers: null);
+        if (createMethod == null)
+        {
+            error = "the liquid-transfer mod's funnel item factory is unavailable.";
+            return false;
+        }
+
+        var slotIndex = FindEmptyItemSlot(body);
+        if (slotIndex < 0)
+        {
+            error = "the special transfer test inventory has no free slot for the funnel.";
+            return false;
+        }
+
+        GameObject instance;
+        try
+        {
+            instance = createMethod.Invoke(
+                null,
+                new object[] { (Vector2)body.transform.position, 0f }) as GameObject;
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the liquid-transfer mod could not create the funnel: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the liquid-transfer mod could not create the funnel: {exception.Message}";
+            return false;
+        }
+
+        var item = instance ? instance.GetComponent<Item>() : null;
+        if (!item || !string.Equals(item.id, "funnel", StringComparison.Ordinal))
+        {
+            if (instance)
+            {
+                UnityEngine.Object.Destroy(instance);
+            }
+
+            error = "the liquid-transfer mod created an invalid funnel item.";
+            return false;
+        }
+
+        body.PickUpItem(item, slotIndex, force: true);
+        if (body.GetItem(slotIndex) != item)
+        {
+            UnityEngine.Object.Destroy(instance);
+            error = "the funnel could not be added to the special transfer test inventory.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static string GetSpecialTransferLabel(int actionType)
+    {
+        switch (actionType)
+        {
+            case StartMinibarrelSourceTransfer: return "minibarrel-source transfer";
+            case StartFunnelTransfer: return "funnel transfer";
+            case StartSodaCanTransfer: return "soda-can transfer";
+            default: return "special container transfer";
+        }
+    }
+
     private bool TryStartNearFullLiquidDrainingMinigame(out string error)
     {
         if (!TryFillBiochemContainerNearlyFull(out var source, out error))
@@ -7248,6 +7501,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != CloseLiquidTransferMinigameWithoutFinishing
                 && inputEvent.type != PrepareLocalGlowfruitCraftLoadout
                 && inputEvent.type != StartNearFullLiquidDrainingMinigame
+                && inputEvent.type != StartMinibarrelSourceTransfer
+                && inputEvent.type != StartFunnelTransfer
+                && inputEvent.type != StartSodaCanTransfer
                 && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
                 && inputEvent.type != TeleportCerealDropsThroughOpenings
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
@@ -7567,6 +7823,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case CloseLiquidTransferMinigameWithoutFinishing:
             case PrepareLocalGlowfruitCraftLoadout:
             case StartNearFullLiquidDrainingMinigame:
+            case StartMinibarrelSourceTransfer:
+            case StartFunnelTransfer:
+            case StartSodaCanTransfer:
             case TeleportLiquidDropsThroughOpeningsAction:
             case TeleportCerealDropsThroughOpenings:
             case VerifyGameLiquidDrainTransfer:
@@ -7714,6 +7973,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case PrepareLocalGlowfruitCraftLoadout: return "prepare-local-glowfruit-craft-loadout";
             case StartNearFullLiquidDrainingMinigame:
                 return "start-near-full-liquid-draining-minigame";
+            case StartMinibarrelSourceTransfer: return "start-minibarrel-source-transfer";
+            case StartFunnelTransfer: return "start-funnel-transfer";
+            case StartSodaCanTransfer: return "start-soda-can-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
             case TeleportCerealDropsThroughOpenings: return "teleport-cereal-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
@@ -7790,6 +8052,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "start-near-full-liquid-draining-minigame":
                 type = StartNearFullLiquidDrainingMinigame;
                 return true;
+            case "start-minibarrel-source-transfer": type = StartMinibarrelSourceTransfer; return true;
+            case "start-funnel-transfer": type = StartFunnelTransfer; return true;
+            case "start-soda-can-transfer": type = StartSodaCanTransfer; return true;
             case "teleport-liquid-drops-through-openings":
                 type = TeleportLiquidDropsThroughOpeningsAction;
                 return true;
