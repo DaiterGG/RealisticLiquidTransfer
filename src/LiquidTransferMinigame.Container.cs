@@ -11,6 +11,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float ContainerSeparatedGap = 50f;
     private const float MaximumDragLeashDistance =
         ContainerMovementSystem.DefaultMaximumDragLeashDistance;
+    private const float MinimumTemporaryContainerCapacity = 100f;
+    private const float MaximumTemporaryContainerCapacity = 1000f;
+    private const float TemporaryContainerCapacityPadding = 100f;
     private readonly ContainerRotationController rotationController =
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
@@ -22,6 +25,29 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private Vector2 heldOffset;
     private ContainerVisual activeRotationContainer;
     private bool rotatingWithRightMouse;
+
+    private static float GetVisualContainerCapacity(
+        WaterContainerItem gameContainer,
+        float originalCapacity,
+        float liquidAmount)
+    {
+        if (!gameContainer
+            || !gameContainer.TryGetComponent<Item>(out var item)
+            || !string.Equals(item.id, "craftingbottle", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return originalCapacity;
+        }
+
+        if (float.IsNaN(liquidAmount))
+        {
+            return MinimumTemporaryContainerCapacity;
+        }
+
+        return Mathf.Clamp(
+            liquidAmount + TemporaryContainerCapacityPadding,
+            MinimumTemporaryContainerCapacity,
+            MaximumTemporaryContainerCapacity);
+    }
 
     private static void ApplyAreaScale(
         ContainerVisual container,
