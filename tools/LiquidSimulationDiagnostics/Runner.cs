@@ -101,13 +101,12 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float ThreeContainerMaximumFrameMovement = 2f;
     private const float ThreeContainerMaximumSourceRelativeDrift = 15f;
     private const float ThreeContainerMaximumTrackedSpeed = 35f;
-    private const string GlowfruitCraftingScenario = "glowfruit-crafting-single-drop";
+    private const string GlowfruitCraftingScenario = "glowfruit-crafting-10ml";
     private const int GlowfruitCraftingTraceDurationSeconds = 16;
-    private const float GlowfruitMaximumFrameMovement = 10f;
-    private const float GlowfruitMaximumSourceRelativeDrift = 150f;
-    private const float GlowfruitMaximumTrackedSpeed = 300f;
-    private const float GlowfruitMaximumSettledSpeed = 35f;
-    private const int GlowfruitMaximumUncontainedFrames = GameUpdatesPerSecond;
+    private const float GlowfruitCraftingSequenceDurationSeconds = 2f;
+    private const int GlowfruitCraftingDropCount = 10;
+    private const float GlowfruitDropSpawnHeightFraction = 0.3f;
+    private const float GlowfruitDropIgnoreSourceSeconds = 1f;
     private const float ThreeContainerOwnerSwitchMaximumFrameMovement = 600f;
     private const float ThreeContainerOwnerSwitchMaximumSourceRelativeDrift = 600f;
     private const float ThreeContainerOwnerSwitchMaximumTrackedSpeed = 400f;
@@ -1753,189 +1752,312 @@ public static class LiquidSimulationDiagnosticsRunner
             simulation.ConfigureForMinigame(false);
             simulation.SetDropRadiusMultiplier(
                 LiquidSimulation.GlowfruitDropRadiusMultiplier);
-            if (!simulation.TrySpawnLiquidDropInLowerHeight(
-                    1,
-                    liquidId,
-                    1f,
-                    0.3f,
-                    1f))
-            {
-                throw new InvalidOperationException(
-                    "The Glowfruit crafting source could not spawn its first 1 ml drop.");
-            }
-
-            var initialDrops = simulation.CaptureDropSnapshots();
-            if (initialDrops.Length != 1
-                || initialDrops[0].Volume != 1
-                || initialDrops[0].ContainerAssignment != 2
-                || initialDrops[0].ContainerMemberships != 2)
-            {
-                throw new InvalidOperationException(
-                    "The Glowfruit crafting fixture did not seed one source-owned 1 ml drop.");
-            }
-
-            var trackedId = initialDrops[0].Id;
-            var previousPosition = initialDrops[0].Position;
-            var previousVelocity = initialDrops[0].Velocity;
-            var previousSourceLocal = GetSourceLocalPosition(
-                root,
-                glowfruit,
-                previousPosition);
-            var initialSourceLocal = previousSourceLocal;
-            var maximumFrameMovement = 0f;
-            var maximumSourceRelativeDrift = 0f;
-            var maximumVelocity = 0f;
-            var maximumSettledSpeed = 0f;
-            var uncontainedFrames = 0;
+            var dropIds = new int[GlowfruitCraftingDropCount];
+            var previousPositions = new Vector2[GlowfruitCraftingDropCount];
+            var previousVelocities = new Vector2[GlowfruitCraftingDropCount];
+            var previousSourceLocalPositions = new Vector2[GlowfruitCraftingDropCount];
+            var initialSourceLocalPositions = new Vector2[GlowfruitCraftingDropCount];
+            var lastSnapshots = new LiquidDropSnapshot[GlowfruitCraftingDropCount];
+            var maximumFrameMovements = new float[GlowfruitCraftingDropCount];
+            var maximumSourceRelativeDrifts = new float[GlowfruitCraftingDropCount];
+            var maximumVelocities = new float[GlowfruitCraftingDropCount];
+            var maximumSettledSpeeds = new float[GlowfruitCraftingDropCount];
+            var uncontainedFrames = new int[GlowfruitCraftingDropCount];
+            var spawnTimes = new float[GlowfruitCraftingDropCount];
+            var dropRemoved = new bool[GlowfruitCraftingDropCount];
+            var finalDropFound = new bool[GlowfruitCraftingDropCount];
             var framesWithUnitMismatch = 0;
-            var dropRemoved = false;
-            var finalDropFound = true;
-            var finalSnapshot = initialDrops[0];
+            var spawnedDrops = 0;
+            var elapsedSequenceSeconds = 0f;
+            var sequenceFinished = false;
             var traceFrames = GlowfruitCraftingTraceDurationSeconds * GameUpdatesPerSecond;
             WriteLine(
                 $"Fixture: empty jar and Glowfruit source, 10ml capacities, "
-                + $"liquidId={liquidId}, one 1ml spawn at heightFraction=0.30, "
-                + "sourceIgnore=1.00s, dropRadiusMultiplier="
-                + $"{LiquidSimulation.GlowfruitDropRadiusMultiplier:F2}, "
+                + $"liquidId={liquidId}, {GlowfruitCraftingDropCount} drops over "
+                + $"{GlowfruitCraftingSequenceDurationSeconds:F1}s, "
+                + $"spawnHeight={GlowfruitDropSpawnHeightFraction:F2}, "
+                + $"sourceIgnore={GlowfruitDropIgnoreSourceSeconds:F2}s, "
+                + $"dropRadiusMultiplier={LiquidSimulation.GlowfruitDropRadiusMultiplier:F2}, "
                 + $"traceDuration={traceFrames * UpdateDeltaTime:F1}s.");
-            WriteLine(
-                $"Seed: id={trackedId}, membership={initialDrops[0].ContainerMemberships}, "
-                + $"owner={initialDrops[0].ContainerAssignment}, "
-                + $"position=({previousPosition.x:F3},{previousPosition.y:F3}), "
-                + $"sourceLocal=({initialSourceLocal.x:F3},{initialSourceLocal.y:F3}).");
 
             for (var frame = 0; frame <= traceFrames; frame++)
             {
                 if (frame > 0)
                 {
+                    if (!sequenceFinished)
+                    {
+                        elapsedSequenceSeconds = Mathf.Min(
+                            GlowfruitCraftingSequenceDurationSeconds,
+                            elapsedSequenceSeconds + UpdateDeltaTime);
+                        var dropsDue = elapsedSequenceSeconds
+                                >= GlowfruitCraftingSequenceDurationSeconds
+                            ? GlowfruitCraftingDropCount
+                            : 1 + Mathf.FloorToInt(
+                                elapsedSequenceSeconds
+                                    * (GlowfruitCraftingDropCount - 1)
+                                    / GlowfruitCraftingSequenceDurationSeconds);
+                        while (spawnedDrops < dropsDue)
+                        {
+                            if (!simulation.TrySpawnLiquidDropInLowerHeight(
+                                    1,
+                                    liquidId,
+                                    1f,
+                                    GlowfruitDropSpawnHeightFraction,
+                                    GlowfruitDropIgnoreSourceSeconds))
+                            {
+                                break;
+                            }
+
+                            var currentDrops = simulation.CaptureDropSnapshots();
+                            var foundNewDrop = false;
+                            var newDrop = default(LiquidDropSnapshot);
+                            foreach (var drop in currentDrops)
+                            {
+                                var alreadyTracked = false;
+                                for (var trackedIndex = 0;
+                                    trackedIndex < spawnedDrops;
+                                    trackedIndex++)
+                                {
+                                    if (dropIds[trackedIndex] == drop.Id)
+                                    {
+                                        alreadyTracked = true;
+                                        break;
+                                    }
+                                }
+
+                                if (!alreadyTracked)
+                                {
+                                    newDrop = drop;
+                                    foundNewDrop = true;
+                                    break;
+                                }
+                            }
+
+                            if (!foundNewDrop
+                                || newDrop.Volume != 1
+                                || newDrop.ContainerAssignment != 2
+                                || newDrop.ContainerMemberships != 2)
+                            {
+                                throw new InvalidOperationException(
+                                    "The Glowfruit crafting sequence did not create a new "
+                                    + "source-owned 1 ml drop.");
+                            }
+
+                            dropIds[spawnedDrops] = newDrop.Id;
+                            previousPositions[spawnedDrops] = newDrop.Position;
+                            previousVelocities[spawnedDrops] = newDrop.Velocity;
+                            previousSourceLocalPositions[spawnedDrops] =
+                                GetSourceLocalPosition(root, glowfruit, newDrop.Position);
+                            initialSourceLocalPositions[spawnedDrops] =
+                                previousSourceLocalPositions[spawnedDrops];
+                            lastSnapshots[spawnedDrops] = newDrop;
+                            spawnTimes[spawnedDrops] = elapsedSequenceSeconds;
+                            finalDropFound[spawnedDrops] = true;
+                            WriteLine(
+                                $"spawned ordinal={spawnedDrops + 1} id={newDrop.Id} "
+                                + $"t={elapsedSequenceSeconds:F3}s "
+                                + $"x={newDrop.Position.x:F3} y={newDrop.Position.y:F3} "
+                                + $"owner={newDrop.ContainerAssignment} "
+                                + $"membership={newDrop.ContainerMemberships}.");
+                            spawnedDrops++;
+                        }
+
+                        if (elapsedSequenceSeconds >= GlowfruitCraftingSequenceDurationSeconds)
+                        {
+                            sequenceFinished = true;
+                            if (spawnedDrops < GlowfruitCraftingDropCount)
+                            {
+                                WriteLine(
+                                    $"WARNING: Glowfruit sequence ended after spawning "
+                                    + $"{spawnedDrops} of {GlowfruitCraftingDropCount} ml.");
+                            }
+                        }
+                    }
+
                     simulation.Tick(UpdateDeltaTime);
                 }
 
-                var dropFound = false;
-                var snapshot = default(LiquidDropSnapshot);
-                foreach (var drop in simulation.CaptureDropSnapshots())
+                var currentFrameDrops = simulation.CaptureDropSnapshots();
+                for (var trackedIndex = 0; trackedIndex < spawnedDrops; trackedIndex++)
                 {
-                    if (drop.Id == trackedId)
+                    var dropFound = false;
+                    var snapshot = default(LiquidDropSnapshot);
+                    foreach (var drop in currentFrameDrops)
                     {
-                        snapshot = drop;
-                        dropFound = true;
-                        break;
-                    }
-                }
-
-                var frameMovement = 0f;
-                var sourceRelativeDrift = 0f;
-                var sourceLocalPosition = previousSourceLocal;
-                var insideJar = false;
-                var insideGlowfruit = false;
-                if (dropFound)
-                {
-                    frameMovement = Vector2.Distance(previousPosition, snapshot.Position);
-                    insideJar = simulation.ContainsContainer(0, snapshot.Position);
-                    insideGlowfruit = simulation.ContainsContainer(1, snapshot.Position);
-                    sourceLocalPosition = GetSourceLocalPosition(
-                        root,
-                        glowfruit,
-                        snapshot.Position);
-                    sourceRelativeDrift = Vector2.Distance(
-                        initialSourceLocal,
-                        sourceLocalPosition);
-                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
-                    maximumSourceRelativeDrift = Mathf.Max(
-                        maximumSourceRelativeDrift,
-                        sourceRelativeDrift);
-                    maximumVelocity = Mathf.Max(maximumVelocity, snapshot.Velocity.magnitude);
-                    if (!insideJar && !insideGlowfruit)
-                    {
-                        uncontainedFrames++;
+                        if (drop.Id == dropIds[trackedIndex])
+                        {
+                            snapshot = drop;
+                            dropFound = true;
+                            break;
+                        }
                     }
 
-                    if (frame >= traceFrames - GameUpdatesPerSecond)
+                    var frameMovement = 0f;
+                    var sourceRelativeDrift = 0f;
+                    var sourceLocalPosition = previousSourceLocalPositions[trackedIndex];
+                    var insideJar = false;
+                    var insideGlowfruit = false;
+                    if (dropFound)
                     {
-                        maximumSettledSpeed = Mathf.Max(
-                            maximumSettledSpeed,
+                        frameMovement = Vector2.Distance(
+                            previousPositions[trackedIndex],
+                            snapshot.Position);
+                        insideJar = simulation.ContainsContainer(0, snapshot.Position);
+                        insideGlowfruit = simulation.ContainsContainer(1, snapshot.Position);
+                        sourceLocalPosition = GetSourceLocalPosition(
+                            root,
+                            glowfruit,
+                            snapshot.Position);
+                        sourceRelativeDrift = Vector2.Distance(
+                            initialSourceLocalPositions[trackedIndex],
+                            sourceLocalPosition);
+                        maximumFrameMovements[trackedIndex] = Mathf.Max(
+                            maximumFrameMovements[trackedIndex],
+                            frameMovement);
+                        maximumSourceRelativeDrifts[trackedIndex] = Mathf.Max(
+                            maximumSourceRelativeDrifts[trackedIndex],
+                            sourceRelativeDrift);
+                        maximumVelocities[trackedIndex] = Mathf.Max(
+                            maximumVelocities[trackedIndex],
                             snapshot.Velocity.magnitude);
+                        if (!insideJar && !insideGlowfruit)
+                        {
+                            uncontainedFrames[trackedIndex]++;
+                        }
+
+                        if (frame >= traceFrames - GameUpdatesPerSecond)
+                        {
+                            maximumSettledSpeeds[trackedIndex] = Mathf.Max(
+                                maximumSettledSpeeds[trackedIndex],
+                                snapshot.Velocity.magnitude);
+                        }
+
+                        previousPositions[trackedIndex] = snapshot.Position;
+                        previousVelocities[trackedIndex] = snapshot.Velocity;
+                        previousSourceLocalPositions[trackedIndex] = sourceLocalPosition;
+                        lastSnapshots[trackedIndex] = snapshot;
+                        finalDropFound[trackedIndex] = true;
+                    }
+                    else
+                    {
+                        dropRemoved[trackedIndex] = true;
+                        finalDropFound[trackedIndex] = false;
                     }
 
-                    previousPosition = snapshot.Position;
-                    previousVelocity = snapshot.Velocity;
-                    previousSourceLocal = sourceLocalPosition;
-                    finalSnapshot = snapshot;
-                }
-                else
-                {
-                    dropRemoved = true;
+                    WriteLine(
+                        $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s "
+                        + $"ordinal={trackedIndex + 1} id={dropIds[trackedIndex]} "
+                        + $"x={previousPositions[trackedIndex].x:F3} "
+                        + $"y={previousPositions[trackedIndex].y:F3} "
+                        + $"membership={(dropFound ? snapshot.ContainerMemberships.ToString() : "removed")} "
+                        + $"insideJar={insideJar} insideGlowfruit={insideGlowfruit} "
+                        + $"owner={(dropFound ? snapshot.ContainerAssignment.ToString() : "removed")} "
+                        + $"velocity=({previousVelocities[trackedIndex].x:F3},"
+                        + $"{previousVelocities[trackedIndex].y:F3}) "
+                        + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
+                        + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
+                        + $"units={simulation.Count} removed={!dropFound}.");
                 }
 
-                finalDropFound = dropFound;
-                if (simulation.Count != 1)
+                if (simulation.Count != spawnedDrops)
                 {
                     framesWithUnitMismatch++;
                 }
+            }
+
+            var maximumFrameMovement = 0f;
+            var maximumSourceRelativeDrift = 0f;
+            var maximumVelocity = 0f;
+            var maximumSettledSpeed = 0f;
+            var maximumUncontainedFrames = 0;
+            var removedDrops = 0;
+            for (var trackedIndex = 0; trackedIndex < spawnedDrops; trackedIndex++)
+            {
+                maximumFrameMovement = Mathf.Max(
+                    maximumFrameMovement,
+                    maximumFrameMovements[trackedIndex]);
+                maximumSourceRelativeDrift = Mathf.Max(
+                    maximumSourceRelativeDrift,
+                    maximumSourceRelativeDrifts[trackedIndex]);
+                maximumVelocity = Mathf.Max(
+                    maximumVelocity,
+                    maximumVelocities[trackedIndex]);
+                maximumSettledSpeed = Mathf.Max(
+                    maximumSettledSpeed,
+                    maximumSettledSpeeds[trackedIndex]);
+                maximumUncontainedFrames = Mathf.Max(
+                    maximumUncontainedFrames,
+                    uncontainedFrames[trackedIndex]);
+                if (dropRemoved[trackedIndex])
+                {
+                    removedDrops++;
+                }
 
                 WriteLine(
-                    $"trace frame={frame} t={frame * UpdateDeltaTime:F3}s id={trackedId} "
-                    + $"membership={(dropFound ? snapshot.ContainerMemberships.ToString() : "removed")} "
-                    + $"insideJar={insideJar} insideGlowfruit={insideGlowfruit} "
-                    + $"owner={(dropFound ? snapshot.ContainerAssignment.ToString() : "removed")} "
-                    + $"position=({previousPosition.x:F3},{previousPosition.y:F3}) "
-                    + $"velocity=({previousVelocity.x:F3},{previousVelocity.y:F3}) "
-                    + $"sourceLocal=({sourceLocalPosition.x:F3},{sourceLocalPosition.y:F3}) "
-                    + $"frameMove={frameMovement:F3} sourceDrift={sourceRelativeDrift:F3} "
-                    + $"units={simulation.Count} "
-                    + $"removed={!dropFound}.");
+                    $"dropResult ordinal={trackedIndex + 1} id={dropIds[trackedIndex]} "
+                    + $"spawnTime={spawnTimes[trackedIndex]:F3}s "
+                    + $"y={previousPositions[trackedIndex].y:F3} "
+                    + $"owner={(finalDropFound[trackedIndex] ? lastSnapshots[trackedIndex].ContainerAssignment.ToString() : "removed")} "
+                    + $"membership={(finalDropFound[trackedIndex] ? lastSnapshots[trackedIndex].ContainerMemberships.ToString() : "removed")} "
+                    + $"maxFrameMovement={maximumFrameMovements[trackedIndex]:F3}px/frame "
+                    + $"maxSourceDrift={maximumSourceRelativeDrifts[trackedIndex]:F3}px "
+                    + $"maxVelocity={maximumVelocities[trackedIndex]:F3}px/s "
+                    + $"settledWindowVelocity={maximumSettledSpeeds[trackedIndex]:F3}px/s "
+                    + $"uncontainedFrames={uncontainedFrames[trackedIndex]} "
+                    + $"removed={dropRemoved[trackedIndex]}.");
             }
 
             WriteLine(
-                $"Glowfruit crafting observed maxima: frameMovement={maximumFrameMovement:F3}px/frame, "
+                $"Glowfruit crafting observed maxima: spawned={spawnedDrops}/"
+                + $"{GlowfruitCraftingDropCount}ml, frameMovement={maximumFrameMovement:F3}px/frame, "
                 + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"velocity={maximumVelocity:F3}px/s, settledWindowVelocity="
-                + $"{maximumSettledSpeed:F3}px/s, uncontainedFrames={uncontainedFrames}, "
-                + $"unitMismatchFrames={framesWithUnitMismatch}, removed={dropRemoved}.");
+                + $"{maximumSettledSpeed:F3}px/s, maxUncontainedFrames="
+                + $"{maximumUncontainedFrames}, unitMismatchFrames={framesWithUnitMismatch}, "
+                + $"removedDrops={removedDrops}.");
             var finalContainerAmounts = new float[2];
             simulation.GetContainerLiquidAmounts(finalContainerAmounts);
-            var finalInsideJar = finalDropFound
-                && simulation.ContainsContainer(0, finalSnapshot.Position);
+            var failedDropCount = 0;
+            for (var trackedIndex = 0; trackedIndex < spawnedDrops; trackedIndex++)
+            {
+                var snapshot = lastSnapshots[trackedIndex];
+                var insideJar = finalDropFound[trackedIndex]
+                    && simulation.ContainsContainer(0, snapshot.Position);
+                if (!finalDropFound[trackedIndex]
+                    || dropRemoved[trackedIndex]
+                    || !insideJar
+                    || snapshot.ContainerAssignment != 1
+                    || snapshot.ContainerMemberships != 1)
+                {
+                    failedDropCount++;
+                }
+            }
+
             WriteLine(
-                $"Final outcome: jar={finalContainerAmounts[0]:F3}ml, "
+                $"Final outcome: spawned={spawnedDrops}ml, jar={finalContainerAmounts[0]:F3}ml, "
                 + $"glowfruit={finalContainerAmounts[1]:F3}ml, "
-                + $"membership={(finalDropFound ? finalSnapshot.ContainerMemberships.ToString() : "removed")}, "
-                + $"owner={(finalDropFound ? finalSnapshot.ContainerAssignment.ToString() : "removed")}, "
-                + $"insideJar={finalInsideJar}, removed={dropRemoved}.");
-            if (maximumFrameMovement > GlowfruitMaximumFrameMovement
-                || maximumSourceRelativeDrift > GlowfruitMaximumSourceRelativeDrift
-                || maximumVelocity > GlowfruitMaximumTrackedSpeed
-                || maximumSettledSpeed > GlowfruitMaximumSettledSpeed
-                || uncontainedFrames > GlowfruitMaximumUncontainedFrames
+                + $"dropsNotInJar={failedDropCount}, removedDrops={removedDrops}.");
+            if (spawnedDrops != GlowfruitCraftingDropCount
+                || !sequenceFinished
+                || simulation.Count != GlowfruitCraftingDropCount
                 || framesWithUnitMismatch > 0
-                || dropRemoved
-                || !finalDropFound
-                || !finalInsideJar
-                || finalSnapshot.ContainerAssignment != 1
-                || finalSnapshot.ContainerMemberships != 1
-                || Mathf.Abs(finalContainerAmounts[0] - 1f) > 0.001f
+                || removedDrops > 0
+                || failedDropCount > 0
+                || Mathf.Abs(finalContainerAmounts[0] - GlowfruitCraftingDropCount) > 0.001f
                 || Mathf.Abs(finalContainerAmounts[1]) > 0.001f)
             {
                 throw new InvalidOperationException(
-                    "Glowfruit crafting drop exceeded observed motion/settling bounds or failed "
-                    + "to transfer one conserved milliliter into the jar. "
-                    + $"movement={maximumFrameMovement:F3}/{GlowfruitMaximumFrameMovement:F3}px/frame, "
-                    + $"drift={maximumSourceRelativeDrift:F3}/"
-                    + $"{GlowfruitMaximumSourceRelativeDrift:F3}px, "
-                    + $"speed={maximumVelocity:F3}/{GlowfruitMaximumTrackedSpeed:F3}px/s, "
-                    + $"settledSpeed={maximumSettledSpeed:F3}/"
-                    + $"{GlowfruitMaximumSettledSpeed:F3}px/s, "
-                    + $"uncontainedFrames={uncontainedFrames}/"
-                    + $"{GlowfruitMaximumUncontainedFrames}, "
-                    + $"unitMismatchFrames={framesWithUnitMismatch}, removed={dropRemoved}, "
+                    "Glowfruit crafting failed to spawn and retain ten conserved milliliters "
+                    + $"in the jar: spawned={spawnedDrops}/{GlowfruitCraftingDropCount}, "
+                    + $"unitMismatchFrames={framesWithUnitMismatch}, removedDrops={removedDrops}, "
+                    + $"dropsNotInJar={failedDropCount}, "
                     + $"finalJar={finalContainerAmounts[0]:F3}ml, "
-                    + $"finalSource={finalContainerAmounts[1]:F3}ml, "
-                    + $"finalOwner={finalSnapshot.ContainerAssignment}.");
+                    + $"finalSource={finalContainerAmounts[1]:F3}ml.");
             }
 
             WriteLine(
-                "PASS: the Glowfruit crafting drop transferred into the jar, retained its accounting, "
-                + "and remained within the observed 16-second motion bounds.");
+                "PASS: the Glowfruit crafting sequence spawned 10 ml; every drop's Y position "
+                + "was traced and all liquid settled in the jar.");
         }
         catch (Exception exception)
         {

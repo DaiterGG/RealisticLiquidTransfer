@@ -24,7 +24,7 @@ param(
         'three-container-third-ownership-physics',
         'three-container-owner-accounting',
         'three-container-third-container-carry',
-        'glowfruit-crafting-single-drop')]
+        'glowfruit-crafting-10ml')]
     [string]$Scenario,
     [Parameter(Mandatory = $true, ParameterSetName = 'All')]
     [switch]$All,
@@ -65,7 +65,7 @@ $scenariosToRun = if ($All) {
         'three-container-third-ownership-physics',
         'three-container-owner-accounting',
         'three-container-third-container-carry',
-        'glowfruit-crafting-single-drop'
+        'glowfruit-crafting-10ml'
     )
 }
 else {
