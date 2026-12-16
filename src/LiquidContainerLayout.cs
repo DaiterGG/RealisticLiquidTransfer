@@ -96,7 +96,7 @@ internal static class LiquidContainerLayout
 
         var scaleX = maxX > 0f ? available.x / maxX : 1f;
         var scaleY = maxY > 0f ? available.y / maxY : 1f;
-        return Mathf.Clamp(Mathf.Min(scaleX, scaleY), 0.01f, 1f);
+        return Mathf.Max(0.01f, Mathf.Min(scaleX, scaleY));
     }
 
     private static void IncludeExtent(
