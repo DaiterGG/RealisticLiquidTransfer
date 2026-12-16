@@ -1,0 +1,8 @@
+recording,1,,,,
+name,tutorial-container-transfer-near-full-minigame,,,,
+resolution,640,360,,,
+time_ms,action,x,y,button,key
+0,wait-basic-tutorial,,,,
+250,start-near-full-container-transfer,,,,
+250,wait-liquid-transfer-minigame,,,,
+250,capture-screen,,,,

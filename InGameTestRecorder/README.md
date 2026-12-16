@@ -86,6 +86,18 @@ Run the same host-only, three-fruit scenario with QoL Unknown disabled:
 & .\InGameTestRecorder\RunNonSteamHostMultiGlowfruitCraftWithoutQoLScenario.ps1
 ```
 
+To open and capture both Glowfruit minigame layouts in fullscreen without third-party mods:
+
+```powershell
+& .\InGameTestRecorder\RunTutorialGlowfruitMinigameFullscreenTest.ps1
+```
+
+The test captures the first frame of the Glowfruit crafting minigame with a 490 mL Biochem bottle
+(98% of its 500 mL capacity), then captures the no-existing-Biochem crafting case. It also opens a
+regular container-transfer minigame with a nearly-full source bottle and captures its first frame.
+The game closes without finishing either craft or transfer. Only the test recorder and Realistic
+Liquid Transfer remain enabled for these runs.
+
 For the equivalent single-player Basic Training run, without starting a multiplayer host:
 
 ```powershell

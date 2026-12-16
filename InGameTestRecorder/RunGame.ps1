@@ -3,6 +3,7 @@ param(
     [string]$GamePath = 'D:\SteamLibrary\steamapps\common\Casualties Unknown',
     [switch]$DisableQoL,
     [switch]$DisableTogether,
+    [switch]$DisableExternalMods,
     [switch]$PassThru,
     [string[]]$GameArguments = @(),
     [ValidateSet('Normal', 'Minimized', 'Maximized', 'Hidden')]
@@ -35,30 +36,51 @@ $mods = @(
         Disabled = [bool]$DisableTogether
     }
 )
+$testPluginPaths = @(
+    [System.IO.Path]::GetFullPath((Join-Path $pluginsRoot 'RealisticLiquidTransfer.dll'))
+    [System.IO.Path]::GetFullPath((Join-Path $pluginsRoot 'InGameTestRecorder.dll'))
+)
 
 $renamedMods = [System.Collections.Generic.List[object]]::new()
 $gameProcess = $null
 
 try {
-    foreach ($mod in $mods) {
-        $pluginExists = Test-Path -LiteralPath $mod.Path -PathType Leaf
+    if ($DisableExternalMods) {
+        $externalPlugins = Get-ChildItem -LiteralPath $pluginsRoot -Filter '*.dll' -File -Recurse |
+            Where-Object { $testPluginPaths -notcontains $_.FullName }
+        foreach ($plugin in $externalPlugins) {
+            $disabledPath = "$($plugin.FullName).disabled"
+            if (Test-Path -LiteralPath $disabledPath -PathType Leaf) {
+                $disabledPath = "$($plugin.FullName).disabled-run-$([guid]::NewGuid().ToString('N'))"
+            }
 
-        if ($mod.Disabled) {
-            if ($pluginExists) {
-                $disabledPath = "$($mod.Path).disabled"
-                if (Test-Path -LiteralPath $disabledPath -PathType Leaf) {
-                    $disabledPath = "$($mod.Path).disabled-run-$([guid]::NewGuid().ToString('N'))"
+            Move-Item -LiteralPath $plugin.FullName -Destination $disabledPath
+            Write-Host "Disabled external plugin $($plugin.FullName)."
+            $renamedMods.Add([pscustomobject]@{
+                Name = $plugin.Name
+                Path = $plugin.FullName
+                DisabledPath = $disabledPath
+            })
+        }
+    } else {
+        foreach ($mod in $mods) {
+            $pluginExists = Test-Path -LiteralPath $mod.Path -PathType Leaf
+
+            if ($mod.Disabled) {
+                if ($pluginExists) {
+                    $disabledPath = "$($mod.Path).disabled"
+                    if (Test-Path -LiteralPath $disabledPath -PathType Leaf) {
+                        $disabledPath = "$($mod.Path).disabled-run-$([guid]::NewGuid().ToString('N'))"
+                    }
+
+                    Move-Item -LiteralPath $mod.Path -Destination $disabledPath
+                    Write-Host "Disabled $($mod.Name) for this game run."
+                    $renamedMods.Add([pscustomobject]@{
+                        Name = $mod.Name
+                        Path = $mod.Path
+                        DisabledPath = $disabledPath
+                    })
                 }
-
-                Move-Item -LiteralPath $mod.Path -Destination $disabledPath
-                Write-Host "Disabled $($mod.Name) for this game run."
-                $renamedMods.Add([pscustomobject]@{
-                    Name = $mod.Name
-                    Path = $mod.Path
-                    DisabledPath = $disabledPath
-                })
-            } else {
-                Write-Warning "$($mod.Name) plugin DLL is not present; leaving existing files untouched."
             }
         }
     }

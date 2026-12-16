@@ -11,6 +11,9 @@ param(
     [switch]$EnableBottlesNowWithCaps,
     [switch]$CerealCraft,
     [switch]$DisableQoL,
+    [switch]$DisableTogether,
+    [switch]$DisableExternalMods,
+    [switch]$Fullscreen,
     [ValidateRange(30, 600)]
     [int]$ScenarioTimeoutSeconds = 240
 )
@@ -40,6 +43,10 @@ $recorderBuildPath = Join-Path $repoRoot 'InGameTestRecorder\bin\Release\net48\I
 $sourceScenarioPath = Join-Path $PSScriptRoot "Scenarios\$scenarioName.csv"
 $profileName = if ($HostClient) {
     'non-Steam host/client'
+} elseif ($DisableExternalMods) {
+    'with only the test plugins'
+} elseif ($DisableQoL -and $DisableTogether) {
+    'without QoL or Together'
 } elseif ($DisableQoL) {
     'without QoL'
 } else {
@@ -92,6 +99,12 @@ if ($CerealCraft -and $ScenarioName -notin @(
 }
 if ($EnableBottlesNowWithCaps -and $NonSteamHost) {
     throw 'The Bottles Now With Caps scenario requires either single-player or host/client launch mode.'
+}
+if ($DisableTogether -and ($NonSteamHost -or $HostClient)) {
+    throw 'Together cannot be disabled for a multiplayer launch.'
+}
+if ($DisableExternalMods -and ($NonSteamHost -or $HostClient)) {
+    throw 'External mods cannot be disabled for a multiplayer launch.'
 }
 if (-not (Test-Path -LiteralPath $pluginsRoot -PathType Container)) {
     throw "BepInEx plugin directory not found: $pluginsRoot"
@@ -624,22 +637,34 @@ EnableDebugLogging = true
         }
     } else {
         $launcherParameters = @{ GamePath = $gameRoot; PassThru = $true }
+        $gameArguments = @()
         if ($NonSteamHost) {
-            $hostArguments = @(
+            $gameArguments = @(
                 '--mp-starthost',
                 '--mp-immidiate-start',
                 '--mp-nosteam')
             if ($scenarioName -ne 'nonsteam-host-crafting-disabled') {
-                $hostArguments += '--mp-setstarttutorial'
+                $gameArguments += '--mp-setstarttutorial'
             }
-            $launcherParameters.GameArguments = $hostArguments
         } elseif ($TutorialMultiGlowfruit) {
-            $launcherParameters.GameArguments = @('--rlt-multi-glowfruit')
+            $gameArguments = @('--rlt-multi-glowfruit')
         } elseif ($TutorialGroundGlowfruitDeletion) {
-            $launcherParameters.GameArguments = @('--rlt-ground-glowfruit-deletion')
+            $gameArguments = @('--rlt-ground-glowfruit-deletion')
+        }
+        if ($Fullscreen) {
+            $gameArguments += @('-screen-fullscreen', '1')
+        }
+        if ($gameArguments.Count -gt 0) {
+            $launcherParameters.GameArguments = $gameArguments
         }
         if ($DisableQoL) {
             $launcherParameters.DisableQoL = $true
+        }
+        if ($DisableTogether) {
+            $launcherParameters.DisableTogether = $true
+        }
+        if ($DisableExternalMods) {
+            $launcherParameters.DisableExternalMods = $true
         }
         $launchedProcessId = & $launcherPath @launcherParameters
         if (-not $launchedProcessId) {
@@ -710,7 +735,7 @@ EnableDebugLogging = true
         Write-Host 'Relevant game log:'
         $mainLogText -split "\r?\n" |
             Where-Object {
-                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Bottles|Bottle Cap|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Bottle-cap|Bottle cap|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Committed cereal crafting|minigame.*cereal|cereal.*(craft|output)|QoL consumed|powdered milk|powdered-milk|powderedmilk|milk intermediate|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
+                $_ -match 'Loading \[QoL Unknown|Loading \[Together|Bottles|Bottle Cap|Scenario selected|Scenario positioned the game hand|Scenario started (the )?center Glowfruit source|Scenario started Glowfruit source|Scenario verified|Scenario requested a screen capture|Started the actual liquid-transfer minigame|Minigame simulation moved|Verified authentic minigame commit|Liquid-(source|receiver) deletion|Bottle-cap|Bottle cap|Scenario captured Glowfruit outcomes|Scenario armed Glowfruit craft assertions|non-Steam host|prepared Basic Training|equipped .waterbottle|equipped .glowplantfruit|Minigame Start entered|Committing Glowfruit minigame|Committed cereal crafting|minigame.*cereal|cereal.*(craft|output)|QoL consumed|powdered milk|powdered-milk|powderedmilk|milk intermediate|Aborted liquid-transfer commit|Could not commit the liquid-transfer minigame|Glowfruit source|gameYield=|minigameLoss=|drained=|Replay completed|Replay failed|passed; exiting the game'
             } |
             ForEach-Object { Write-Host $_ }
 

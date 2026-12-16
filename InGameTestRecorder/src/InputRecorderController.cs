@@ -96,6 +96,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int WaitForCerealCraftLoadout = 64;
     private const int WaitForCerealCraftVerified = 65;
     private const int VerifyCraftingDisabled = 66;
+    private const int FillBiochemContainerNearlyFull = 67;
+    private const int StartNearFullContainerTransfer = 68;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
@@ -1604,6 +1606,30 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!TryStartGameLiquidDrainTransfer(out var drainError))
                 {
                     StopPlayback($"Replay failed: {drainError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == FillBiochemContainerNearlyFull)
+            {
+                if (!TryFillBiochemContainerNearlyFull(out _, out var fillError))
+                {
+                    StopPlayback($"Replay failed: {fillError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == StartNearFullContainerTransfer)
+            {
+                if (!TryStartNearFullContainerTransfer(out var transferError))
+                {
+                    StopPlayback($"Replay failed: {transferError}", true);
                     return;
                 }
 
@@ -5323,6 +5349,103 @@ internal sealed class InputRecorderController : MonoBehaviour
             || UnityEngine.Object.FindObjectOfType<LiquidTransfer>();
     }
 
+    private bool TryFillBiochemContainerNearlyFull(
+        out WaterContainerItem source,
+        out string error)
+    {
+        source = null;
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!body)
+        {
+            error = "the player body is unavailable for the nearly-full-container test.";
+            return false;
+        }
+
+        var sourceMatches = body.GetAllItemsThorough()
+            .Where(item => item
+                && string.Equals(item.id, "waterbottle", StringComparison.Ordinal)
+                && item.TryGetComponent<WaterContainerItem>(out _))
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .Where(container => container.AmountOf("biochem") > 0f)
+            .ToList();
+        if (sourceMatches.Count != 1)
+        {
+            error = $"expected one Biochem waterbottle for the nearly-full test, found {sourceMatches.Count}.";
+            return false;
+        }
+
+        source = sourceMatches[0];
+        if (source.Capacity <= 10f)
+        {
+            error = $"the Biochem waterbottle capacity is too small to fill nearly full ({source.Capacity:F3} mL).";
+            source = null;
+            return false;
+        }
+
+        var targetAmount = source.Capacity - 10f;
+        source.DrainAll();
+        var accepted = source.AddLiquid("biochem", targetAmount);
+        if (Mathf.Abs(accepted - targetAmount) > 0.001f
+            || Mathf.Abs(source.CurrentTotal - targetAmount) > 0.001f)
+        {
+            error = $"the Biochem waterbottle accepted {accepted:F3}/{targetAmount:F3} mL.";
+            source = null;
+            return false;
+        }
+
+        var fillPercent = 100f * source.CurrentTotal / source.Capacity;
+        var message = $"Prepared nearly-full Biochem waterbottle: "
+            + $"{source.CurrentTotal:F3}/{source.Capacity:F3} mL ({fillPercent:F1}%).";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryStartNearFullContainerTransfer(out string error)
+    {
+        if (!TryFillBiochemContainerNearlyFull(out var source, out error))
+        {
+            return false;
+        }
+
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        var receiver = body.GetAllItemsThorough()
+            .Where(item => item
+                && item.TryGetComponent<WaterContainerItem>(out _))
+            .Select(item => item.GetComponent<WaterContainerItem>())
+            .FirstOrDefault(container => !ReferenceEquals(container, source)
+                && Mathf.Abs(container.CurrentTotal) <= 0.001f);
+        if (!receiver && !TryCreateInventoryCanteen(body, out receiver, out error))
+        {
+            return false;
+        }
+
+        var player = PlayerCamera.main;
+        if (!player)
+        {
+            error = "the player camera is unavailable to start the nearly-full container transfer.";
+            return false;
+        }
+
+        try
+        {
+            player.StartLiquidTransfer(receiver, source);
+        }
+        catch (Exception exception)
+        {
+            error = $"the game could not start the nearly-full container transfer: {exception.Message}";
+            return false;
+        }
+
+        var message = $"Started container transfer with {source.CurrentTotal:F3}/{source.Capacity:F3} mL "
+            + $"Biochem in the source and {receiver.CurrentTotal:F3} mL in the receiver.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
     private bool TryStartGameLiquidDrainTransfer(out string error)
     {
         var body = PlayerCamera.main ? PlayerCamera.main.body : null;
@@ -6882,6 +7005,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != ArmGlowfruitCraftVerification
                 && inputEvent.type != ClickAllGlowfruitSources
                 && inputEvent.type != StartGameLiquidDrainTransfer
+                && inputEvent.type != FillBiochemContainerNearlyFull
+                && inputEvent.type != StartNearFullContainerTransfer
                 && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
                 && inputEvent.type != TeleportCerealDropsThroughOpenings
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
@@ -7196,6 +7321,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case ArmGlowfruitCraftVerification:
             case ClickAllGlowfruitSources:
             case StartGameLiquidDrainTransfer:
+            case FillBiochemContainerNearlyFull:
+            case StartNearFullContainerTransfer:
             case TeleportLiquidDropsThroughOpeningsAction:
             case TeleportCerealDropsThroughOpenings:
             case VerifyGameLiquidDrainTransfer:
@@ -7336,6 +7463,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForBottleCapsStateChange: return "wait-bottle-caps-state-change";
             case FinishLiquidTransferMinigame: return "finish-liquid-transfer-minigame";
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
+            case FillBiochemContainerNearlyFull: return "fill-biochem-container-nearly-full";
+            case StartNearFullContainerTransfer: return "start-near-full-container-transfer";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
             case TeleportCerealDropsThroughOpenings: return "teleport-cereal-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
@@ -7401,6 +7530,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "arm-glowfruit-craft-verification": type = ArmGlowfruitCraftVerification; return true;
             case "click-all-glowfruit-sources": type = ClickAllGlowfruitSources; return true;
             case "start-game-liquid-drain-transfer": type = StartGameLiquidDrainTransfer; return true;
+            case "fill-biochem-container-nearly-full": type = FillBiochemContainerNearlyFull; return true;
+            case "start-near-full-container-transfer": type = StartNearFullContainerTransfer; return true;
             case "teleport-liquid-drops-through-openings":
                 type = TeleportLiquidDropsThroughOpeningsAction;
                 return true;
