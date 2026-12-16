@@ -28,9 +28,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float MoldRingVariationSliderMaximum = 3000f;
     private const float MoldSliderMaximum = 1000f;
     private const float DropSizeSliderMaximum = 1000f;
-    private const float GlowfruitJarFillAmountMaximum = 1000f;
+    private const float GlowfruitJarCapacityMinimum = 100f;
+    private const float GlowfruitJarCapacityMaximum = 2000f;
+    private const float GlowfruitJarFillAmountMaximum = GlowfruitJarCapacityMaximum;
+    private const float DefaultGlowfruitJarCapacity = 1000f;
     private const float DefaultGlowfruitJarFillAmount = 500f;
     private const string GlowfruitJarScenarioId = "glowfruit-biochem-emptyjar-1";
+    private const string GlowfruitJarCapacityPreference =
+        "RealisticLiquidTransfer.TruePreview.GlowfruitJarCapacity";
     private const string GlowfruitJarFillAmountPreference =
         "RealisticLiquidTransfer.TruePreview.GlowfruitJarFillAmount";
     private const float MinimumDropSizeMultiplier = 0.1f;
@@ -466,6 +471,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Text previewScaleValueText;
     private UnityEngine.UI.Slider glowfruitJarFillSlider;
     private Text glowfruitJarFillValueText;
+    private UnityEngine.UI.Slider glowfruitJarCapacitySlider;
+    private Text glowfruitJarCapacityValueText;
     private Text opacityTransitionWidthValueText;
     private Text moldRingVariationValueText;
     private Text moldCircleCoverageValueText;
@@ -476,7 +483,9 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private Button wallDebugButton;
     private float fitScale;
     private float zoomFactor = 1f;
+    private float glowfruitJarCapacity = DefaultGlowfruitJarCapacity;
     private float glowfruitJarFillAmount = DefaultGlowfruitJarFillAmount;
+    private float activeReceiverCapacity;
     private float amountRefreshTimer;
     private int heldContainerIndex = -1;
     private int rotatingContainerIndex = -1;
@@ -771,12 +780,31 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                     GlowfruitJarFillAmountPreference,
                     DefaultGlowfruitJarFillAmount)),
                 0f,
-                GlowfruitJarFillAmountMaximum);
+                GlowfruitJarCapacityMaximum);
         }
 
+        var receiverCapacity = isGlowfruitJarScenario
+            ? glowfruitJarCapacity
+            : scenario.ReceiverCapacity;
         var receiverAmount = isGlowfruitJarScenario
-            ? glowfruitJarFillAmount
+            ? Mathf.Min(glowfruitJarFillAmount, receiverCapacity)
             : scenario.ReceiverAmount;
+        if (isGlowfruitJarScenario && receiverAmount < glowfruitJarFillAmount)
+        {
+            if (glowfruitJarFillSlider)
+            {
+                glowfruitJarFillSlider.SetValueWithoutNotify(receiverAmount);
+            }
+
+            SetGlowfruitJarFillAmount(receiverAmount, true);
+        }
+
+        if (glowfruitJarCapacitySlider)
+        {
+            glowfruitJarCapacitySlider.interactable = isGlowfruitJarScenario;
+        }
+
+        activeReceiverCapacity = receiverCapacity;
 
         if (scenario.CircularSourceLayout)
         {
@@ -797,7 +825,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             "ReceivingContainer",
             receiverSprite,
             receiverBoundary,
-            scenario.ReceiverCapacity,
+            receiverCapacity,
             referenceArea,
             scenario.ReceiverBoundaryOverride != null
                 && !scenario.ReceiverBoundaryOverride.HasOpening);
@@ -850,7 +878,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             var sourceArea = EstimateArea(sourceBoundary.WallCenterlinePoints);
             if (!LiquidContainerLayout.TryGetAreaScaledScale(
                     scenario.SourceCapacity,
-                    scenario.ReceiverCapacity,
+                    receiverCapacity,
                     receiverArea,
                     sourceArea,
                     out var exactSourceScale))
@@ -1055,7 +1083,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                     setups[index] = new LiquidSimulationContainerSetup(
                         containerTransforms[index],
                         boundary.WallCenterlinePoints,
-                        scenario.ReceiverCapacity,
+                        receiverCapacity,
                         CreateProfile(
                             receiverAmount,
                             scenario.ReceiverLiquid,
@@ -1110,7 +1138,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
                 simulationRoot,
                 receiverTransform,
                 receiverBoundary.WallCenterlinePoints,
-                scenario.ReceiverCapacity,
+                receiverCapacity,
                 sourceTransform,
                 sourceBoundary.WallCenterlinePoints,
                 scenario.SourceCapacity,
@@ -1145,6 +1173,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (isGlowfruitJarScenario)
         {
             CreateGlowfruitJarFillSlider(receiverTransform);
+            glowfruitJarFillSlider.maxValue = receiverCapacity;
         }
 
         if (scenario.CircularSourceLayout)
@@ -2045,7 +2074,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ? new Vector2(220f, 48f)
             : new Vector2(320f, 48f);
         receiverAmountText.text =
-            $"RECEIVER   {liquidAmounts[0]:F0} ml / {scenario.ReceiverCapacity:F0} ml";
+            $"RECEIVER   {liquidAmounts[0]:F0} ml / {activeReceiverCapacity:F0} ml";
         receiverAmountText.gameObject.SetActive(!isSingleAngledContainer);
         sourceAmountText.text = isSingleAngledContainer
             ? $"CONTAINER   {liquidAmounts[1]:F0} ml / {scenario.SourceCapacity:F0} ml"
@@ -2872,6 +2901,91 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         CreateMoldCircleCoverageSlider(panel);
         CreatePreviewScaleSlider(panel);
         CreateDropSizeSlider(panel);
+        CreateGlowfruitJarCapacitySlider(panel);
+    }
+
+    private void CreateGlowfruitJarCapacitySlider(RectTransform parent)
+    {
+        const float groupCenter = -225f;
+        CreateText(
+            parent,
+            "GlowfruitJarCapacityLabel",
+            "Jar capacity",
+            15,
+            new Color(0.76f, 0.84f, 0.9f),
+            new Vector2(0f, groupCenter + 28f),
+            new Vector2(280f, 24f),
+            TextAnchor.MiddleCenter);
+        glowfruitJarCapacityValueText = CreateText(
+            parent,
+            "GlowfruitJarCapacityValue",
+            string.Empty,
+            20,
+            new Color(0.5f, 0.87f, 1f),
+            new Vector2(0f, groupCenter + 3f),
+            new Vector2(160f, 30f),
+            TextAnchor.MiddleCenter);
+        var savedCapacity = PlayerPrefs.GetFloat(
+            GlowfruitJarCapacityPreference,
+            DefaultGlowfruitJarCapacity);
+        glowfruitJarCapacitySlider = CreateSliderControl(
+            parent,
+            "GlowfruitJarCapacitySlider",
+            groupCenter - 20f,
+            GlowfruitJarCapacityMaximum,
+            savedCapacity,
+            OnGlowfruitJarCapacitySliderChanged);
+        glowfruitJarCapacitySlider.minValue = GlowfruitJarCapacityMinimum;
+        glowfruitJarCapacitySlider.wholeNumbers = true;
+        glowfruitJarCapacitySlider.SetValueWithoutNotify(
+            Mathf.Clamp(
+                Mathf.Round(glowfruitJarCapacitySlider.value),
+                GlowfruitJarCapacityMinimum,
+                GlowfruitJarCapacityMaximum));
+        SetGlowfruitJarCapacity(glowfruitJarCapacitySlider.value, false);
+        CreateText(
+            parent,
+            "GlowfruitJarCapacityRange",
+            "100 - 2,000 ml (apply on reset)",
+            12,
+            new Color(0.63f, 0.76f, 0.84f),
+            new Vector2(0f, groupCenter - 42f),
+            new Vector2(280f, 22f),
+            TextAnchor.MiddleCenter);
+    }
+
+    private void OnGlowfruitJarCapacitySliderChanged(float sliderValue)
+    {
+        SetGlowfruitJarCapacity(sliderValue, true);
+    }
+
+    private void SetGlowfruitJarCapacity(float sliderValue, bool savePreference)
+    {
+        glowfruitJarCapacity = Mathf.Clamp(
+            Mathf.Round(sliderValue),
+            GlowfruitJarCapacityMinimum,
+            GlowfruitJarCapacityMaximum);
+        if (savePreference)
+        {
+            PlayerPrefs.SetFloat(
+                GlowfruitJarCapacityPreference,
+                glowfruitJarCapacity);
+        }
+
+        if (glowfruitJarCapacityValueText)
+        {
+            glowfruitJarCapacityValueText.text = $"{glowfruitJarCapacity:F0} ml";
+        }
+
+        if (glowfruitJarFillSlider)
+        {
+            glowfruitJarFillSlider.maxValue = glowfruitJarCapacity;
+            if (glowfruitJarFillAmount > glowfruitJarCapacity)
+            {
+                glowfruitJarFillSlider.SetValueWithoutNotify(glowfruitJarCapacity);
+                SetGlowfruitJarFillAmount(glowfruitJarCapacity, savePreference);
+            }
+        }
     }
 
     private void OnGlowfruitJarFillSliderChanged(float sliderValue)
@@ -2884,7 +2998,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         glowfruitJarFillAmount = Mathf.Clamp(
             Mathf.Round(sliderValue),
             0f,
-            GlowfruitJarFillAmountMaximum);
+            glowfruitJarCapacity);
         if (savePreference)
         {
             PlayerPrefs.SetFloat(
@@ -2895,6 +3009,14 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (glowfruitJarFillValueText)
         {
             glowfruitJarFillValueText.text = $"{glowfruitJarFillAmount:F0} ml";
+        }
+
+        if (glowfruitJarFillSlider
+            && !Mathf.Approximately(
+                glowfruitJarFillSlider.value,
+                glowfruitJarFillAmount))
+        {
+            glowfruitJarFillSlider.SetValueWithoutNotify(glowfruitJarFillAmount);
         }
     }
 
