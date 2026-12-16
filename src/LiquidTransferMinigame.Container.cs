@@ -9,7 +9,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float CollisionStep = ContainerShapeCollision.MovementStep;
     private const float ContainerSeparatedGap = 50f;
-    private const float CerealSideContainerHeightOffset = 60f;
     private const float MaximumDragLeashDistance =
         ContainerMovementSystem.DefaultMaximumDragLeashDistance;
     private const float MinimumTemporaryContainerCapacity = 100f;
@@ -19,8 +18,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         new ContainerRotationController();
     private ContainerVisual receivingContainer;
     private ContainerVisual sourceContainer;
-    private ContainerVisual[] additionalGlowfruitContainers;
     private ContainerVisual cerealParticleContainer;
+    private ContainerVisual[] additionalGlowfruitContainers;
     private RectTransform heldContainer;
     private ContainerVisual heldVisual;
     private Vector2 heldOffset;
@@ -163,12 +162,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         ContainerVisual side,
         bool placeLeft)
     {
-        var centerOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
-            center.Transform,
-            center.OpeningCenterPoint);
-        var sideOpeningOffset = LiquidContainerLayout.TransformOpeningPoint(
-            side.Transform,
-            side.OpeningCenterPoint);
         var direction = placeLeft ? -1f : 1f;
         var horizontalOffset = (
             center.Transform.rect.width * Mathf.Abs(center.Transform.localScale.x)
@@ -176,10 +169,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             + LiquidContainerLayout.ContainerGap;
         side.Transform.anchoredPosition = new Vector2(
             center.Transform.anchoredPosition.x + direction * horizontalOffset,
-            center.Transform.anchoredPosition.y
-                + centerOpeningOffset.y
-                - sideOpeningOffset.y
-                + CerealSideContainerHeightOffset);
+            center.Transform.anchoredPosition.y);
     }
 
     private static ContainerVisual CreateContainer(
@@ -481,9 +471,17 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             return ContainerMaterialCatalog.GetMaterial("bowlofcereal");
         }
 
-        return visual == cerealParticleContainer
-            ? ContainerMaterialCatalog.GetMaterial("box")
-            : ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+        if (visual == sourceContainer && glowfruitCraftCommit == null)
+        {
+            return ContainerMaterialCatalog.GetMaterial(sourceGameContainer);
+        }
+
+        if (visual == cerealParticleContainer)
+        {
+            return ContainerMaterialCatalog.GetMaterial("box");
+        }
+
+        return ContainerMaterialCatalog.GetMaterial(visual.SpriteName);
     }
 
     private void PlayContainerImpact(
@@ -599,12 +597,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (DisplayImage)
             {
-                DisplayImage.enabled = false;
+                var displaySprite = ModSprites.GetContainerDisplaySprite(sprite);
+                DisplayImage.sprite = displaySprite;
+                DisplayImage.rectTransform.sizeDelta = displaySprite.rect.size;
+                return;
             }
 
-            var image = Transform.GetComponent<Image>();
-            image.sprite = sprite;
-            image.color = Color.white;
+            Transform.GetComponent<Image>().sprite = sprite;
         }
     }
 }

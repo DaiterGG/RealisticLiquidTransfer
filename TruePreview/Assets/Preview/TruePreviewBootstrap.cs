@@ -324,7 +324,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             Mercury,
             "emptyjar",
             1000f,
-            200f,
+            100f,
             Lumalgae,
             sourceSecondaryAmount: 200f,
             sourceSecondaryLiquid: Water,
@@ -752,13 +752,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
             ?? GetBoundary(scenario.ReceiverSpriteName);
         var sourceBoundary = scenario.SourceBoundaryOverride
             ?? GetBoundary(scenario.SourceSpriteName);
-        if (scenario.CircularSourceLayout)
-        {
-            sourceBoundary = sourceBoundary.ScaleGeometry(
-                ContainerBoundaryData.GlowfruitBoundaryExpansion,
-                ContainerBoundaryData.GlowfruitBoundaryExpansion);
-        }
-
         var referenceArea = EstimateArea(GetBoundary("default").WallCenterlinePoints);
         var receiverTransform = CreateContainer(
             simulationRoot,
@@ -811,16 +804,6 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
 
         receiverTransform.localScale *= scenario.ReceiverScaleMultiplier;
-
-        if (scenario.CircularSourceLayout)
-        {
-            var glowfruitScale = LiquidSimulation.GlowfruitContainerScaleMultiplier;
-            sourceTransform.localScale *= glowfruitScale;
-            foreach (var glowfruitTransform in additionalSourceTransforms)
-            {
-                glowfruitTransform.localScale *= glowfruitScale;
-            }
-        }
 
         if (isSingleAngledContainer)
         {
@@ -1129,6 +1112,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             dropSizeMultiplierSlider.interactable = scenario.CircularSourceLayout;
         }
+
         liquidSimulation.ApplyMoldVisualSettings(
             moldRingWidthVariation,
             moldCircleCoverage);
@@ -3026,8 +3010,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private void SetDropSizeMultiplierSliderValue(float sliderValue, bool savePreference)
     {
         dropSizeMultiplier = DropSizeMultiplierFromSliderValue(sliderValue);
-        if (liquidSimulation != null
-            && Scenarios[selectedScenarioIndex].CircularSourceLayout)
+        if (liquidSimulation != null && Scenarios[selectedScenarioIndex].CircularSourceLayout)
         {
             liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
         }

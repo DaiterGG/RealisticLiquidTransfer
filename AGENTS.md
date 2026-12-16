@@ -30,10 +30,8 @@ only run or add tests if explicitly asked
   `& .\tools\LiquidSimulationDiagnostics\Profile-HeadlessScenario.ps1`
 - Profiling captures, Markdown reports, method/per-frame CSVs, diagnostics, and Unity logs are stored in `obj\liquid-simulation-profiling\`.
 
-## Working on Love2D shaders
-Be as quick as possible, only think on the actual shader math and approaches, don't touch git don't read other files
-when possible make changes only to shader file so hot reload can pick changes up
-when asked to make a slider, provide huge range for it
+never use git before making edits, unless explicitly asked
+
 `./source code/` is a collection of source-code references, not the source tree for this repository's mod. It includes the game's source, multiplayer-mod source, large QoL and UI mods, example mods (including liquid-transfer and minigame examples), shaders, assets, and modding utilities/helpers.
 
 Use these projects to understand game APIs, existing integration patterns, and compatibility behavior when relevant. The root mod's implementation is under `src/`, with its own `tools/` and `resources/`; do not assume projects under `source code/` are dependencies or part of the build. Keep changes scoped to the root mod unless the user specifically asks to modify one of those reference projects. If asked to change a project there, first check for instructions that apply within that project and preserve its existing structure and conventions.

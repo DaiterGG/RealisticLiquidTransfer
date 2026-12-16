@@ -59,6 +59,28 @@ internal static class LiquidContainerLayout
         source.anchoredPosition = new Vector2(sourceX, -sourceOpeningOffset.y);
     }
 
+    internal static void PositionContainersSideBySideByCenter(
+        RectTransform receiver,
+        RectTransform source)
+    {
+        var receiverWidth = receiver.rect.width * receiver.localScale.x;
+        var sourceWidth = source.rect.width * source.localScale.x;
+        var totalWidth = receiverWidth + ContainerGap + sourceWidth;
+        var receiverX = -totalWidth * 0.5f + receiverWidth * 0.5f;
+        var sourceX = receiverX + receiverWidth * 0.5f + ContainerGap + sourceWidth * 0.5f;
+        var centerY = receiver.anchoredPosition.y;
+
+        receiver.anchoredPosition = new Vector2(receiverX, centerY);
+        source.anchoredPosition = new Vector2(sourceX, centerY);
+    }
+
+    internal static void AlignContainerCenterY(RectTransform reference, RectTransform target)
+    {
+        target.anchoredPosition = new Vector2(
+            target.anchoredPosition.x,
+            reference.anchoredPosition.y);
+    }
+
     internal static float GetFitScale(
         RectTransform screen,
         RectTransform layoutRoot,
