@@ -23,7 +23,8 @@ param(
         'slow-bottle-20-percent-into-barrel-liquid',
         'three-container-third-ownership-physics',
         'three-container-owner-accounting',
-        'three-container-third-container-carry')]
+        'three-container-third-container-carry',
+        'glowfruit-crafting-single-drop')]
     [string]$Scenario,
     [Parameter(Mandatory = $true, ParameterSetName = 'All')]
     [switch]$All,
@@ -63,7 +64,8 @@ $scenariosToRun = if ($All) {
         'slow-bottle-20-percent-into-barrel-liquid',
         'three-container-third-ownership-physics',
         'three-container-owner-accounting',
-        'three-container-third-container-carry'
+        'three-container-third-container-carry',
+        'glowfruit-crafting-single-drop'
     )
 }
 else {
