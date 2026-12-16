@@ -8,7 +8,9 @@ namespace RealisticLiquidTransfer;
 internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float HandScale = 0.85f;
-    private const float CerealCraftBowlScale = 0.7f;
+    private const float MinimumZoomFactor = 0.5f;
+    private const float MaximumZoomFactor = 4f;
+    private const float ZoomStep = 1.15f;
     private const float GlowfruitSequenceDurationSeconds = 2f;
     private const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int GlowfruitSequenceMilliliters = 10;
@@ -32,6 +34,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private bool warnedMissingSimulation;
     private bool loggedFirstUpdate;
     private float fitScale;
+    private float zoomFactor = 1f;
     private float[] initialSimulatedLiquidAmounts;
     private float[] finalSimulatedLiquidAmounts;
     private float[] targetLiquidAmounts;
@@ -137,27 +140,19 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 "Drag the syringe plunger up to draw liquid and down to inject through the needle | Esc: finish";
         }
 
+        controlsText.text += " | Scroll: zoom";
+
         receivingContainer = CreateContainer(
             screenRoot,
             "ReceivingContainer",
-            ModSprites.GetContainer(
-                firstOriginalContainerSpriteName,
-                GetVisualContainerCapacity(
-                    receivingGameContainer,
-                    firstOriginalContainerCapacity,
-                    firstOriginalContainerAmount)),
+            ModSprites.GetContainer(firstOriginalContainerSpriteName, firstOriginalContainerCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(firstOriginalContainerSpriteName));
         sourceContainer = CreateContainer(
             screenRoot,
             "SourceContainer",
-            ModSprites.GetContainer(
-                secondOriginalContainerSpriteName,
-                GetVisualContainerCapacity(
-                    sourceGameContainer,
-                    secondOriginalContainerCapacity,
-                    secondOriginalContainerAmount)),
+            ModSprites.GetContainer(secondOriginalContainerSpriteName, secondOriginalContainerCapacity),
             Vector2.zero,
             0f,
             IsSyringeSprite(secondOriginalContainerSpriteName));
@@ -192,10 +187,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 receivingContainer,
-                GetVisualContainerCapacity(
-                    receivingGameContainer,
-                    firstOriginalContainerCapacity,
-                    firstOriginalContainerAmount),
+                firstOriginalContainerCapacity,
                 referenceArea,
                 firstOriginalContainerSpriteName);
         }
@@ -204,10 +196,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 sourceContainer,
-                GetVisualContainerCapacity(
-                    sourceGameContainer,
-                    secondOriginalContainerCapacity,
-                    secondOriginalContainerAmount),
+                secondOriginalContainerCapacity,
                 referenceArea,
                 secondOriginalContainerSpriteName);
         }
@@ -218,7 +207,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 CerealParticleContainerCapacity,
                 referenceArea,
                 "box");
-            receivingContainer.Transform.localScale *= CerealCraftBowlScale;
         }
         if (additionalGlowfruitContainers != null)
         {
@@ -243,8 +231,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             if (glowfruitCraftCommit != null)
             {
-                receivingContainer.Transform.localScale *=
-                    LiquidContainerLayout.GlowfruitCupScaleMultiplier;
                 PositionGlowfruitCraftContainers();
             }
             else if (cerealParticleContainer != null)
@@ -336,6 +322,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 sourceContainer.Transform);
         }
 
+        zoomFactor = 1f;
         screenRoot.localScale = Vector3.one * EffectiveScale;
         if (hasFunnel)
         {
@@ -733,6 +720,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         var game = Minigame.game;
+        UpdateZoom();
         var pointerPosition = game.handPos / EffectiveScale;
         if (game.handStartedClicking)
         {
@@ -1026,7 +1014,24 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
     }
 
-    private float EffectiveScale => fitScale;
+    private float EffectiveScale => fitScale * zoomFactor;
+
+    private void UpdateZoom()
+    {
+        var scroll = Input.mouseScrollDelta.y;
+        if (Mathf.Approximately(scroll, 0f)
+            || Input.GetMouseButton(0)
+            || Input.GetMouseButton(1))
+        {
+            return;
+        }
+
+        zoomFactor = Mathf.Clamp(
+            zoomFactor * Mathf.Pow(ZoomStep, scroll),
+            MinimumZoomFactor,
+            MaximumZoomFactor);
+        screenRoot.localScale = Vector3.one * EffectiveScale;
+    }
 
     internal void RestoreHand()
     {
