@@ -1134,6 +1134,11 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
         liquidAmounts = new float[containerTransforms.Length];
         liquidSimulation.ConfigureForMinigame(false);
+        if (isGlowfruitJarScenario)
+        {
+            CreateContainerCapacityLabel(receiverTransform, scenario.ReceiverCapacity);
+        }
+
         if (scenario.CircularSourceLayout)
         {
             liquidSimulation.SetDropRadiusMultiplier(dropSizeMultiplier);
@@ -1240,6 +1245,28 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         container.rectTransform.localScale = Vector3.one * scale;
         return container.rectTransform;
+    }
+
+    private static void CreateContainerCapacityLabel(
+        RectTransform container,
+        float capacity)
+    {
+        var label = CreateText(
+            container,
+            "CapacityLabel",
+            $"{capacity:N0} ml",
+            14,
+            new Color(0.06f, 0.1f, 0.14f),
+            new Vector2(0f, container.rect.height * 0.18f),
+            new Vector2(container.rect.width * 0.8f, 28f),
+            TextAnchor.MiddleCenter);
+        var canvas = label.gameObject.AddComponent<Canvas>();
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = 10;
+
+        var outline = label.gameObject.AddComponent<Outline>();
+        outline.effectColor = Color.white;
+        outline.effectDistance = new Vector2(1f, -1f);
     }
 
     private static void PositionContainerBeside(
