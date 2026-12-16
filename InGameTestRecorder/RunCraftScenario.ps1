@@ -213,7 +213,15 @@ function Set-GameFullscreenPreference {
     }
 
     $gameSettings = Get-Content -LiteralPath $gameSettingsPath -Raw | ConvertFrom-Json
-    $fullscreenSettings = @($gameSettings | Where-Object { $_.name -eq 'fullscreen' })
+    $settingsEntries = if ($gameSettings -is [array]) {
+        $gameSettings
+    } elseif ($gameSettings.value -is [array]) {
+        $gameSettings.value
+    } else {
+        throw "Unrecognized settings format in '$gameSettingsPath'."
+    }
+
+    $fullscreenSettings = @($settingsEntries | Where-Object { $_.name -eq 'fullscreen' })
     if ($fullscreenSettings.Count -ne 1) {
         throw "Expected one fullscreen preference in '$gameSettingsPath', found $($fullscreenSettings.Count)."
     }

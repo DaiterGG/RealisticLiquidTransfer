@@ -92,11 +92,11 @@ To open and capture both Glowfruit minigame layouts in fullscreen without third-
 & .\InGameTestRecorder\RunTutorialGlowfruitMinigameFullscreenTest.ps1
 ```
 
-The test captures the first frame of the Glowfruit crafting minigame with a 490 mL Biochem bottle
-(98% of its 500 mL capacity), then captures the no-existing-Biochem crafting case. It also opens a
-regular container-transfer minigame with a nearly-full source bottle and captures its first frame.
-The game closes without finishing either craft or transfer. Only the test recorder and Realistic
-Liquid Transfer remain enabled for these runs.
+The single game launch captures the no-existing-Biochem craft layout, the craft layout with a
+490 mL bottle (98% of its 500 mL capacity), and a regular container transfer with a nearly-full
+source. It closes each minigame without finishing or committing it, then closes the game. Only the
+test recorder and Realistic Liquid Transfer remain enabled. The last capture is the one-container
+liquid-draining minigame, also using a 490 mL source.
 
 For the equivalent single-player Basic Training run, without starting a multiplayer host:
 

@@ -98,6 +98,9 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int VerifyCraftingDisabled = 66;
     private const int FillBiochemContainerNearlyFull = 67;
     private const int StartNearFullContainerTransfer = 68;
+    private const int CloseLiquidTransferMinigameWithoutFinishing = 69;
+    private const int PrepareLocalGlowfruitCraftLoadout = 70;
+    private const int StartNearFullLiquidDrainingMinigame = 71;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
@@ -1630,6 +1633,42 @@ internal sealed class InputRecorderController : MonoBehaviour
                 if (!TryStartNearFullContainerTransfer(out var transferError))
                 {
                     StopPlayback($"Replay failed: {transferError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == CloseLiquidTransferMinigameWithoutFinishing)
+            {
+                if (!TryCloseLiquidTransferMinigameWithoutFinishing(out var closeError))
+                {
+                    StopPlayback($"Replay failed: {closeError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == PrepareLocalGlowfruitCraftLoadout)
+            {
+                if (!TryPrepareLocalGlowfruitCraftLoadout(out var preparationError))
+                {
+                    StopPlayback($"Replay failed: {preparationError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == StartNearFullLiquidDrainingMinigame)
+            {
+                if (!TryStartNearFullLiquidDrainingMinigame(out var drainError))
+                {
+                    StopPlayback($"Replay failed: {drainError}", true);
                     return;
                 }
 
@@ -5402,6 +5441,107 @@ internal sealed class InputRecorderController : MonoBehaviour
         return true;
     }
 
+    private bool TryPrepareLocalGlowfruitCraftLoadout(out string error)
+    {
+        var world = WorldGeneration.world;
+        var tutorial = TutorialHandler.main;
+        var body = PlayerCamera.main ? PlayerCamera.main.body : null;
+        if (!world || world.generatingWorld || !world.worldExists || !tutorial || !body)
+        {
+            error = "the local tutorial is not ready for Glowfruit loadout setup.";
+            return false;
+        }
+
+        var netType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Together.Net", throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (netType != null && GetStaticBoolean(netType, "IsRunning"))
+        {
+            error = "the local Glowfruit loadout action cannot run during multiplayer.";
+            return false;
+        }
+
+        var setupType = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.DebugLaunchTutorialPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var prepareMethod = setupType?.GetMethod(
+            "PrepareGlowfruitCraftLoadout",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        if (prepareMethod == null)
+        {
+            error = "the debug Glowfruit loadout helper is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (prepareMethod.Invoke(null, new object[] { tutorial, body }) is not bool prepared
+                || !prepared)
+            {
+                error = "the local player could not prepare a Glowfruit and Biochem loadout.";
+                return false;
+            }
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the local Glowfruit loadout setup failed: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the local Glowfruit loadout setup failed: {exception.Message}";
+            return false;
+        }
+
+        var biochemContainers = GetGlowfruitVerificationContainers(body)
+            .Where(container => container.AmountOf("biochem") > 0f)
+            .ToList();
+        if (GetGlowfruitItems(body).Count == 0
+            || biochemContainers.Count != 1
+            || Mathf.Abs(biochemContainers[0].AmountOf("biochem") - 10f) > 0.001f)
+        {
+            error = "the local Glowfruit setup did not produce a fruit and exactly 10 mL of Biochem.";
+            return false;
+        }
+
+        var message = "Scenario prepared one local Glowplant fruit and a 10 mL Biochem waterbottle.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryCloseLiquidTransferMinigameWithoutFinishing(out string error)
+    {
+        var manager = MinigameBase.main;
+        if (!manager
+            || !manager.currentMinigame
+            || !string.Equals(
+                manager.currentMinigame.GetType().Name,
+                LiquidTransferMinigameTypeName,
+                StringComparison.Ordinal))
+        {
+            error = "the active liquid-transfer minigame is unavailable to close.";
+            return false;
+        }
+
+        manager.EndMinigame();
+        if (manager.currentMinigame)
+        {
+            error = "the active liquid-transfer minigame did not close.";
+            return false;
+        }
+
+        const string message = "Scenario closed the liquid-transfer minigame without finishing or committing it.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
     private bool TryStartNearFullContainerTransfer(out string error)
     {
         if (!TryFillBiochemContainerNearlyFull(out var source, out error))
@@ -5440,6 +5580,104 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         var message = $"Started container transfer with {source.CurrentTotal:F3}/{source.Capacity:F3} mL "
             + $"Biochem in the source and {receiver.CurrentTotal:F3} mL in the receiver.";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool TryStartNearFullLiquidDrainingMinigame(out string error)
+    {
+        if (!TryFillBiochemContainerNearlyFull(out var source, out error))
+        {
+            return false;
+        }
+
+        var manager = MinigameBase.main;
+        if (!manager || manager.currentMinigame)
+        {
+            error = "the game minigame manager is unavailable or already active.";
+            return false;
+        }
+
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        var minigameType = assemblies
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.LiquidTransferMinigame",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        var patchType = assemblies
+            .Select(assembly => assembly.GetType(
+                "RealisticLiquidTransfer.StartLiquidTransferPatch",
+                throwOnError: false))
+            .FirstOrDefault(type => type != null);
+        if (minigameType == null || patchType == null)
+        {
+            error = "the liquid-transfer mod's draining minigame setup is unavailable.";
+            return false;
+        }
+
+        const BindingFlags staticFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var spriteNameMethod = patchType.GetMethod("GetContainerSpriteName", staticFlags);
+        var compositionMethod = patchType.GetMethod("GetContainerComposition", staticFlags);
+        if (spriteNameMethod == null || compositionMethod == null)
+        {
+            error = "the liquid-transfer mod's container appearance helpers are unavailable.";
+            return false;
+        }
+
+        var constructors = minigameType.GetConstructors(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        var constructor = constructors.FirstOrDefault(candidate =>
+        {
+            var parameters = candidate.GetParameters();
+            return parameters.Length == 5
+                && parameters[0].ParameterType == typeof(WaterContainerItem)
+                && parameters[1].ParameterType == typeof(string)
+                && parameters[2].ParameterType == typeof(float)
+                && parameters[3].ParameterType == typeof(float)
+                && parameters[4].ParameterType.IsArray;
+        });
+        if (constructor == null)
+        {
+            error = "the liquid-transfer mod's draining minigame constructor is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            var spriteName = spriteNameMethod.Invoke(null, new object[] { source, "drain" });
+            var composition = compositionMethod.Invoke(null, new object[] { source, "drain" });
+            var minigame = constructor.Invoke(new[]
+            {
+                source,
+                spriteName,
+                source.Capacity,
+                source.CurrentTotal,
+                composition
+            });
+            if (!(minigame is Minigame gameMinigame))
+            {
+                error = "the liquid-transfer mod created an invalid draining minigame.";
+                return false;
+            }
+
+            manager.StartMinigame(gameMinigame, null);
+        }
+        catch (TargetInvocationException exception)
+        {
+            error = $"the draining minigame could not start: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"the draining minigame could not start: {exception.Message}";
+            return false;
+        }
+
+        var message = $"Started liquid-draining minigame with "
+            + $"{source.CurrentTotal:F3}/{source.Capacity:F3} mL Biochem in one container.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
@@ -7007,6 +7245,9 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != StartGameLiquidDrainTransfer
                 && inputEvent.type != FillBiochemContainerNearlyFull
                 && inputEvent.type != StartNearFullContainerTransfer
+                && inputEvent.type != CloseLiquidTransferMinigameWithoutFinishing
+                && inputEvent.type != PrepareLocalGlowfruitCraftLoadout
+                && inputEvent.type != StartNearFullLiquidDrainingMinigame
                 && inputEvent.type != TeleportLiquidDropsThroughOpeningsAction
                 && inputEvent.type != TeleportCerealDropsThroughOpenings
                 && inputEvent.type != VerifyGameLiquidDrainTransfer
@@ -7323,6 +7564,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             case StartGameLiquidDrainTransfer:
             case FillBiochemContainerNearlyFull:
             case StartNearFullContainerTransfer:
+            case CloseLiquidTransferMinigameWithoutFinishing:
+            case PrepareLocalGlowfruitCraftLoadout:
+            case StartNearFullLiquidDrainingMinigame:
             case TeleportLiquidDropsThroughOpeningsAction:
             case TeleportCerealDropsThroughOpenings:
             case VerifyGameLiquidDrainTransfer:
@@ -7465,6 +7709,11 @@ internal sealed class InputRecorderController : MonoBehaviour
             case StartGameLiquidDrainTransfer: return "start-game-liquid-drain-transfer";
             case FillBiochemContainerNearlyFull: return "fill-biochem-container-nearly-full";
             case StartNearFullContainerTransfer: return "start-near-full-container-transfer";
+            case CloseLiquidTransferMinigameWithoutFinishing:
+                return "close-liquid-transfer-minigame-without-finishing";
+            case PrepareLocalGlowfruitCraftLoadout: return "prepare-local-glowfruit-craft-loadout";
+            case StartNearFullLiquidDrainingMinigame:
+                return "start-near-full-liquid-draining-minigame";
             case TeleportLiquidDropsThroughOpeningsAction: return "teleport-liquid-drops-through-openings";
             case TeleportCerealDropsThroughOpenings: return "teleport-cereal-drops-through-openings";
             case VerifyGameLiquidDrainTransfer: return "verify-game-liquid-drain-transfer";
@@ -7532,6 +7781,15 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "start-game-liquid-drain-transfer": type = StartGameLiquidDrainTransfer; return true;
             case "fill-biochem-container-nearly-full": type = FillBiochemContainerNearlyFull; return true;
             case "start-near-full-container-transfer": type = StartNearFullContainerTransfer; return true;
+            case "close-liquid-transfer-minigame-without-finishing":
+                type = CloseLiquidTransferMinigameWithoutFinishing;
+                return true;
+            case "prepare-local-glowfruit-craft-loadout":
+                type = PrepareLocalGlowfruitCraftLoadout;
+                return true;
+            case "start-near-full-liquid-draining-minigame":
+                type = StartNearFullLiquidDrainingMinigame;
+                return true;
             case "teleport-liquid-drops-through-openings":
                 type = TeleportLiquidDropsThroughOpeningsAction;
                 return true;
