@@ -114,7 +114,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 
     private ContainerVisual GetContainerUnderPointer(List<RaycastResult> uiCasts)
     {
-        var pointerPosition = Minigame.game.handPos / EffectiveScale;
+        var pointerPosition = ScreenToLayoutPoint(Minigame.game.handPos);
         var priorityContainerIndex = liquidSimulation.GetContainerIndexAtPoint(pointerPosition);
         var priorityContainer = (uint)priorityContainerIndex < interactiveContainers.Length
             ? interactiveContainers[priorityContainerIndex]
@@ -299,7 +299,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     {
         heldVisual = container;
         heldContainer = container.Transform;
-        heldOffset = container.Transform.anchoredPosition - handPosition / EffectiveScale;
+        heldOffset = container.Transform.anchoredPosition - ScreenToLayoutPoint(handPosition);
     }
 
     private void StartRotating(ContainerVisual container, Vector2 handPosition)
@@ -307,7 +307,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         activeRotationContainer = container;
         rotationController.Begin(
             container.Transform,
-            handPosition / EffectiveScale,
+            ScreenToLayoutPoint(handPosition),
             container.CenterWallPoints,
             container.LeftOpeningPoint,
             container.RightOpeningPoint,
@@ -322,7 +322,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var blockedByFunnel = false;
         ContainerVisual overlappingContainer = null;
         var arcDistance = rotationController.Rotate(
-            handPosition / EffectiveScale,
+            ScreenToLayoutPoint(handPosition),
             () =>
             {
                 if (!WouldOverlap(visual))

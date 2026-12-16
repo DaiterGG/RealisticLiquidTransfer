@@ -87,6 +87,25 @@ internal static class LiquidContainerLayout
         params RectTransform[] containers)
     {
         var available = screen.rect.size * 0.5f - Vector2.one * ScreenPadding;
+        return GetFitScale(layoutRoot, available, containers);
+    }
+
+    internal static float GetLowerHalfFitScale(
+        RectTransform screen,
+        RectTransform layoutRoot,
+        params RectTransform[] containers)
+    {
+        var available = new Vector2(
+            screen.rect.width * 0.5f - ScreenPadding,
+            screen.rect.height * 0.25f - ScreenPadding);
+        return Mathf.Clamp(GetFitScale(layoutRoot, available, containers), 0.01f, 1f);
+    }
+
+    private static float GetFitScale(
+        RectTransform layoutRoot,
+        Vector2 available,
+        RectTransform[] containers)
+    {
         var maxX = 0f;
         var maxY = 0f;
         foreach (var container in containers)

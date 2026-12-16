@@ -32,6 +32,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private bool warnedMissingSimulation;
     private bool loggedFirstUpdate;
     private float fitScale;
+    private bool lowerHalfLayout;
     private float[] initialSimulatedLiquidAmounts;
     private float[] finalSimulatedLiquidAmounts;
     private float[] targetLiquidAmounts;
@@ -295,6 +296,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             UpdateFunnelGeometry();
         }
 
+        lowerHalfLayout = !drainOnly
+            && customCraftCommit == null
+            && glowfruitCraftCommit == null
+            && cerealParticleContainer == null;
         if (drainOnly)
         {
             fitScale = LiquidContainerLayout.GetFitScale(
@@ -304,7 +309,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else if (hasFunnel)
         {
-            fitScale = LiquidContainerLayout.GetFitScale(
+            fitScale = LiquidContainerLayout.GetLowerHalfFitScale(
                 game.minigameScreen,
                 screenRoot,
                 receivingContainer.Transform,
@@ -329,11 +334,18 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else
         {
-            fitScale = LiquidContainerLayout.GetFitScale(
+            fitScale = LiquidContainerLayout.GetLowerHalfFitScale(
                 game.minigameScreen,
                 screenRoot,
                 receivingContainer.Transform,
                 sourceContainer.Transform);
+        }
+
+        if (lowerHalfLayout)
+        {
+            screenRoot.anchoredPosition = new Vector2(
+                0f,
+                -game.minigameScreen.rect.height * 0.25f);
         }
 
         screenRoot.localScale = Vector3.one * EffectiveScale;
@@ -733,7 +745,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         var game = Minigame.game;
-        var pointerPosition = game.handPos / EffectiveScale;
+        var pointerPosition = ScreenToLayoutPoint(game.handPos);
         if (game.handStartedClicking)
         {
             if (Input.GetMouseButton(1))
@@ -818,7 +830,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 || (glowfruitCraftCommit != null && heldVisual != receivingContainer)))
         {
             var previousPosition = heldContainer.anchoredPosition;
-            heldContainer.anchoredPosition = game.handPos / EffectiveScale + heldOffset;
+            heldContainer.anchoredPosition = ScreenToLayoutPoint(game.handPos) + heldOffset;
             var targetPosition = heldContainer.anchoredPosition;
             heldContainer.anchoredPosition = previousPosition;
             MoveContainer(heldVisual, targetPosition);
@@ -1027,6 +1039,12 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     }
 
     private float EffectiveScale => fitScale;
+
+    private Vector2 ScreenToLayoutPoint(Vector2 screenPosition)
+    {
+        var layoutOffset = lowerHalfLayout ? screenRoot.anchoredPosition : Vector2.zero;
+        return (screenPosition - layoutOffset) / EffectiveScale;
+    }
 
     internal void RestoreHand()
     {
