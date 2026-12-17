@@ -100,6 +100,57 @@ internal static class LiquidContainerLayout
         return Mathf.Clamp(GetFitScale(layoutRoot, available, containers), 0.01f, 1f);
     }
 
+    internal static float GetAsymmetricFitScale(
+        RectTransform screen,
+        RectTransform layoutRoot,
+        params RectTransform[] elements)
+    {
+        var screenCorners = new Vector3[4];
+        screen.GetWorldCorners(screenCorners);
+        var screenMinX = float.PositiveInfinity;
+        var screenMaxX = float.NegativeInfinity;
+        var screenMinY = float.PositiveInfinity;
+        var screenMaxY = float.NegativeInfinity;
+        foreach (var corner in screenCorners)
+        {
+            var point = layoutRoot.InverseTransformPoint(corner);
+            screenMinX = Mathf.Min(screenMinX, point.x);
+            screenMaxX = Mathf.Max(screenMaxX, point.x);
+            screenMinY = Mathf.Min(screenMinY, point.y);
+            screenMaxY = Mathf.Max(screenMaxY, point.y);
+        }
+
+        var minX = float.PositiveInfinity;
+        var maxX = float.NegativeInfinity;
+        var minY = float.PositiveInfinity;
+        var maxY = float.NegativeInfinity;
+        foreach (var element in elements)
+        {
+            var corners = new Vector3[4];
+            element.GetWorldCorners(corners);
+            foreach (var corner in corners)
+            {
+                var point = layoutRoot.InverseTransformPoint(corner);
+                minX = Mathf.Min(minX, point.x);
+                maxX = Mathf.Max(maxX, point.x);
+                minY = Mathf.Min(minY, point.y);
+                maxY = Mathf.Max(maxY, point.y);
+            }
+        }
+
+        var availableLeft = Mathf.Max(0f, -screenMinX - ScreenPadding);
+        var availableRight = Mathf.Max(0f, screenMaxX - ScreenPadding);
+        var availableBottom = Mathf.Max(0f, -screenMinY - ScreenPadding);
+        var availableTop = Mathf.Max(0f, screenMaxY - ScreenPadding);
+        var scaleX = Mathf.Min(
+            minX < 0f ? availableLeft / -minX : float.PositiveInfinity,
+            maxX > 0f ? availableRight / maxX : float.PositiveInfinity);
+        var scaleY = Mathf.Min(
+            minY < 0f ? availableBottom / -minY : float.PositiveInfinity,
+            maxY > 0f ? availableTop / maxY : float.PositiveInfinity);
+        return Mathf.Clamp(Mathf.Min(scaleX, scaleY), 0.01f, 1f);
+    }
+
     private static float GetFitScale(
         RectTransform layoutRoot,
         Vector2 available,

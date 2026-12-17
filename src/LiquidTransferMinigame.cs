@@ -231,6 +231,10 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                     "glow1");
             }
         }
+        var isRegularTransfer = !drainOnly
+            && customCraftCommit == null
+            && glowfruitCraftCommit == null
+            && cerealParticleContainer == null;
         if (drainOnly)
         {
             receivingContainer.Transform.anchoredPosition = -LiquidContainerLayout.TransformOpeningPoint(
@@ -304,12 +308,21 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else if (hasFunnel)
         {
-            fitScale = LiquidContainerLayout.GetLowerHalfFitScale(
-                game.minigameScreen,
-                screenRoot,
-                receivingContainer.Transform,
-                sourceContainer.Transform,
-                funnelDragSurface.rectTransform);
+            fitScale = isRegularTransfer
+                ? LiquidContainerLayout.GetAsymmetricFitScale(
+                    game.minigameScreen,
+                    screenRoot,
+                    receivingContainer.Transform,
+                    sourceContainer.Transform,
+                    leftFunnelSide.rectTransform,
+                    rightFunnelSide.rectTransform,
+                    funnelDragSurface.rectTransform)
+                : LiquidContainerLayout.GetLowerHalfFitScale(
+                    game.minigameScreen,
+                    screenRoot,
+                    receivingContainer.Transform,
+                    sourceContainer.Transform,
+                    funnelDragSurface.rectTransform);
         }
         else if (glowfruitCraftCommit != null)
         {
@@ -329,7 +342,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
         else
         {
-            fitScale = LiquidContainerLayout.GetLowerHalfFitScale(
+            fitScale = LiquidContainerLayout.GetAsymmetricFitScale(
                 game.minigameScreen,
                 screenRoot,
                 receivingContainer.Transform,
