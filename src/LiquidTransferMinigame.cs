@@ -9,7 +9,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
 {
     private const float HandScale = 0.85f;
     private const float CerealCraftBowlScale = 0.7f;
-    private const float GlowfruitSequenceDurationSeconds = 2f;
+    private const float GlowfruitSequenceDurationSeconds = 1f;
     private const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int GlowfruitSequenceMilliliters = 10;
     private static int glowfruitLayoutSequence;
