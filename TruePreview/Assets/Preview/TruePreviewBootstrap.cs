@@ -33,6 +33,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private const float GlowfruitJarFillAmountMaximum = GlowfruitJarCapacityMaximum;
     private const float DefaultGlowfruitJarCapacity = 1000f;
     private const float DefaultGlowfruitJarFillAmount = 500f;
+    private const string SingleGlowfruitScenarioId = "glowfruit-biochem-1";
     private const string GlowfruitJarScenarioId = "glowfruit-biochem-emptyjar-1";
     private const string GlowfruitJarCapacityPreference =
         "RealisticLiquidTransfer.TruePreview.GlowfruitJarCapacity";
@@ -495,6 +496,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
     private int selectedScenarioIndex;
     private int scenarioLayoutSequence;
     private bool paused;
+    private bool previewDropDiagnosticsEnabled;
     private bool surfaceShaderRequested = true;
     private bool wallDebugVisible = true;
     private bool warnedMissingFruitAudio;
@@ -566,6 +568,10 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         {
             UpdateGlowfruitSequences(Time.unscaledDeltaTime);
             liquidSimulation.Tick(Time.unscaledDeltaTime);
+            if (previewDropDiagnosticsEnabled)
+            {
+                liquidSimulation.LogPreviewDropDiagnostics(Time.frameCount);
+            }
         }
 
         amountRefreshTimer -= Time.unscaledDeltaTime;
@@ -773,6 +779,8 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
 
         var scenario = Scenarios[selectedScenarioIndex];
         var isGlowfruitJarScenario = scenario.Id == GlowfruitJarScenarioId;
+        previewDropDiagnosticsEnabled =
+            scenario.Id == SingleGlowfruitScenarioId || isGlowfruitJarScenario;
         if (isGlowfruitJarScenario)
         {
             glowfruitJarFillAmount = Mathf.Clamp(
@@ -1170,6 +1178,15 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         }
         liquidAmounts = new float[containerTransforms.Length];
         liquidSimulation.ConfigureForMinigame(false);
+        liquidSimulation.SetPreviewDropDiagnosticsEnabled(previewDropDiagnosticsEnabled);
+        if (previewDropDiagnosticsEnabled)
+        {
+            Debug.Log(
+                "[TruePreview.DropDiag] Enabled after each simulation tick. "
+                + "Assignment: 0=unassigned, 1=receiver, 2=Glowfruit; membership values "
+                + "are bitmasks, and actualMembership is recomputed from drop position.");
+        }
+
         if (isGlowfruitJarScenario)
         {
             CreateGlowfruitJarFillSlider(receiverTransform);

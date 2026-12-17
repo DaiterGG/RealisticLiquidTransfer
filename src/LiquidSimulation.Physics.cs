@@ -2066,6 +2066,9 @@ internal sealed partial class LiquidSimulation
                     -1f);
             }
 
+#if LIQUID_TRANSFER_PREVIEW
+            LogPreviewDropRemoval(drop);
+#endif
             RecordDebugOffscreenRemoval(
                 dropIds[drop],
                 positions[drop],

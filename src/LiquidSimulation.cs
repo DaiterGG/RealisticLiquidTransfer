@@ -621,6 +621,77 @@ internal sealed partial class LiquidSimulation
         containerAmountState.CopyInflowAmounts(amounts);
     }
 
+#if LIQUID_TRANSFER_PREVIEW
+    private bool previewDropDiagnosticsEnabled;
+
+    internal void SetPreviewDropDiagnosticsEnabled(bool enabled)
+    {
+        previewDropDiagnosticsEnabled = enabled;
+    }
+
+    internal void LogPreviewDropDiagnostics(int frame)
+    {
+        if (!previewDropDiagnosticsEnabled || count == 0)
+        {
+            return;
+        }
+
+        var message = new System.Text.StringBuilder(128 + count * 112);
+        message.Append("[TruePreview.DropDiag] frame=")
+            .Append(frame)
+            .Append(" simulationTime=")
+            .Append(elapsedSimulationSeconds.ToString("F3"))
+            .Append("s ");
+        for (var drop = 0; drop < count; drop++)
+        {
+            if (drop > 0)
+            {
+                message.Append(" | ");
+            }
+
+            var position = positions[drop];
+            var velocity = velocities[drop];
+            message.Append("id=")
+                .Append(dropIds[drop])
+                .Append(" posRoot=(")
+                .Append(position.x.ToString("F3"))
+                .Append(',')
+                .Append(position.y.ToString("F3"))
+                .Append(") velocity=(")
+                .Append(velocity.x.ToString("F3"))
+                .Append(',')
+                .Append(velocity.y.ToString("F3"))
+                .Append(") assignment=")
+                .Append(GetContainerAssignment(containerMemberships[drop]))
+                .Append(" cachedMembership=")
+                .Append(containerMemberships[drop])
+                .Append(" actualMembership=")
+                .Append(GetContainerMemberships(position));
+        }
+
+        Debug.Log(message.ToString());
+    }
+
+    internal void LogPreviewDropRemoval(int drop)
+    {
+        if (!previewDropDiagnosticsEnabled)
+        {
+            return;
+        }
+
+        var position = positions[drop];
+        var velocity = velocities[drop];
+        Debug.Log(
+            $"[TruePreview.DropDiag] frame={Time.frameCount} "
+            + $"simulationTime={elapsedSimulationSeconds:F3}s state=removed "
+            + $"id={dropIds[drop]} posRoot=({position.x:F3},{position.y:F3}) "
+            + $"velocity=({velocity.x:F3},{velocity.y:F3}) "
+            + $"assignment={GetContainerAssignment(containerMemberships[drop])} "
+            + $"cachedMembership={containerMemberships[drop]} "
+            + $"actualMembership={GetContainerMemberships(position)}");
+    }
+#endif
+
     internal bool TrySpawnLiquidDropInLowerHeight(
         int containerIndex,
         string liquidId,
