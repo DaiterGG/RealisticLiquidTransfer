@@ -1,5 +1,7 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('water-bottle-200-drops-idle', 'glowfruit-five-source-idle')]
+    [string]$Scenario = 'water-bottle-200-drops-idle',
     [string]$UnityEditorPath = $env:UNITY_EDITOR,
     [string]$OutputDirectory
 )
@@ -19,7 +21,7 @@ else {
 }
 $profilerRunnerSource = Join-Path $PSScriptRoot 'LiquidSimulationProfilerRunner.cs'
 $reportScript = Join-Path $PSScriptRoot 'Analyze-UnityProfiler.ps1'
-$scenarioName = 'water-bottle-200-drops-idle'
+$scenarioName = $Scenario
 $dropCount = 200
 $durationSeconds = 1
 $updatesPerSecond = 60
@@ -59,6 +61,7 @@ $unityLogPath = Join-Path $resultDirectory "$scenarioName-$timestamp-unity.log"
 $reportPath = Join-Path $resultDirectory "$scenarioName-$timestamp-report.md"
 $sourceFiles = @(
     'LiquidSimulation.cs',
+    'LiquidSimulation.MultiContainer.cs',
     'LiquidSimulation.Physics.cs',
     'LiquidSimulation.ContainerShape.cs',
     'LiquidSimulation.Geometry.cs',
@@ -115,10 +118,18 @@ try {
         $diagnosticLogPath,
         '-repositoryRoot',
         $repositoryRoot,
+        '-scenario',
+        $Scenario,
         '-profileCapture',
         $capturePath
     )
-    Write-Output "Profiling $dropCount bottle drops at rest for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
+    $workloadDescription = if ($Scenario -eq 'glowfruit-five-source-idle') {
+        'five idle Glowfruit sources, one receiver, and no drops'
+    }
+    else {
+        "$dropCount bottle drops at rest"
+    }
+    Write-Output "Profiling $workloadDescription for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
     & $unityCli.Source @unityArguments
     $scenarioExitCode = $LASTEXITCODE
     if ($scenarioExitCode -ne 0) {

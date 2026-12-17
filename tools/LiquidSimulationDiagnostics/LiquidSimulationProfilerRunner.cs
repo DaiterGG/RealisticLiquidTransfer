@@ -19,9 +19,27 @@ namespace RealisticLiquidTransfer
         private const float WaterBottleCapacity = 500f;
         private const float BottleLiquidAmount = LiquidUnitCount;
         private const float BottleMoveDistance = 40f;
+        private const int GlowfruitSourceCount = 5;
+        private const float GlowfruitReceiverCapacity = 500f;
+        private const float GlowfruitFruitCapacity = 200f;
+        private const float ReferenceCapacity = 250f;
         private const byte MinimumVisibleAlpha = 32;
 
         public static void Run()
+        {
+            if (string.Equals(
+                    GetArgument("-scenario"),
+                    "glowfruit-five-source-idle",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                RunGlowfruitIdle();
+                return;
+            }
+
+            RunWaterBottle();
+        }
+
+        private static void RunWaterBottle()
         {
             GameObject canvasObject = null;
             GameObject screenObject = null;
@@ -303,6 +321,315 @@ namespace RealisticLiquidTransfer
                 }
 
                 EditorApplication.Exit(exitCode);
+            }
+        }
+
+        private static void RunGlowfruitIdle()
+        {
+            GameObject canvasObject = null;
+            GameObject screenObject = null;
+            GameObject rootObject = null;
+            var exitCode = 0;
+            try
+            {
+                var repositoryRoot = GetArgument("-repositoryRoot");
+                var diagnosticLogPath = GetArgument("-diagnosticLog");
+                var profilePath = GetArgument("-profileCapture");
+                if (string.IsNullOrWhiteSpace(repositoryRoot)
+                    || string.IsNullOrWhiteSpace(diagnosticLogPath)
+                    || string.IsNullOrWhiteSpace(profilePath))
+                {
+                    throw new ArgumentException(
+                        "Expected -repositoryRoot, -diagnosticLog, and -profileCapture arguments.");
+                }
+
+                if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
+                    || !GeneratedContainerBoundaryCatalog.TryGet("glow1", out var fruitBoundary)
+                    || !receiverBoundary.HasOpening
+                    || !fruitBoundary.HasOpening)
+                {
+                    throw new InvalidOperationException(
+                        "Coffee or Glowfruit container boundaries are unavailable.");
+                }
+
+                var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
+                var fruitArea = EstimateArea(fruitBoundary.WallCenterlinePoints);
+                if (receiverArea <= 0d || fruitArea <= 0d)
+                {
+                    throw new InvalidOperationException(
+                        "Could not calculate Glowfruit fixture container areas.");
+                }
+
+                var viewportSize = new Vector2(1920f, 1080f);
+                canvasObject = new GameObject("GlowfruitIdleProfilerCanvas", typeof(RectTransform));
+                var canvasRoot = canvasObject.GetComponent<RectTransform>();
+                ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+
+                screenObject = new GameObject("GlowfruitIdleProfilerScreen", typeof(RectTransform));
+                var screen = screenObject.GetComponent<RectTransform>();
+                ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+
+                rootObject = new GameObject("GlowfruitIdleProfilerRoot", typeof(RectTransform));
+                var root = rootObject.GetComponent<RectTransform>();
+                ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+                var receiverSize = LoadVisibleSpriteSize(
+                    Path.Combine(repositoryRoot, "resources", "sprites", "containers", "coffee.png"));
+                var fruitSize = LoadVisibleSpriteSize(
+                    Path.Combine(repositoryRoot, "resources", "sprites", "containers", "glow1.png"));
+                var receiver = CreateContainer(root, "EmptyCoffeeReceiver", receiverSize);
+                var fruits = new RectTransform[GlowfruitSourceCount];
+                for (var index = 0; index < fruits.Length; index++)
+                {
+                    fruits[index] = CreateContainer(root, "GlowfruitSource" + (index + 1), fruitSize);
+                    fruits[index].localRotation = Quaternion.Euler(
+                        0f,
+                        0f,
+                        new[] { 5f, -7f, 3f, -4f, 8f }[index]);
+                }
+
+                if (!LiquidContainerLayout.TryGetAreaScaledScale(
+                        GlowfruitReceiverCapacity,
+                        ReferenceCapacity,
+                        receiverArea,
+                        receiverArea,
+                        out var receiverScale)
+                    || !LiquidContainerLayout.TryGetAreaScaledScale(
+                        GlowfruitFruitCapacity,
+                        ReferenceCapacity,
+                        receiverArea,
+                        fruitArea,
+                        out var fruitScale))
+                {
+                    throw new InvalidOperationException(
+                        "Could not calculate Glowfruit fixture container scales.");
+                }
+
+                receiver.localScale = Vector3.one * receiverScale;
+                foreach (var fruit in fruits)
+                {
+                    fruit.localScale = Vector3.one * fruitScale;
+                }
+
+                PositionGlowfruitSources(receiver, fruits);
+                var interactiveContainers = new RectTransform[fruits.Length + 1];
+                interactiveContainers[0] = receiver;
+                Array.Copy(fruits, 0, interactiveContainers, 1, fruits.Length);
+                root.localScale = Vector3.one
+                    * LiquidContainerLayout.GetFitScale(screen, root, interactiveContainers);
+
+                var containerSetups =
+                    new LiquidSimulationContainerSetup[GlowfruitSourceCount + 1];
+                containerSetups[0] = CreateContainerSetup(receiver, receiverBoundary,
+                    GlowfruitReceiverCapacity, Array.Empty<LiquidProfileEntry>());
+                for (var index = 0; index < fruits.Length; index++)
+                {
+                    var liquidId =
+                        $"{LiquidDensityCatalog.GlowfruitBiochemSimulationLiquidPrefix}{index}";
+                    containerSetups[index + 1] = CreateContainerSetup(
+                        fruits[index],
+                        fruitBoundary,
+                        GlowfruitFruitCapacity,
+                        Array.Empty<LiquidProfileEntry>(),
+                        new[]
+                        {
+                            new LiquidProfileEntry(
+                                liquidId,
+                                0f,
+                                new Color32(179, 255, 37, 255))
+                        });
+                }
+
+                var simulation = new LiquidSimulation(
+                    root,
+                    containerSetups,
+                    LiquidSimulation.DefaultPackingTenths / 100f,
+                    headless: true);
+                simulation.ConfigureForMinigame(false);
+                simulation.SetDropRadiusMultiplier(
+                    LiquidSimulation.GlowfruitDropRadiusMultiplier);
+                if (simulation.Count != 0
+                    || simulation.CaptureDropSnapshots().Length != 0
+                    || simulation.LiquidTypeCount != GlowfruitSourceCount)
+                {
+                    throw new InvalidOperationException(
+                        $"Expected an empty five-fruit setup; found {simulation.Count} liquid units, "
+                        + $"{simulation.CaptureDropSnapshots().Length} drops, and "
+                        + $"{simulation.LiquidTypeCount} registered liquid types.");
+                }
+
+                var profileDirectory = Path.GetDirectoryName(Path.GetFullPath(profilePath));
+                if (!Directory.Exists(profileDirectory))
+                {
+                    Directory.CreateDirectory(profileDirectory);
+                }
+
+                var updateCount = DefaultSimulationDurationSeconds * UpdatesPerSecond;
+                ProfilerDriver.deepProfiling = true;
+                var profilePaths = new System.Collections.Generic.List<string>();
+                for (var segmentIndex = 0;
+                    segmentIndex < DefaultSimulationDurationSeconds;
+                    segmentIndex++)
+                {
+                    var segmentPath = GetProfileSegmentPath(
+                        profilePath,
+                        segmentIndex,
+                        DefaultSimulationDurationSeconds);
+                    ProfilerDriver.enabled = true;
+                    Profiler.logFile = segmentPath;
+                    Profiler.enableBinaryLog = true;
+                    Profiler.enabled = true;
+                    if (!ProfilerDriver.deepProfiling || !Profiler.enabled)
+                    {
+                        throw new InvalidOperationException(
+                            "Unity Deep Profile could not be enabled.");
+                    }
+
+                    for (var update = 0; update < updateCount; update++)
+                    {
+                        simulation.Tick(1f / UpdatesPerSecond);
+                    }
+
+                    Profiler.enabled = false;
+                    ProfilerDriver.enabled = false;
+                    profilePaths.Add(segmentPath);
+                }
+
+                if (simulation.Count != 0
+                    || simulation.CaptureDropSnapshots().Length != 0)
+                {
+                    throw new InvalidOperationException(
+                        "The idle Glowfruit simulation unexpectedly created liquid drops.");
+                }
+
+                for (var containerIndex = 0; containerIndex < GlowfruitSourceCount + 1; containerIndex++)
+                {
+                    if (Mathf.Abs(simulation.GetContainerLiquidAmount(containerIndex)) > 0.001f)
+                    {
+                        throw new InvalidOperationException(
+                            $"Idle Glowfruit simulation changed liquid amount in container "
+                            + $"{containerIndex}.");
+                    }
+                }
+
+                WriteDiagnosticLog(
+                    diagnosticLogPath,
+                    $"PASS: idle Glowfruit minigame workload used {GlowfruitSourceCount} fruit "
+                    + $"sources and one receiver, with 0 drops and no input, spawning, or movement, "
+                    + $"for {DefaultSimulationDurationSeconds} simulated second "
+                    + $"({updateCount} updates); liquid accounting remained at 0 ml.");
+                Debug.Log(
+                    $"PASS: profiled the idle Glowfruit workload for "
+                    + $"{DefaultSimulationDurationSeconds} second(s): "
+                    + $"{profilePaths.Count} capture segment(s).");
+            }
+            catch (Exception exception)
+            {
+                Profiler.enabled = false;
+                ProfilerDriver.enabled = false;
+                Debug.LogException(exception);
+                var diagnosticLogPath = GetArgument("-diagnosticLog");
+                if (!string.IsNullOrWhiteSpace(diagnosticLogPath))
+                {
+                    WriteDiagnosticLog(diagnosticLogPath, "FAIL: " + exception);
+                }
+
+                exitCode = 1;
+            }
+            finally
+            {
+                if (rootObject)
+                {
+                    UnityEngine.Object.DestroyImmediate(rootObject);
+                }
+
+                if (screenObject)
+                {
+                    UnityEngine.Object.DestroyImmediate(screenObject);
+                }
+
+                if (canvasObject)
+                {
+                    UnityEngine.Object.DestroyImmediate(canvasObject);
+                }
+
+                EditorApplication.Exit(exitCode);
+            }
+        }
+
+        private static LiquidSimulationContainerSetup CreateContainerSetup(
+            RectTransform container,
+            ContainerBoundaryData boundary,
+            float capacity,
+            LiquidProfileEntry[] composition,
+            LiquidProfileEntry[] registeredLiquidTypes = null)
+        {
+            return new LiquidSimulationContainerSetup(
+                container,
+                boundary.WallCenterlinePoints,
+                capacity,
+                composition,
+                boundary.OpeningWidth,
+                boundary.OpeningPosition
+                    + Vector2.left * (boundary.OpeningWidth * 0.5f),
+                boundary.OpeningPosition
+                    + Vector2.right * (boundary.OpeningWidth * 0.5f),
+                boundary.InnerWallPoints,
+                registeredLiquidTypes);
+        }
+
+        private static void PositionGlowfruitSources(
+            RectTransform receiver,
+            RectTransform[] fruits)
+        {
+            var receiverHeight = receiver.rect.height * Mathf.Abs(receiver.localScale.y);
+            receiver.anchoredPosition = new Vector2(
+                0f,
+                -receiverHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
+            var receiverTop = receiver.anchoredPosition.y + receiverHeight * 0.5f;
+            const int lowerRowCount = 3;
+            const float clusterGap = 1.2f;
+            var widths = new float[fruits.Length];
+            var heights = new float[fruits.Length];
+            for (var index = 0; index < fruits.Length; index++)
+            {
+                var rotation = fruits[index].localEulerAngles.z * Mathf.Deg2Rad;
+                var width = fruits[index].rect.width * Mathf.Abs(fruits[index].localScale.x);
+                var height = fruits[index].rect.height * Mathf.Abs(fruits[index].localScale.y);
+                widths[index] = Mathf.Abs(Mathf.Cos(rotation)) * width
+                    + Mathf.Abs(Mathf.Sin(rotation)) * height;
+                heights[index] = Mathf.Abs(Mathf.Sin(rotation)) * width
+                    + Mathf.Abs(Mathf.Cos(rotation)) * height;
+            }
+
+            var lowerRowHeight = Mathf.Max(heights[0], Mathf.Max(heights[1], heights[2]));
+            var upperRowHeight = Mathf.Max(heights[3], heights[4]);
+            var lowerRowCenterY = receiverTop
+                + LiquidContainerLayout.ContainerGap
+                + lowerRowHeight * 0.5f;
+            var upperRowCenterY = lowerRowCenterY
+                + lowerRowHeight * 0.5f
+                + clusterGap
+                + upperRowHeight * 0.5f;
+
+            for (var row = 0; row < 2; row++)
+            {
+                var firstIndex = row == 0 ? 0 : lowerRowCount;
+                var rowCount = row == 0 ? lowerRowCount : fruits.Length - lowerRowCount;
+                var rowWidth = clusterGap * (rowCount - 1);
+                for (var index = firstIndex; index < firstIndex + rowCount; index++)
+                {
+                    rowWidth += widths[index];
+                }
+
+                var x = -rowWidth * 0.5f;
+                var rowCenterY = row == 0 ? lowerRowCenterY : upperRowCenterY;
+                for (var index = firstIndex; index < firstIndex + rowCount; index++)
+                {
+                    x += widths[index] * 0.5f;
+                    fruits[index].anchoredPosition = new Vector2(x, rowCenterY);
+                    x += widths[index] * 0.5f + clusterGap;
+                }
             }
         }
 
