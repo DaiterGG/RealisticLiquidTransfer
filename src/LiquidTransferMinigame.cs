@@ -12,6 +12,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float GlowfruitSequenceDurationSeconds = 1f;
     private const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int GlowfruitSequenceMilliliters = 10;
+    private const int GlowfruitDropMilliliters = 2;
+    private const int GlowfruitSequenceDropCount =
+        GlowfruitSequenceMilliliters / GlowfruitDropMilliliters;
     private static int glowfruitLayoutSequence;
     private Image handImage;
     private Text controlsText;
@@ -912,19 +915,19 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             }
 
             var dropsDue = sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds
-                ? GlowfruitSequenceMilliliters
+                ? GlowfruitSequenceDropCount
                 : 1 + Mathf.FloorToInt(
                     sequence.ElapsedSeconds
-                        * (GlowfruitSequenceMilliliters - 1)
+                        * (GlowfruitSequenceDropCount - 1)
                         / GlowfruitSequenceDurationSeconds);
-            while (sequence.SpawnedMilliliters < dropsDue)
+            while (sequence.SpawnedMilliliters / GlowfruitDropMilliliters < dropsDue)
             {
                 if (!TrySpawnGlowfruitBiochemMilliliter(sourceIndex))
                 {
                     break;
                 }
 
-                sequence.SpawnedMilliliters++;
+                sequence.SpawnedMilliliters += GlowfruitDropMilliliters;
             }
 
             if (sequence.ElapsedSeconds >= GlowfruitSequenceDurationSeconds)
@@ -955,7 +958,7 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         if (!liquidSimulation.TrySpawnLiquidDropInLowerHeight(
                 sourceIndex + 1,
                 glowfruitBiochemLiquidIds[sourceIndex],
-                1f,
+                GlowfruitDropMilliliters,
                 0.3f,
                 GlowfruitDropContainerIgnoreDelaySeconds))
         {
