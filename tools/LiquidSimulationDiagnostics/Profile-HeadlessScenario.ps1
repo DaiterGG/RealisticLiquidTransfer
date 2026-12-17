@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('water-bottle-200-drops-idle', 'glowfruit-five-source-idle')]
+    [ValidateSet(
+        'water-bottle-200-drops-idle',
+        'glowfruit-five-source-idle',
+        'glowfruit-five-source-moving')]
     [string]$Scenario = 'water-bottle-200-drops-idle',
     [string]$UnityEditorPath = $env:UNITY_EDITOR,
     [string]$OutputDirectory
@@ -126,8 +129,17 @@ try {
     $workloadDescription = if ($Scenario -eq 'glowfruit-five-source-idle') {
         'five idle Glowfruit sources, one receiver, and no drops'
     }
+    elseif ($Scenario -eq 'glowfruit-five-source-moving') {
+        'five Glowfruit sources, one receiver, and one moving fruit source'
+    }
     else {
         "$dropCount bottle drops at rest"
+    }
+    $reportModIdentifier = if ($Scenario -like 'glowfruit-*') {
+        'RealisticLiquidTransfer'
+    }
+    else {
+        'LiquidSimulation.'
     }
     Write-Output "Profiling $workloadDescription for $durationSeconds simulated second ($updatesPerSecond updates/sec)."
     & $unityCli.Source @unityArguments
@@ -152,7 +164,7 @@ try {
     & $reportScript `
         -CapturePath $capturePath `
         -OutputPath $reportPath `
-        -ModIdentifier 'LiquidSimulation.' `
+        -ModIdentifier $reportModIdentifier `
         -UnityEditorPath $UnityEditorPath
 
     Write-Output "Profiler capture: $capturePath"

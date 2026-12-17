@@ -22,17 +22,26 @@ namespace RealisticLiquidTransfer
         private const int GlowfruitSourceCount = 5;
         private const float GlowfruitReceiverCapacity = 500f;
         private const float GlowfruitFruitCapacity = 200f;
+        private const float GlowfruitMoveDistance = 40f;
         private const float ReferenceCapacity = 250f;
         private const byte MinimumVisibleAlpha = 32;
 
         public static void Run()
         {
+            var scenario = GetArgument("-scenario");
             if (string.Equals(
-                    GetArgument("-scenario"),
+                    scenario,
                     "glowfruit-five-source-idle",
+                    StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    scenario,
+                    "glowfruit-five-source-moving",
                     StringComparison.OrdinalIgnoreCase))
             {
-                RunGlowfruitIdle();
+                RunGlowfruitScenario(string.Equals(
+                    scenario,
+                    "glowfruit-five-source-moving",
+                    StringComparison.OrdinalIgnoreCase));
                 return;
             }
 
@@ -324,7 +333,7 @@ namespace RealisticLiquidTransfer
             }
         }
 
-        private static void RunGlowfruitIdle()
+        private static void RunGlowfruitScenario(bool moveFruit)
         {
             GameObject canvasObject = null;
             GameObject screenObject = null;
@@ -465,6 +474,8 @@ namespace RealisticLiquidTransfer
                 }
 
                 var updateCount = DefaultSimulationDurationSeconds * UpdatesPerSecond;
+                var movedFruit = fruits[fruits.Length - 1];
+                var initialFruitPosition = movedFruit.anchoredPosition;
                 ProfilerDriver.deepProfiling = true;
                 var profilePaths = new System.Collections.Generic.List<string>();
                 for (var segmentIndex = 0;
@@ -487,12 +498,34 @@ namespace RealisticLiquidTransfer
 
                     for (var update = 0; update < updateCount; update++)
                     {
+                        if (moveFruit)
+                        {
+                            MoveGlowfruitSource(
+                                movedFruit,
+                                fruitBoundary,
+                                receiver,
+                                receiverBoundary,
+                                initialFruitPosition
+                                    + Vector2.up
+                                    * (GlowfruitMoveDistance * (update + 1f) / updateCount));
+                            simulation.RefreshContainerGeometry(movedFruit);
+                        }
+
                         simulation.Tick(1f / UpdatesPerSecond);
                     }
 
                     Profiler.enabled = false;
                     ProfilerDriver.enabled = false;
                     profilePaths.Add(segmentPath);
+                }
+
+                if (moveFruit
+                    && Vector2.Distance(
+                        movedFruit.anchoredPosition,
+                        initialFruitPosition + Vector2.up * GlowfruitMoveDistance) > 0.001f)
+                {
+                    throw new InvalidOperationException(
+                        "The scripted Glowfruit movement did not reach its target position.");
                 }
 
                 if (simulation.Count != 0
@@ -512,14 +545,18 @@ namespace RealisticLiquidTransfer
                     }
                 }
 
+                var movementDescription = moveFruit
+                    ? $"dragged one fruit source upward by {GlowfruitMoveDistance:F1} units "
+                        + "and refreshed its geometry each update"
+                    : "left all fruit sources stationary";
                 WriteDiagnosticLog(
                     diagnosticLogPath,
-                    $"PASS: idle Glowfruit minigame workload used {GlowfruitSourceCount} fruit "
-                    + $"sources and one receiver, with 0 drops and no input, spawning, or movement, "
+                    $"PASS: Glowfruit minigame workload used {GlowfruitSourceCount} fruit sources "
+                    + $"and one receiver, with 0 drops, no input or spawning, and {movementDescription}, "
                     + $"for {DefaultSimulationDurationSeconds} simulated second "
                     + $"({updateCount} updates); liquid accounting remained at 0 ml.");
                 Debug.Log(
-                    $"PASS: profiled the idle Glowfruit workload for "
+                    $"PASS: profiled the {(moveFruit ? "moving" : "idle")} Glowfruit workload for "
                     + $"{DefaultSimulationDurationSeconds} second(s): "
                     + $"{profilePaths.Count} capture segment(s).");
             }
@@ -576,6 +613,32 @@ namespace RealisticLiquidTransfer
                     + Vector2.right * (boundary.OpeningWidth * 0.5f),
                 boundary.InnerWallPoints,
                 registeredLiquidTypes);
+        }
+
+        private static void MoveGlowfruitSource(
+            RectTransform fruit,
+            ContainerBoundaryData fruitBoundary,
+            RectTransform receiver,
+            ContainerBoundaryData receiverBoundary,
+            Vector2 targetPosition)
+        {
+            ContainerMovementSystem.TryMove(
+                fruit,
+                targetPosition,
+                () => ContainerShapeCollision.ContainerWallsIntersect(
+                    fruitBoundary.WallCenterlinePoints,
+                    fruit.anchoredPosition,
+                    fruit.localScale.x,
+                    fruit.localEulerAngles.z,
+                    fruitBoundary.OpeningWidth,
+                    receiverBoundary.WallCenterlinePoints,
+                    receiver.anchoredPosition,
+                    receiver.localScale.x,
+                    receiver.localEulerAngles.z,
+                    receiverBoundary.OpeningWidth),
+                ContainerMovementSystem.DefaultMaximumDragLeashDistance,
+                out _,
+                out _);
         }
 
         private static void PositionGlowfruitSources(
