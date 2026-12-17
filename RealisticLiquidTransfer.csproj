@@ -26,6 +26,7 @@
     <Compile Include="src\LiquidTransferMinigame.Funnel.cs" />
     <Compile Include="src\LiquidTransferMinigame.Container.cs" />
     <Compile Include="src\LiquidTransferMinigame.ContainerCommit.cs" />
+    <Compile Include="src\CraftingBottleCapacity.cs" />
     <Compile Include="src\LiquidTransferMinigame.Debug.cs" />
     <Compile Include="src\LiquidTransferAudioController.cs" />
     <Compile Include="src\LiquidContainerLayout.cs" />
