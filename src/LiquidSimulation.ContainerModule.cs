@@ -10,6 +10,47 @@ internal static class ContainerMovementSystem
     private const int ContactNormalSamples = 16;
     private const float ContactNormalProbeDistance = ContainerShapeCollision.MovementStep * 2f;
 
+    internal static Vector2 TryAdvance(
+        Vector2 startPosition,
+        Vector2 targetPosition,
+        float maximumStep,
+        Func<Vector2, bool> canPlace)
+    {
+        if (maximumStep <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumStep));
+        }
+        if (canPlace == null)
+        {
+            throw new ArgumentNullException(nameof(canPlace));
+        }
+
+        var movement = targetPosition - startPosition;
+        var distance = movement.magnitude;
+        if (distance <= Mathf.Epsilon)
+        {
+            return startPosition;
+        }
+
+        var direction = movement / distance;
+        var position = startPosition;
+        var remaining = distance;
+        while (remaining > Mathf.Epsilon)
+        {
+            var step = Mathf.Min(maximumStep, remaining);
+            var candidate = position + direction * step;
+            if (!canPlace(candidate))
+            {
+                break;
+            }
+
+            position = candidate;
+            remaining -= step;
+        }
+
+        return position;
+    }
+
     internal static bool TryMove(
         RectTransform transform,
         Vector2 targetPosition,

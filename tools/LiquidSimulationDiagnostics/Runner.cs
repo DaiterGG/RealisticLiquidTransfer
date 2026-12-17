@@ -103,8 +103,10 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float ThreeContainerMaximumTrackedSpeed = 35f;
     private const string GlowfruitCraftingScenario = "glowfruit-crafting-10ml";
     private const int GlowfruitCraftingTraceDurationSeconds = 10;
-    private const float GlowfruitCraftingSequenceDurationSeconds = 2f;
-    private const int GlowfruitCraftingDropCount = 10;
+    private const float GlowfruitCraftingSequenceDurationSeconds = 1f;
+    private const int GlowfruitCraftingDropMilliliters = 2;
+    private const int GlowfruitCraftingDropCount = 5;
+    private const int GlowfruitCraftingTotalMilliliters = 10;
     private const float GlowfruitDropSpawnHeightFraction = 0.3f;
     private const float GlowfruitDropIgnoreSourceSeconds = 1f;
     private const float ThreeContainerOwnerSwitchMaximumFrameMovement = 600f;
@@ -1801,7 +1803,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             if (!simulation.TrySpawnLiquidDropInLowerHeight(
                                     1,
                                     liquidId,
-                                    1f,
+                                    GlowfruitCraftingDropMilliliters,
                                     GlowfruitDropSpawnHeightFraction,
                                     GlowfruitDropIgnoreSourceSeconds))
                             {
@@ -1834,7 +1836,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             }
 
                             if (!foundNewDrop
-                                || newDrop.Volume != 1
+                                || newDrop.Volume != GlowfruitCraftingDropMilliliters
                                 || newDrop.ContainerAssignment != 2
                                 || newDrop.ContainerMemberships != 2)
                             {
@@ -2009,7 +2011,7 @@ public static class LiquidSimulationDiagnosticsRunner
 
             WriteLine(
                 $"Glowfruit crafting observed maxima: spawned={spawnedDrops}/"
-                + $"{GlowfruitCraftingDropCount}ml, frameMovement={maximumFrameMovement:F3}px/frame, "
+                + $"{GlowfruitCraftingDropCount} drops, frameMovement={maximumFrameMovement:F3}px/frame, "
                 + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
                 + $"velocity={maximumVelocity:F3}px/s, settledWindowVelocity="
                 + $"{maximumSettledSpeed:F3}px/s, maxUncontainedFrames="
@@ -2043,12 +2045,12 @@ public static class LiquidSimulationDiagnosticsRunner
                 || framesWithUnitMismatch > 0
                 || removedDrops > 0
                 || failedDropCount > 0
-                || Mathf.Abs(finalContainerAmounts[0] - GlowfruitCraftingDropCount) > 0.001f
+                || Mathf.Abs(finalContainerAmounts[0] - GlowfruitCraftingTotalMilliliters) > 0.001f
                 || Mathf.Abs(finalContainerAmounts[1]) > 0.001f)
             {
                 throw new InvalidOperationException(
                     "Glowfruit crafting failed to spawn and retain ten conserved milliliters "
-                    + $"in the jar: spawned={spawnedDrops}/{GlowfruitCraftingDropCount}, "
+                    + $"in the jar: spawnedDrops={spawnedDrops}/{GlowfruitCraftingDropCount}, "
                     + $"unitMismatchFrames={framesWithUnitMismatch}, removedDrops={removedDrops}, "
                     + $"dropsNotJarOwned={failedDropCount}, "
                     + $"finalJar={finalContainerAmounts[0]:F3}ml, "

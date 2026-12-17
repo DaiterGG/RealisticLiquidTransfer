@@ -360,6 +360,13 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var transform = visual.Transform;
         var startPosition = transform.anchoredPosition;
         var distance = Vector2.Distance(startPosition, targetPosition);
+        if (glowfruitCraftCommit != null && IsPushableGlowfruitContainer(visual))
+        {
+            MoveGlowfruitContainerWithPush(visual, startPosition, targetPosition);
+            liquidSimulation.RefreshContainerGeometry(transform);
+            return;
+        }
+
         var blockedByContainer = false;
         var blockedByFunnel = false;
         ContainerVisual overlappingContainer = null;
@@ -469,6 +476,191 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         }
 
         return ContainerMaterialCatalog.GetMaterial(visual.SpriteName);
+    }
+
+    private bool IsPushableGlowfruitContainer(ContainerVisual visual)
+    {
+        return visual == sourceContainer
+            || (additionalGlowfruitContainers != null
+                && System.Array.Exists(additionalGlowfruitContainers, item => item == visual));
+    }
+
+    private void MoveGlowfruitContainerWithPush(
+        ContainerVisual visual,
+        Vector2 startPosition,
+        Vector2 targetPosition)
+    {
+        var transform = visual.Transform;
+        ContainerMovementSystem.TryMove(
+            transform,
+            targetPosition,
+            () => WouldOverlapGlowfruitFixedObstacle(visual),
+            MaximumDragLeashDistance,
+            out _,
+            out _);
+
+        var pushDirection = transform.anchoredPosition - startPosition;
+        if (pushDirection.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return;
+        }
+
+        pushDirection.Normalize();
+        var pushDistance = Vector2.Distance(startPosition, transform.anchoredPosition);
+        var visited = new HashSet<ContainerVisual>();
+        visited.Add(visual);
+
+        foreach (var pushable in interactiveContainers)
+        {
+            if (!IsPushableGlowfruitContainer(pushable)
+                || pushable == visual
+                || visited.Contains(pushable))
+            {
+                continue;
+            }
+
+            if (ContainerVisualsOverlap(visual, pushable))
+            {
+                PushGlowfruitContainer(
+                    pushable,
+                    visual,
+                    pushDirection,
+                    pushDistance,
+                    visited);
+            }
+        }
+    }
+
+    private bool WouldOverlapGlowfruitFixedObstacle(ContainerVisual moving)
+    {
+        if (ContainerVisualOverlaps(moving, receivingContainer))
+        {
+            return true;
+        }
+
+        return hasFunnel && WouldOverlapFunnel(moving);
+    }
+
+    private void PushGlowfruitContainer(
+        ContainerVisual pushed,
+        ContainerVisual pusher,
+        Vector2 direction,
+        float remainingDistance,
+        HashSet<ContainerVisual> visited)
+    {
+        if (remainingDistance <= Mathf.Epsilon || visited.Contains(pushed))
+        {
+            return;
+        }
+
+        visited.Add(pushed);
+        var transform = pushed.Transform;
+        var startPosition = transform.anchoredPosition;
+        var targetPosition = startPosition + direction * remainingDistance;
+        var finalPosition = ContainerMovementSystem.TryAdvance(
+            startPosition,
+            targetPosition,
+            CollisionStep,
+            candidate =>
+            {
+                transform.anchoredPosition = candidate;
+                if (WouldOverlapGlowfruitPushObstacle(pushed, pusher, visited))
+                {
+                    return false;
+                }
+
+                foreach (var pushable in interactiveContainers)
+                {
+                    if (!IsPushableGlowfruitContainer(pushable)
+                        || pushable == pushed
+                        || pushable == pusher
+                        || visited.Contains(pushable))
+                    {
+                        continue;
+                    }
+
+                    if (ContainerVisualsOverlap(pushed, pushable))
+                    {
+                        PushGlowfruitContainer(
+                            pushable,
+                            pusher,
+                            direction,
+                            CollisionStep,
+                            visited);
+
+                        if (ContainerVisualsOverlap(pushed, pushable))
+                        {
+                            return false;
+                        }
+                        break;
+                    }
+                }
+
+                return true;
+            });
+        transform.anchoredPosition = finalPosition;
+        liquidSimulation.RefreshContainerGeometry(transform);
+    }
+
+    private bool WouldOverlapGlowfruitPushObstacle(
+        ContainerVisual pushed,
+        ContainerVisual pusher,
+        HashSet<ContainerVisual> visited)
+    {
+        if (ContainerVisualOverlaps(pushed, receivingContainer))
+        {
+            return true;
+        }
+
+        if (hasFunnel && WouldOverlapFunnel(pushed))
+        {
+            return true;
+        }
+
+        foreach (var pushable in interactiveContainers)
+        {
+            if (pushable == pushed
+                || pushable == pusher
+                || !IsPushableGlowfruitContainer(pushable)
+                || !visited.Contains(pushable))
+            {
+                continue;
+            }
+
+            if (ContainerVisualsOverlap(pushed, pushable))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool ContainerVisualOverlaps(ContainerVisual first, ContainerVisual second)
+    {
+        if (first == null || second == null || first == second)
+        {
+            return false;
+        }
+
+        var firstTransform = first.Transform;
+        var secondTransform = second.Transform;
+        return ContainerShapeCollision.ContainerWallsIntersect(
+            first.CenterWallPoints,
+            firstTransform.anchoredPosition,
+            firstTransform.localScale.x,
+            firstTransform.localEulerAngles.z,
+            GetOpeningWidth(first),
+            second.CenterWallPoints,
+            secondTransform.anchoredPosition,
+            secondTransform.localScale.x,
+            secondTransform.localEulerAngles.z,
+            GetOpeningWidth(second));
+    }
+
+    private bool ContainerVisualsOverlap(ContainerVisual first, ContainerVisual second)
+    {
+        return ContainerVisualOverlaps(first, second);
     }
 
     private void PlayContainerImpact(
