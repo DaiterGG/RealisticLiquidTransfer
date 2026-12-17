@@ -684,6 +684,10 @@ internal sealed partial class LiquidSimulation
 
         var maximumLowerHeightY = Mathf.Lerp(minimum.y, maximum.y, heightFraction);
         var radius = dropRadius * Mathf.Sqrt(amount);
+        var fallbackPosition = Vector2.zero;
+        var fallbackSeparationRatio = -1f;
+        var spawnPosition = Vector2.zero;
+        var foundNonOverlappingPosition = false;
         for (var attempt = 0; attempt < 64; attempt++)
         {
             var position = new Vector2(
@@ -691,41 +695,63 @@ internal sealed partial class LiquidSimulation
                 Mathf.Lerp(minimum.y, maximumLowerHeightY, NextRandom()));
             var classification = container.Classify(position);
             if (!classification.IsInside
-                || classification.DistanceSquared < radius * radius
-                || !IsPositionEmpty(position, radius, excludedIndex: -1))
+                || classification.DistanceSquared < radius * radius)
             {
                 continue;
             }
 
-            var previousCount = count;
-            AddDrop(
-                position,
-                Vector2.zero,
-                (byte)(containerIndex + 1),
-                volume,
-                fixedLiquidTypeIndex: typeIndex,
-                fixedLiquidAmount: amount);
-            if (count == previousCount)
+            if (IsPositionEmpty(position, radius, excludedIndex: -1))
+            {
+                spawnPosition = position;
+                foundNonOverlappingPosition = true;
+                break;
+            }
+
+            // Keep the drop inside the walls, but let a crowded seed zone overlap drops.
+            var separationRatio = GetMinimumDropSeparationRatio(position, radius);
+            if (separationRatio > fallbackSeparationRatio)
+            {
+                fallbackPosition = position;
+                fallbackSeparationRatio = separationRatio;
+            }
+        }
+
+        if (!foundNonOverlappingPosition)
+        {
+            if (fallbackSeparationRatio < 0f)
             {
                 return false;
             }
 
-            dropRadii[previousCount] = radius;
-            dropIgnoredContainerIndices[previousCount] = containerIndex;
-            dropIgnoreContainerAfterSeconds[previousCount] =
-                elapsedSimulationSeconds + ignoreContainerAfterSeconds;
-            Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
-            liquidTypeDeltaBuffer[typeIndex] = amount;
-            containerAmountState.Update(
-                containerIndex,
-                volume,
-                amount,
-                liquidTypeDeltaBuffer,
-                liquidTypeDeltaSign: 1f);
-            return true;
+            spawnPosition = fallbackPosition;
         }
 
-        return false;
+        var previousCount = count;
+        AddDrop(
+            spawnPosition,
+            Vector2.zero,
+            (byte)(containerIndex + 1),
+            volume,
+            fixedLiquidTypeIndex: typeIndex,
+            fixedLiquidAmount: amount);
+        if (count == previousCount)
+        {
+            return false;
+        }
+
+        dropRadii[previousCount] = radius;
+        dropIgnoredContainerIndices[previousCount] = containerIndex;
+        dropIgnoreContainerAfterSeconds[previousCount] =
+            elapsedSimulationSeconds + ignoreContainerAfterSeconds;
+        Array.Clear(liquidTypeDeltaBuffer, 0, liquidTypeDeltaBuffer.Length);
+        liquidTypeDeltaBuffer[typeIndex] = amount;
+        containerAmountState.Update(
+            containerIndex,
+            volume,
+            amount,
+            liquidTypeDeltaBuffer,
+            liquidTypeDeltaSign: 1f);
+        return true;
     }
 
     private float AccumulateLiquidTypeAmounts(
@@ -1664,6 +1690,19 @@ internal sealed partial class LiquidSimulation
         }
 
         return false;
+    }
+
+    private float GetMinimumDropSeparationRatio(Vector2 position, float radius)
+    {
+        var minimumRatio = float.PositiveInfinity;
+        for (var i = 0; i < count; i++)
+        {
+            var minimumDistance = radius + dropRadii[i];
+            var ratio = Vector2.Distance(position, positions[i]) / minimumDistance;
+            minimumRatio = Mathf.Min(minimumRatio, ratio);
+        }
+
+        return minimumRatio;
     }
 
     private void AddDrop(Vector2 position, Vector2 velocity, byte containerAssignment = 0)
