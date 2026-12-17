@@ -256,9 +256,11 @@ internal sealed partial class LiquidTransferMinigame : Minigame
             }
             else
             {
-                LiquidContainerLayout.PositionContainersSideBySideByCenter(
+                LiquidContainerLayout.PositionContainersSideBySide(
                     receivingContainer.Transform,
-                    sourceContainer.Transform);
+                    receivingContainer.OpeningCenterPoint,
+                    sourceContainer.Transform,
+                    sourceContainer.OpeningCenterPoint);
             }
         }
         if (glowfruitCraftCommit != null)
