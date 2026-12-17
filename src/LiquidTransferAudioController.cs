@@ -507,6 +507,11 @@ internal sealed class LiquidTransferAudioController
         float velocity,
         bool forceWeak)
     {
+        if (impactAudioSource.isPlaying)
+        {
+            return;
+        }
+
         if (containerCollisionSoundsVolume <= 0f)
         {
             return;

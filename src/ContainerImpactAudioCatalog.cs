@@ -83,15 +83,8 @@ internal static class ContainerImpactAudioCatalog
             masterVolumeMultiplier);
         var pitchOffset = Mathf.Clamp(pitchVariationPercent, 0f, 50f) / 100f;
         var pitch = Random.Range(1f - pitchOffset, 1f + pitchOffset);
-        var playbackSource = source.gameObject.AddComponent<AudioSource>();
-        playbackSource.playOnAwake = false;
-        playbackSource.loop = false;
-        playbackSource.spatialBlend = 0f;
-        playbackSource.volume = 1f;
-        playbackSource.dopplerLevel = 0f;
-        playbackSource.pitch = pitch;
-        playbackSource.PlayOneShot(clip, volume);
-        Object.Destroy(playbackSource, clip.length / pitch + 0.1f);
+        source.pitch = pitch;
+        source.PlayOneShot(clip, volume);
         DebugLog.Write(
             $"Container impact: material={material}, velocity={velocity:F1}px/s, "
             + $"volume={volume * 100f:F0}%, pitch={pitch:F2}, "
