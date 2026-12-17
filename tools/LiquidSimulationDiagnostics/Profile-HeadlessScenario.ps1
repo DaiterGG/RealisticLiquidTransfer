@@ -2,6 +2,7 @@
 param(
     [ValidateSet(
         'water-bottle-200-drops-idle',
+        'water-bottle-200-drops-moving',
         'glowfruit-five-source-idle',
         'glowfruit-five-source-moving')]
     [string]$Scenario = 'water-bottle-200-drops-idle',
@@ -126,11 +127,17 @@ try {
         '-profileCapture',
         $capturePath
     )
+    if ($Scenario -eq 'water-bottle-200-drops-moving') {
+        $unityArguments += '-moveBottle'
+    }
     $workloadDescription = if ($Scenario -eq 'glowfruit-five-source-idle') {
         'five idle Glowfruit sources and one receiver with 500 ml water'
     }
     elseif ($Scenario -eq 'glowfruit-five-source-moving') {
         'five Glowfruit sources, one 500 ml water receiver, and one moving fruit source'
+    }
+    elseif ($Scenario -eq 'water-bottle-200-drops-moving') {
+        'a moving water bottle with 200 drops'
     }
     else {
         "$dropCount bottle drops at rest"
