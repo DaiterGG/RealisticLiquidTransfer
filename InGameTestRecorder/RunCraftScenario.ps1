@@ -376,6 +376,17 @@ try {
         Pop-Location
     }
 
+    $captureDirectory = Join-Path (Split-Path -Parent $gameSettingsPath) 'InGameTestRecorder\Captures'
+    if (Test-Path -LiteralPath $captureDirectory -PathType Container) {
+        $captureNamePattern = '^' + [regex]::Escape($scenarioName) + '-\d{8}-\d{6}-\d{3}\.png$'
+        Get-ChildItem -LiteralPath $captureDirectory -Filter "$scenarioName-*.png" -File |
+            Where-Object { $_.Name -match $captureNamePattern } |
+            ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+                Write-Host "Removed previous screenshot '$($_.Name)'."
+            }
+    }
+
     $backupRoot = Join-Path $env:TEMP ("rlt-craft-test-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $backupRoot | Out-Null
     foreach ($managedFile in $managedFiles) {
