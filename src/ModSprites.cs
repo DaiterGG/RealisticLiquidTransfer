@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using UnityEngine;
 
@@ -17,9 +18,25 @@ internal static class ModSprites
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Sprite> GlowfruitDisplaySprites =
         new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<CapacitySpriteRange> CapacitySpriteRanges =
+        new List<CapacitySpriteRange>();
 
     private static Sprite defaultContainer;
     private static Sprite funnelWorldSprite;
+
+    private readonly struct CapacitySpriteRange
+    {
+        internal CapacitySpriteRange(string spriteName, int minimumCapacity, int maximumCapacity)
+        {
+            SpriteName = spriteName;
+            MinimumCapacity = minimumCapacity;
+            MaximumCapacity = maximumCapacity;
+        }
+
+        internal string SpriteName { get; }
+        internal int MinimumCapacity { get; }
+        internal int MaximumCapacity { get; }
+    }
 
     internal static void Load()
     {
@@ -44,6 +61,7 @@ internal static class ModSprites
                 }
             }
 
+            LoadCapacitySpriteRanges();
             if (!defaultContainer)
             {
                 throw new InvalidDataException(
@@ -115,9 +133,12 @@ internal static class ModSprites
             return matchingSprite;
         }
 
+        var capacityFallback = string.IsNullOrEmpty(capacitySpriteName)
+            ? "or any capacity range"
+            : $"or capacity default '{capacitySpriteName}.png'";
         Plugin.LogWarning(
             $"No container sprite resource matched '{originalSpriteName ?? "null"}' "
-            + $"or capacity default '{capacitySpriteName}.png'; using {DefaultContainerName}.png.");
+            + $"{capacityFallback}; using {DefaultContainerName}.png.");
         return defaultContainer;
     }
 
@@ -163,7 +184,8 @@ internal static class ModSprites
         }
 
         var capacitySpriteName = GetDefaultContainerNameForCapacity(capacity);
-        if (ContainerSprites.TryGetValue(capacitySpriteName, out matchingSprite))
+        if (!string.IsNullOrEmpty(capacitySpriteName)
+            && ContainerSprites.TryGetValue(capacitySpriteName, out matchingSprite))
         {
             matchedCapacity = true;
             return matchingSprite;
@@ -174,37 +196,82 @@ internal static class ModSprites
 
     private static string GetDefaultContainerNameForCapacity(float capacity)
     {
-        if (float.IsNaN(capacity) || float.IsInfinity(capacity) || capacity < 0f || capacity > 999999f)
+        if (float.IsNaN(capacity) || float.IsInfinity(capacity))
         {
-            return DefaultContainerName;
+            return null;
         }
 
-        if (capacity <= 150f)
+        foreach (var range in CapacitySpriteRanges)
         {
-            return "default0-150";
+            if (capacity >= range.MinimumCapacity && capacity <= range.MaximumCapacity)
+            {
+                return range.SpriteName;
+            }
         }
 
-        if (capacity <= 350f)
+        return null;
+    }
+
+    private static void LoadCapacitySpriteRanges()
+    {
+        foreach (var spriteName in ContainerSprites.Keys)
         {
-            return "default151-350";
+            if (TryParseCapacitySpriteRange(spriteName, out var range))
+            {
+                CapacitySpriteRanges.Add(range);
+            }
         }
 
-        if (capacity <= 750f)
+        CapacitySpriteRanges.Sort((left, right) =>
         {
-            return "default351-750";
+            var minimumComparison = left.MinimumCapacity.CompareTo(right.MinimumCapacity);
+            return minimumComparison != 0
+                ? minimumComparison
+                : left.MaximumCapacity.CompareTo(right.MaximumCapacity);
+        });
+
+        for (var index = 1; index < CapacitySpriteRanges.Count; index++)
+        {
+            var previous = CapacitySpriteRanges[index - 1];
+            var current = CapacitySpriteRanges[index];
+            if (current.MinimumCapacity <= previous.MaximumCapacity)
+            {
+                throw new InvalidDataException(
+                    $"Capacity sprite ranges '{previous.SpriteName}' and '{current.SpriteName}' overlap.");
+            }
+        }
+    }
+
+    private static bool TryParseCapacitySpriteRange(string spriteName, out CapacitySpriteRange range)
+    {
+        range = default;
+        if (!spriteName.StartsWith(DefaultContainerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
         }
 
-        if (capacity <= 2000f)
+        var rangeText = spriteName.Substring(DefaultContainerName.Length);
+        var separatorIndex = rangeText.IndexOf('-');
+        if (separatorIndex <= 0
+            || separatorIndex != rangeText.LastIndexOf('-')
+            || separatorIndex == rangeText.Length - 1
+            || !int.TryParse(
+                rangeText.Substring(0, separatorIndex),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var minimumCapacity)
+            || !int.TryParse(
+                rangeText.Substring(separatorIndex + 1),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var maximumCapacity)
+            || minimumCapacity > maximumCapacity)
         {
-            return "default751-2000";
+            return false;
         }
 
-        if (capacity <= 5000f)
-        {
-            return "default2001-5000";
-        }
-
-        return "default5001-999999";
+        range = new CapacitySpriteRange(spriteName, minimumCapacity, maximumCapacity);
+        return true;
     }
 
     private static string RemoveTrailingStateNumber(string spriteName)
@@ -260,6 +327,7 @@ internal static class ModSprites
         }
 
         ContainerSprites.Clear();
+        CapacitySpriteRanges.Clear();
         defaultContainer = null;
     }
 
