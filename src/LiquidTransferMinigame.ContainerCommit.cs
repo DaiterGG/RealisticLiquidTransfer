@@ -9,7 +9,6 @@ internal sealed partial class LiquidTransferMinigame : Minigame
     private const float ReferenceCapacity = 250f;
     private const float CerealParticleContainerCapacity = 1000f;
     private const float CerealParticleVisualVolumeMultiplier = 0.5f;
-    private const float GlowfruitFruitContainerCapacity = 200f;
     private const float MinimumCommittedLiquidTypeAmount = 1f;
     private static float referenceCapacity = ReferenceCapacity;
 
@@ -213,8 +212,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         secondOriginalContainerSpriteName = "glow1";
         firstOriginalContainerCapacity = glowfruitOutputContainer
             ? StartLiquidTransferPatch.GetContainerCapacity(glowfruitOutputContainer, "Glowfruit output")
-            : CraftingBottleCapacity.GetCapacity(0f);
-        secondOriginalContainerCapacity = GlowfruitFruitContainerCapacity;
+            : LiquidSimulation.GlowfruitDefaultReceiverCapacity;
+        secondOriginalContainerCapacity = LiquidSimulation.GlowfruitFruitContainerCapacity;
         firstOriginalContainerAmount = glowfruitOutputContainer
             ? StartLiquidTransferPatch.GetContainerAmount(glowfruitOutputContainer, "Glowfruit output")
             : 0f;

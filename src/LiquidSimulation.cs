@@ -23,6 +23,15 @@ internal readonly struct LiquidProfileEntry
 internal sealed partial class LiquidSimulation
 {
     internal const float GlowfruitDropRadiusMultiplier = 1f;
+    internal const float GlowfruitFruitContainerCapacity = 200f;
+    internal const float GlowfruitDefaultReceiverCapacity = 500f;
+    internal const int GlowfruitSequenceMilliliters = 10;
+    internal const int GlowfruitDropMilliliters = 2;
+    internal const int GlowfruitSequenceDropCount =
+        GlowfruitSequenceMilliliters / GlowfruitDropMilliliters;
+    internal const float GlowfruitSequenceDurationSeconds = 1f;
+    internal const float GlowfruitDropSpawnHeightFraction = 0.3f;
+    internal const float GlowfruitDropContainerIgnoreDelaySeconds = 1f;
     private const int MaximumDrops = 20000;
     internal const bool DefaultNeverMixLiquidsWithSameDensity = false;
     internal const float DefaultDropRadius = 12f * 0.7368063f;

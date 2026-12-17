@@ -102,13 +102,19 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float ThreeContainerMaximumSourceRelativeDrift = 15f;
     private const float ThreeContainerMaximumTrackedSpeed = 35f;
     private const string GlowfruitCraftingScenario = "glowfruit-crafting-10ml";
-    private const int GlowfruitCraftingTraceDurationSeconds = 10;
-    private const float GlowfruitCraftingSequenceDurationSeconds = 1f;
-    private const int GlowfruitCraftingDropMilliliters = 2;
-    private const int GlowfruitCraftingDropCount = 5;
-    private const int GlowfruitCraftingTotalMilliliters = 10;
-    private const float GlowfruitDropSpawnHeightFraction = 0.3f;
-    private const float GlowfruitDropIgnoreSourceSeconds = 1f;
+    private const int GlowfruitCraftingTraceDurationSeconds = 16;
+    private const float GlowfruitCraftingSequenceDurationSeconds =
+        LiquidSimulation.GlowfruitSequenceDurationSeconds;
+    private const int GlowfruitCraftingDropMilliliters =
+        LiquidSimulation.GlowfruitDropMilliliters;
+    private const int GlowfruitCraftingDropCount =
+        LiquidSimulation.GlowfruitSequenceDropCount;
+    private const int GlowfruitCraftingTotalMilliliters =
+        LiquidSimulation.GlowfruitSequenceMilliliters;
+    private const float GlowfruitDropSpawnHeightFraction =
+        LiquidSimulation.GlowfruitDropSpawnHeightFraction;
+    private const float GlowfruitDropIgnoreSourceSeconds =
+        LiquidSimulation.GlowfruitDropContainerIgnoreDelaySeconds;
     private const float ThreeContainerOwnerSwitchMaximumFrameMovement = 600f;
     private const float ThreeContainerOwnerSwitchMaximumSourceRelativeDrift = 600f;
     private const float ThreeContainerOwnerSwitchMaximumTrackedSpeed = 400f;
@@ -1595,13 +1601,15 @@ public static class LiquidSimulationDiagnosticsRunner
                     $"The repository root was not found: {repositoryRoot}");
             }
 
-            if (!GeneratedContainerBoundaryCatalog.TryGet("emptyjar", out var jarBoundary)
+            if (!GeneratedContainerBoundaryCatalog.TryGet(
+                    "default351-2000",
+                    out var receiverBoundary)
                 || !GeneratedContainerBoundaryCatalog.TryGet("glow1", out var glowfruitBoundary)
-                || !jarBoundary.HasOpening
+                || !receiverBoundary.HasOpening
                 || !glowfruitBoundary.HasOpening)
             {
                 throw new InvalidOperationException(
-                    "Generated empty-jar or Glowfruit boundaries are missing their openings.");
+                    "Generated default receiver or Glowfruit boundaries are missing their openings.");
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(logPath));
@@ -1621,29 +1629,20 @@ public static class LiquidSimulationDiagnosticsRunner
                 : throw new InvalidOperationException(
                     "Generated coffee reference boundary is missing.");
             var coffeeArea = EstimateArea(coffeeBoundary.WallCenterlinePoints);
-            var jarArea = EstimateArea(jarBoundary.WallCenterlinePoints);
+            var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
             var glowfruitArea = EstimateArea(glowfruitBoundary.WallCenterlinePoints);
-            if (coffeeArea <= 0d || jarArea <= 0d || glowfruitArea <= 0d)
+            if (coffeeArea <= 0d || receiverArea <= 0d || glowfruitArea <= 0d)
             {
                 throw new InvalidOperationException(
                     "Could not calculate Glowfruit fixture container areas.");
             }
 
-            var screenPixelSize = new Vector2(Screen.width, Screen.height);
-            var uiScale = screenPixelSize.y / 1080f;
-            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
-            {
-                throw new InvalidOperationException(
-                    $"Invalid Unity screen dimensions: {screenPixelSize}.");
-            }
-
-            var viewportSize = screenPixelSize / uiScale;
+            var viewportSize = new Vector2(1920f, 1080f);
             screenObject = new GameObject(
                 "GlowfruitCraftingDiagnosticsCanvas",
                 typeof(RectTransform));
             var canvasRoot = screenObject.GetComponent<RectTransform>();
             ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
-            canvasRoot.localScale = Vector3.one * uiScale;
             var screenObjectChild = new GameObject(
                 "GlowfruitCraftingDiagnosticsScreen",
                 typeof(RectTransform));
@@ -1655,13 +1654,13 @@ public static class LiquidSimulationDiagnosticsRunner
             var root = rootObject.GetComponent<RectTransform>();
             ConfigureRect(root, screen, viewportSize, Vector2.zero);
 
-            var jarSpriteSize = LoadVisibleSpriteSize(
+            var receiverSpriteSize = LoadVisibleSpriteSize(
                 Path.Combine(
                     repositoryRoot,
                     "resources",
                     "sprites",
                     "containers",
-                    "emptyjar.png"));
+                    "default351-2000.png"));
             var glowfruitSpriteSize = LoadVisibleSpriteSize(
                 Path.Combine(
                     repositoryRoot,
@@ -1669,19 +1668,21 @@ public static class LiquidSimulationDiagnosticsRunner
                     "sprites",
                     "containers",
                     "glow1.png"));
-            var jar = CreateContainer(root, "EmptyJar", jarSpriteSize);
+            var receiver = CreateContainer(root, "DefaultOutputContainer", receiverSpriteSize);
             var glowfruit = CreateContainer(root, "GlowfruitSource", glowfruitSpriteSize);
-            var jarScale = LiquidContainerLayout.TryGetAreaScaledScale(
-                10f,
+            var receiverCapacity = LiquidSimulation.GlowfruitDefaultReceiverCapacity;
+            var sourceCapacity = LiquidSimulation.GlowfruitFruitContainerCapacity;
+            var receiverScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                receiverCapacity,
                 ReferenceCapacity,
                 coffeeArea,
-                jarArea,
-                out var calculatedJarScale)
-                ? calculatedJarScale * LiquidContainerLayout.GlowfruitCupScaleMultiplier
+                receiverArea,
+                out var calculatedReceiverScale)
+                ? calculatedReceiverScale
                 : throw new InvalidOperationException(
-                    "Could not calculate the empty-jar fixture scale.");
+                    "Could not calculate the default receiver fixture scale.");
             var glowfruitScale = LiquidContainerLayout.TryGetAreaScaledScale(
-                10f,
+                sourceCapacity,
                 ReferenceCapacity,
                 coffeeArea,
                 glowfruitArea,
@@ -1689,28 +1690,14 @@ public static class LiquidSimulationDiagnosticsRunner
                 ? calculatedGlowfruitScale
                 : throw new InvalidOperationException(
                     "Could not calculate the Glowfruit fixture scale.");
-            jar.localScale = Vector3.one * jarScale;
+            receiver.localScale = Vector3.one * receiverScale;
             glowfruit.localScale = Vector3.one * glowfruitScale;
-            glowfruit.localRotation = Quaternion.Euler(0f, 0f, 5f);
-
-            var jarHeight = jar.rect.height * Mathf.Abs(jar.localScale.y);
-            jar.anchoredPosition = new Vector2(
-                0f,
-                -jarHeight * 0.5f - LiquidContainerLayout.ContainerGap * 2f);
-            var jarTop = jar.anchoredPosition.y + jarHeight * 0.5f;
-            var glowfruitRotation = glowfruit.localEulerAngles.z * Mathf.Deg2Rad;
-            var glowfruitWidth = glowfruit.rect.width * Mathf.Abs(glowfruit.localScale.x);
-            var glowfruitHeight = glowfruit.rect.height * Mathf.Abs(glowfruit.localScale.y);
-            var rotatedGlowfruitHeight =
-                Mathf.Abs(Mathf.Sin(glowfruitRotation)) * glowfruitWidth
-                + Mathf.Abs(Mathf.Cos(glowfruitRotation)) * glowfruitHeight;
-            glowfruit.anchoredPosition = new Vector2(
-                0f,
-                jarTop
-                    + LiquidContainerLayout.ContainerGap
-                    + rotatedGlowfruitHeight * 0.5f);
+            LiquidContainerLayout.PositionGlowfruitCraftContainers(
+                receiver,
+                new[] { glowfruit },
+                new System.Random(1));
             root.localScale = Vector3.one
-                * LiquidContainerLayout.GetFitScale(screen, root, jar, glowfruit);
+                * LiquidContainerLayout.GetFitScale(screen, root, receiver, glowfruit);
 
             var liquidId =
                 $"{LiquidDensityCatalog.GlowfruitBiochemSimulationLiquidPrefix}0";
@@ -1726,20 +1713,20 @@ public static class LiquidSimulationDiagnosticsRunner
                 new[]
                 {
                     new LiquidSimulationContainerSetup(
-                        jar,
-                        jarBoundary.WallCenterlinePoints,
-                        10f,
+                        receiver,
+                        receiverBoundary.WallCenterlinePoints,
+                        receiverCapacity,
                         Array.Empty<LiquidProfileEntry>(),
-                        jarBoundary.OpeningWidth,
-                        jarBoundary.OpeningPosition
-                            + Vector2.left * (jarBoundary.OpeningWidth * 0.5f),
-                        jarBoundary.OpeningPosition
-                            + Vector2.right * (jarBoundary.OpeningWidth * 0.5f),
-                        jarBoundary.InnerWallPoints),
+                        receiverBoundary.OpeningWidth,
+                        receiverBoundary.OpeningPosition
+                            + Vector2.left * (receiverBoundary.OpeningWidth * 0.5f),
+                        receiverBoundary.OpeningPosition
+                            + Vector2.right * (receiverBoundary.OpeningWidth * 0.5f),
+                        receiverBoundary.InnerWallPoints),
                     new LiquidSimulationContainerSetup(
                         glowfruit,
                         glowfruitBoundary.WallCenterlinePoints,
-                        10f,
+                        sourceCapacity,
                         Array.Empty<LiquidProfileEntry>(),
                         glowfruitBoundary.OpeningWidth,
                         glowfruitBoundary.OpeningPosition
@@ -1774,12 +1761,16 @@ public static class LiquidSimulationDiagnosticsRunner
             var sequenceFinished = false;
             var traceFrames = GlowfruitCraftingTraceDurationSeconds * GameUpdatesPerSecond;
             WriteLine(
-                $"Fixture: empty jar and Glowfruit source, 10ml capacities, "
+                $"Fixture: no existing output-container case; default output "
+                + $"{receiverCapacity:F0}ml (default351-2000), "
+                + $"Glowfruit source {sourceCapacity:F0}ml, "
                 + $"liquidId={liquidId}, {GlowfruitCraftingDropCount} drops over "
                 + $"{GlowfruitCraftingSequenceDurationSeconds:F1}s, "
                 + $"spawnHeight={GlowfruitDropSpawnHeightFraction:F2}, "
                 + $"sourceIgnore={GlowfruitDropIgnoreSourceSeconds:F2}s, "
                 + $"dropRadiusMultiplier={LiquidSimulation.GlowfruitDropRadiusMultiplier:F2}, "
+                + $"layoutViewport={viewportSize.x:F0}x{viewportSize.y:F0}, "
+                + $"rootScale={root.lossyScale.x:F3}, headlessPhysicsOnly=true, "
                 + $"traceDuration={traceFrames * UpdateDeltaTime:F1}s.");
 
             for (var frame = 0; frame <= traceFrames; frame++)
@@ -1842,7 +1833,7 @@ public static class LiquidSimulationDiagnosticsRunner
                             {
                                 throw new InvalidOperationException(
                                     "The Glowfruit crafting sequence did not create a new "
-                                    + "source-owned 1 ml drop.");
+                                    + "source-owned 2 ml drop.");
                             }
 
                             dropIds[spawnedDrops] = newDrop.Id;
@@ -1855,10 +1846,14 @@ public static class LiquidSimulationDiagnosticsRunner
                             lastSnapshots[spawnedDrops] = newDrop;
                             spawnTimes[spawnedDrops] = elapsedSequenceSeconds;
                             finalDropFound[spawnedDrops] = true;
+                            var physicsRadius =
+                                simulation.GetDropRadiusForDiagnostics(newDrop.Id);
                             WriteLine(
                                 $"spawned ordinal={spawnedDrops + 1} id={newDrop.Id} "
                                 + $"t={elapsedSequenceSeconds:F3}s "
                                 + $"x={newDrop.Position.x:F3} y={newDrop.Position.y:F3} "
+                                + $"physicsRadiusRootUnits={physicsRadius:F3} "
+                                + $"physicsDiameterRootUnits={physicsRadius * 2f:F3} "
                                 + $"owner={newDrop.ContainerAssignment} "
                                 + $"membership={newDrop.ContainerMemberships}.");
                             spawnedDrops++;
@@ -1871,7 +1866,8 @@ public static class LiquidSimulationDiagnosticsRunner
                             {
                                 WriteLine(
                                     $"WARNING: Glowfruit sequence ended after spawning "
-                                    + $"{spawnedDrops} of {GlowfruitCraftingDropCount} ml.");
+                                    + $"{spawnedDrops * GlowfruitCraftingDropMilliliters} of "
+                                    + $"{GlowfruitCraftingTotalMilliliters} ml.");
                             }
                         }
                     }
@@ -1897,14 +1893,14 @@ public static class LiquidSimulationDiagnosticsRunner
                     var frameMovement = 0f;
                     var sourceRelativeDrift = 0f;
                     var sourceLocalPosition = previousSourceLocalPositions[trackedIndex];
-                    var insideJar = false;
+                    var insideReceiver = false;
                     var insideGlowfruit = false;
                     if (dropFound)
                     {
                         frameMovement = Vector2.Distance(
                             previousPositions[trackedIndex],
                             snapshot.Position);
-                        insideJar = simulation.ContainsContainer(0, snapshot.Position);
+                        insideReceiver = simulation.ContainsContainer(0, snapshot.Position);
                         insideGlowfruit = simulation.ContainsContainer(1, snapshot.Position);
                         sourceLocalPosition = GetSourceLocalPosition(
                             root,
@@ -1922,7 +1918,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         maximumVelocities[trackedIndex] = Mathf.Max(
                             maximumVelocities[trackedIndex],
                             snapshot.Velocity.magnitude);
-                        if (!insideJar && !insideGlowfruit)
+                        if (!insideReceiver && !insideGlowfruit)
                         {
                             uncontainedFrames[trackedIndex]++;
                         }
@@ -1952,7 +1948,7 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"x={previousPositions[trackedIndex].x:F3} "
                         + $"y={previousPositions[trackedIndex].y:F3} "
                         + $"membership={(dropFound ? snapshot.ContainerMemberships.ToString() : "removed")} "
-                        + $"insideJar={insideJar} insideGlowfruit={insideGlowfruit} "
+                        + $"insideReceiver={insideReceiver} insideGlowfruit={insideGlowfruit} "
                         + $"owner={(dropFound ? snapshot.ContainerAssignment.ToString() : "removed")} "
                         + $"velocity=({previousVelocities[trackedIndex].x:F3},"
                         + $"{previousVelocities[trackedIndex].y:F3}) "
@@ -1961,7 +1957,8 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"units={simulation.Count} removed={!dropFound}.");
                 }
 
-                if (simulation.Count != spawnedDrops)
+                if (simulation.Count
+                    != spawnedDrops * GlowfruitCraftingDropMilliliters)
                 {
                     framesWithUnitMismatch++;
                 }
@@ -2001,20 +1998,21 @@ public static class LiquidSimulationDiagnosticsRunner
                     + $"y={previousPositions[trackedIndex].y:F3} "
                     + $"owner={(finalDropFound[trackedIndex] ? lastSnapshots[trackedIndex].ContainerAssignment.ToString() : "removed")} "
                     + $"membership={(finalDropFound[trackedIndex] ? lastSnapshots[trackedIndex].ContainerMemberships.ToString() : "removed")} "
-                    + $"maxFrameMovement={maximumFrameMovements[trackedIndex]:F3}px/frame "
-                    + $"maxSourceDrift={maximumSourceRelativeDrifts[trackedIndex]:F3}px "
-                    + $"maxVelocity={maximumVelocities[trackedIndex]:F3}px/s "
-                    + $"settledWindowVelocity={maximumSettledSpeeds[trackedIndex]:F3}px/s "
+                    + $"maxFrameMovement={maximumFrameMovements[trackedIndex]:F3}root-units/frame "
+                    + $"maxSourceDrift={maximumSourceRelativeDrifts[trackedIndex]:F3}root-units "
+                    + $"maxVelocity={maximumVelocities[trackedIndex]:F3}root-units/s "
+                    + $"settledWindowVelocity={maximumSettledSpeeds[trackedIndex]:F3}root-units/s "
                     + $"uncontainedFrames={uncontainedFrames[trackedIndex]} "
                     + $"removed={dropRemoved[trackedIndex]}.");
             }
 
             WriteLine(
                 $"Glowfruit crafting observed maxima: spawned={spawnedDrops}/"
-                + $"{GlowfruitCraftingDropCount} drops, frameMovement={maximumFrameMovement:F3}px/frame, "
-                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
-                + $"velocity={maximumVelocity:F3}px/s, settledWindowVelocity="
-                + $"{maximumSettledSpeed:F3}px/s, maxUncontainedFrames="
+                + $"{GlowfruitCraftingDropCount} drops, frameMovement="
+                + $"{maximumFrameMovement:F3}root-units/frame, "
+                + $"sourceRelativeDrift={maximumSourceRelativeDrift:F3}root-units, "
+                + $"velocity={maximumVelocity:F3}root-units/s, settledWindowVelocity="
+                + $"{maximumSettledSpeed:F3}root-units/s, maxUncontainedFrames="
                 + $"{maximumUncontainedFrames}, unitMismatchFrames={framesWithUnitMismatch}, "
                 + $"removedDrops={removedDrops}.");
             var finalContainerAmounts = new float[2];
@@ -2023,11 +2021,11 @@ public static class LiquidSimulationDiagnosticsRunner
             for (var trackedIndex = 0; trackedIndex < spawnedDrops; trackedIndex++)
             {
                 var snapshot = lastSnapshots[trackedIndex];
-                var insideJar = finalDropFound[trackedIndex]
+                var insideReceiver = finalDropFound[trackedIndex]
                     && simulation.ContainsContainer(0, snapshot.Position);
                 if (!finalDropFound[trackedIndex]
                     || dropRemoved[trackedIndex]
-                    || !insideJar
+                    || !insideReceiver
                     || snapshot.ContainerAssignment != 1
                     || (snapshot.ContainerMemberships & 1) == 0)
                 {
@@ -2036,12 +2034,14 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                $"Final outcome: spawned={spawnedDrops}ml, jar={finalContainerAmounts[0]:F3}ml, "
+                $"Final outcome: spawned="
+                + $"{spawnedDrops * GlowfruitCraftingDropMilliliters}ml, "
+                + $"receiver={finalContainerAmounts[0]:F3}ml, "
                 + $"glowfruit={finalContainerAmounts[1]:F3}ml, "
-                + $"dropsNotJarOwned={failedDropCount}, removedDrops={removedDrops}.");
+                + $"dropsNotReceiverOwned={failedDropCount}, removedDrops={removedDrops}.");
             if (spawnedDrops != GlowfruitCraftingDropCount
                 || !sequenceFinished
-                || simulation.Count != GlowfruitCraftingDropCount
+                || simulation.Count != GlowfruitCraftingTotalMilliliters
                 || framesWithUnitMismatch > 0
                 || removedDrops > 0
                 || failedDropCount > 0
@@ -2050,16 +2050,16 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 throw new InvalidOperationException(
                     "Glowfruit crafting failed to spawn and retain ten conserved milliliters "
-                    + $"in the jar: spawnedDrops={spawnedDrops}/{GlowfruitCraftingDropCount}, "
+                    + $"in the receiver: spawnedDrops={spawnedDrops}/{GlowfruitCraftingDropCount}, "
                     + $"unitMismatchFrames={framesWithUnitMismatch}, removedDrops={removedDrops}, "
-                    + $"dropsNotJarOwned={failedDropCount}, "
-                    + $"finalJar={finalContainerAmounts[0]:F3}ml, "
+                    + $"dropsNotReceiverOwned={failedDropCount}, "
+                    + $"finalReceiver={finalContainerAmounts[0]:F3}ml, "
                     + $"finalSource={finalContainerAmounts[1]:F3}ml.");
             }
 
             WriteLine(
                 "PASS: the Glowfruit crafting sequence spawned 10 ml; every drop's Y position "
-                + "was traced and all liquid settled in the jar.");
+                + "was traced and all liquid settled in the receiver.");
         }
         catch (Exception exception)
         {
