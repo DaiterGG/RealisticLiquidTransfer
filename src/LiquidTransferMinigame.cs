@@ -77,7 +77,8 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         var game = Minigame.game;
         Plugin.LogDiagnostic(
             $"Minigame Start entered: customCraft={HasCustomCraftCommit}, "
-            + $"receiver='{firstOriginalContainerSpriteName}' ({firstOriginalContainerAmount:F2} ml), "
+            + $"receiver='{firstOriginalContainerSpriteName ?? "volume-selected temporary"}' "
+            + $"({firstOriginalContainerAmount:F2} ml), "
             + $"source='{secondOriginalContainerSpriteName}' ({secondOriginalContainerAmount:F2} ml).");
         screenRoot = new GameObject("RealisticLiquidTransferScreen", typeof(RectTransform))
             .GetComponent<RectTransform>();
@@ -137,18 +138,20 @@ internal sealed partial class LiquidTransferMinigame : Minigame
                 "Drag the syringe plunger up to draw liquid and down to inject through the needle | Esc: finish";
         }
 
+        var receivingVisualCapacity = GetVisualContainerCapacity(
+            receivingGameContainer,
+            firstOriginalContainerCapacity,
+            firstOriginalContainerAmount);
+        var receivingSprite = glowfruitCraftCommit != null && !receivingGameContainer
+            ? ModSprites.ResolveContainerSprite(null, receivingVisualCapacity)
+            : ModSprites.GetContainer(firstOriginalContainerSpriteName, receivingVisualCapacity);
         receivingContainer = CreateContainer(
             screenRoot,
             "ReceivingContainer",
-            ModSprites.GetContainer(
-                firstOriginalContainerSpriteName,
-                GetVisualContainerCapacity(
-                    receivingGameContainer,
-                    firstOriginalContainerCapacity,
-                    firstOriginalContainerAmount)),
+            receivingSprite,
             Vector2.zero,
             0f,
-            IsSyringeSprite(firstOriginalContainerSpriteName));
+            IsSyringeSprite(receivingSprite.name));
         sourceContainer = CreateContainer(
             screenRoot,
             "SourceContainer",
@@ -192,12 +195,9 @@ internal sealed partial class LiquidTransferMinigame : Minigame
         {
             ApplyAreaScale(
                 receivingContainer,
-                GetVisualContainerCapacity(
-                    receivingGameContainer,
-                    firstOriginalContainerCapacity,
-                    firstOriginalContainerAmount),
+                receivingVisualCapacity,
                 referenceArea,
-                firstOriginalContainerSpriteName);
+                receivingSprite.name);
         }
 
         if (!sourceContainer.IsSyringe)
