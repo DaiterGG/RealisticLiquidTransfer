@@ -605,15 +605,7 @@ internal sealed partial class LiquidSimulation
 
     private bool HaveDifferentCerealParticleCollisionTypes(int first, int second)
     {
-        if (cerealParticleTypeIndex == int.MinValue)
-        {
-            cerealParticleTypeIndex = FindLiquidType(
-                LiquidDensityCatalog.CerealParticleLiquidId);
-        }
-
-        return cerealParticleTypeIndex >= 0
-            && DropContainsLiquidType(first, cerealParticleTypeIndex)
-                != DropContainsLiquidType(second, cerealParticleTypeIndex);
+        return dropIsCerealParticle[first] != dropIsCerealParticle[second];
     }
 
     private bool IsFakeCerealDrop(int drop)
@@ -2089,6 +2081,7 @@ internal sealed partial class LiquidSimulation
                 positions[drop] = positions[count];
                 previousPositions[drop] = previousPositions[count];
                 velocities[drop] = velocities[count];
+                dropIsCerealParticle[drop] = dropIsCerealParticle[count];
                 dropIds[drop] = dropIds[count];
                 dropIgnoredContainerIndices[drop] = dropIgnoredContainerIndices[count];
                 dropIgnoreContainerAfterSeconds[drop] =

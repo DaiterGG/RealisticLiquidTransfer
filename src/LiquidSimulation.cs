@@ -97,6 +97,7 @@ internal sealed partial class LiquidSimulation
     private float[] dropRadii = new float[MaximumDrops];
     private byte[] containerMemberships = new byte[MaximumDrops];
     private Vector4[] dropColors = new Vector4[MaximumDrops];
+    private readonly bool[] dropIsCerealParticle = new bool[MaximumDrops];
     private int[] dropUnitHeads = new int[MaximumDrops];
     private int[] dropUnitTails = new int[MaximumDrops];
     private readonly float[] dropDensityCache = new float[MaximumDrops];
@@ -835,6 +836,7 @@ internal sealed partial class LiquidSimulation
     {
         var head = -1;
         var tail = -1;
+        var cerealParticleTypeIndex = GetCerealParticleTypeIndex();
         var profile = liquidProfiles[containerIndex];
         var order = liquidProfileOrders[containerIndex];
         var typeIndices = liquidProfileTypeIndices[containerIndex];
@@ -890,6 +892,13 @@ internal sealed partial class LiquidSimulation
                     ? unitAmount - assignedAmount
                     : unitAmount * (available / layerAmount);
                 var typeIndex = typeIndices[entry];
+                if (cerealParticleTypeIndex >= 0
+                    && typeIndex == cerealParticleTypeIndex
+                    && amount > 0.001f)
+                {
+                    dropIsCerealParticle[dropIndex] = true;
+                }
+
                 AppendComponentToUnit(unit, typeIndex, amount);
                 initialSimulatedLiquidAmounts[containerIndex * liquidTypeCapacity + typeIndex]
                     += amount;
@@ -1359,6 +1368,7 @@ internal sealed partial class LiquidSimulation
             positions[transferredDrop] = destinationPosition;
             previousPositions[transferredDrop] = destinationPosition;
             velocities[transferredDrop] = outsideVelocity;
+            dropIsCerealParticle[transferredDrop] = false;
             dropIds[transferredDrop] = nextDropId++;
             dropIgnoredContainerIndices[transferredDrop] =
                 dropIgnoredContainerIndices[closestDrop];
@@ -1688,6 +1698,7 @@ internal sealed partial class LiquidSimulation
         positions[count] = position;
         previousPositions[count] = position;
         velocities[count] = velocity;
+        dropIsCerealParticle[count] = false;
         dropIds[count] = nextDropId++;
         dropIgnoredContainerIndices[count] = -1;
         dropIgnoreContainerAfterSeconds[count] = 0f;
