@@ -352,18 +352,22 @@ namespace RealisticLiquidTransfer
                         "Expected -repositoryRoot, -diagnosticLog, and -profileCapture arguments.");
                 }
 
-                if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var receiverBoundary)
+                if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
+                    || !GeneratedContainerBoundaryCatalog.TryGet(
+                        "default351-2000",
+                        out var receiverBoundary)
                     || !GeneratedContainerBoundaryCatalog.TryGet("glow1", out var fruitBoundary)
                     || !receiverBoundary.HasOpening
                     || !fruitBoundary.HasOpening)
                 {
                     throw new InvalidOperationException(
-                        "Coffee or Glowfruit container boundaries are unavailable.");
+                        "Coffee reference, 500 ml receiver, or Glowfruit boundaries are unavailable.");
                 }
 
+                var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
                 var receiverArea = EstimateArea(receiverBoundary.WallCenterlinePoints);
                 var fruitArea = EstimateArea(fruitBoundary.WallCenterlinePoints);
-                if (receiverArea <= 0d || fruitArea <= 0d)
+                if (referenceArea <= 0d || receiverArea <= 0d || fruitArea <= 0d)
                 {
                     throw new InvalidOperationException(
                         "Could not calculate Glowfruit fixture container areas.");
@@ -383,10 +387,15 @@ namespace RealisticLiquidTransfer
                 ConfigureRect(root, screen, viewportSize, Vector2.zero);
 
                 var receiverSize = LoadVisibleSpriteSize(
-                    Path.Combine(repositoryRoot, "resources", "sprites", "containers", "coffee.png"));
+                    Path.Combine(
+                        repositoryRoot,
+                        "resources",
+                        "sprites",
+                        "containers",
+                        "default351-2000.png"));
                 var fruitSize = LoadVisibleSpriteSize(
                     Path.Combine(repositoryRoot, "resources", "sprites", "containers", "glow1.png"));
-                var receiver = CreateContainer(root, "EmptyCoffeeReceiver", receiverSize);
+                var receiver = CreateContainer(root, "Receiver500Ml", receiverSize);
                 var fruits = new RectTransform[GlowfruitSourceCount];
                 for (var index = 0; index < fruits.Length; index++)
                 {
@@ -400,13 +409,13 @@ namespace RealisticLiquidTransfer
                 if (!LiquidContainerLayout.TryGetAreaScaledScale(
                         GlowfruitReceiverCapacity,
                         ReferenceCapacity,
-                        receiverArea,
+                        referenceArea,
                         receiverArea,
                         out var receiverScale)
                     || !LiquidContainerLayout.TryGetAreaScaledScale(
                         GlowfruitFruitCapacity,
                         ReferenceCapacity,
-                        receiverArea,
+                        referenceArea,
                         fruitArea,
                         out var fruitScale))
                 {
@@ -429,8 +438,17 @@ namespace RealisticLiquidTransfer
 
                 var containerSetups =
                     new LiquidSimulationContainerSetup[GlowfruitSourceCount + 1];
-                containerSetups[0] = CreateContainerSetup(receiver, receiverBoundary,
-                    GlowfruitReceiverCapacity, Array.Empty<LiquidProfileEntry>());
+                containerSetups[0] = CreateContainerSetup(
+                    receiver,
+                    receiverBoundary,
+                    GlowfruitReceiverCapacity,
+                    new[]
+                    {
+                        new LiquidProfileEntry(
+                            "water",
+                            GlowfruitReceiverCapacity,
+                            new Color32(41, 128, 242, 255))
+                    });
                 for (var index = 0; index < fruits.Length; index++)
                 {
                     var liquidId =
@@ -457,14 +475,18 @@ namespace RealisticLiquidTransfer
                 simulation.ConfigureForMinigame(false);
                 simulation.SetDropRadiusMultiplier(
                     LiquidSimulation.GlowfruitDropRadiusMultiplier);
-                if (simulation.Count != 0
-                    || simulation.CaptureDropSnapshots().Length != 0
-                    || simulation.LiquidTypeCount != GlowfruitSourceCount)
+                var initialDropCount = simulation.CaptureDropSnapshots().Length;
+                var initialLiquidUnits = simulation.Count;
+                if (initialDropCount == 0
+                    || initialLiquidUnits == 0
+                    || simulation.LiquidTypeCount != GlowfruitSourceCount + 1
+                    || Mathf.Abs(
+                        simulation.GetContainerLiquidAmount(0) - GlowfruitReceiverCapacity) > 0.001f)
                 {
                     throw new InvalidOperationException(
-                        $"Expected an empty five-fruit setup; found {simulation.Count} liquid units, "
-                        + $"{simulation.CaptureDropSnapshots().Length} drops, and "
-                        + $"{simulation.LiquidTypeCount} registered liquid types.");
+                        $"Expected {GlowfruitReceiverCapacity:F0} ml water in the receiver plus five "
+                        + $"fruit liquid types; found {simulation.GetContainerLiquidAmount(0):F3} ml, "
+                        + $"{initialDropCount} drops, and {simulation.LiquidTypeCount} liquid types.");
                 }
 
                 var profileDirectory = Path.GetDirectoryName(Path.GetFullPath(profilePath));
@@ -528,20 +550,28 @@ namespace RealisticLiquidTransfer
                         "The scripted Glowfruit movement did not reach its target position.");
                 }
 
-                if (simulation.Count != 0
-                    || simulation.CaptureDropSnapshots().Length != 0)
+                var remainingDropCount = simulation.CaptureDropSnapshots().Length;
+                if (simulation.Count != initialLiquidUnits
+                    || remainingDropCount != initialDropCount)
                 {
                     throw new InvalidOperationException(
-                        "The idle Glowfruit simulation unexpectedly created liquid drops.");
+                        $"The Glowfruit simulation changed liquid units or drop count: "
+                        + $"units={simulation.Count}/{initialLiquidUnits}, "
+                        + $"drops={remainingDropCount}/{initialDropCount}.");
                 }
 
                 for (var containerIndex = 0; containerIndex < GlowfruitSourceCount + 1; containerIndex++)
                 {
-                    if (Mathf.Abs(simulation.GetContainerLiquidAmount(containerIndex)) > 0.001f)
+                    var expectedAmount = containerIndex == 0
+                        ? GlowfruitReceiverCapacity
+                        : 0f;
+                    if (Mathf.Abs(
+                        simulation.GetContainerLiquidAmount(containerIndex) - expectedAmount) > 0.001f)
                     {
                         throw new InvalidOperationException(
-                            $"Idle Glowfruit simulation changed liquid amount in container "
-                            + $"{containerIndex}.");
+                            $"Glowfruit simulation changed liquid amount in container {containerIndex}: "
+                            + $"expected {expectedAmount:F3} ml, found "
+                            + $"{simulation.GetContainerLiquidAmount(containerIndex):F3} ml.");
                     }
                 }
 
@@ -552,9 +582,10 @@ namespace RealisticLiquidTransfer
                 WriteDiagnosticLog(
                     diagnosticLogPath,
                     $"PASS: Glowfruit minigame workload used {GlowfruitSourceCount} fruit sources "
-                    + $"and one receiver, with 0 drops, no input or spawning, and {movementDescription}, "
-                    + $"for {DefaultSimulationDurationSeconds} simulated second "
-                    + $"({updateCount} updates); liquid accounting remained at 0 ml.");
+                    + $"and one receiver containing {GlowfruitReceiverCapacity:F0} ml water "
+                    + $"({initialDropCount} drops). No input or Biochem spawning; {movementDescription} "
+                    + $"for {DefaultSimulationDurationSeconds} simulated second ({updateCount} updates). "
+                    + $"All {GlowfruitReceiverCapacity:F0} ml remained in the receiver.");
                 Debug.Log(
                     $"PASS: profiled the {(moveFruit ? "moving" : "idle")} Glowfruit workload for "
                     + $"{DefaultSimulationDurationSeconds} second(s): "

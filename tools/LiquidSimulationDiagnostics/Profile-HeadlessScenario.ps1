@@ -127,10 +127,10 @@ try {
         $capturePath
     )
     $workloadDescription = if ($Scenario -eq 'glowfruit-five-source-idle') {
-        'five idle Glowfruit sources, one receiver, and no drops'
+        'five idle Glowfruit sources and one receiver with 500 ml water'
     }
     elseif ($Scenario -eq 'glowfruit-five-source-moving') {
-        'five Glowfruit sources, one receiver, and one moving fruit source'
+        'five Glowfruit sources, one 500 ml water receiver, and one moving fruit source'
     }
     else {
         "$dropCount bottle drops at rest"
