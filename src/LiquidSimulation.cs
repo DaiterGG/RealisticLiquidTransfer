@@ -100,6 +100,7 @@ internal sealed partial class LiquidSimulation
     private int[] dropIds = new int[MaximumDrops];
     private int[] dropIgnoredContainerIndices = new int[MaximumDrops];
     private float[] dropIgnoreContainerAfterSeconds = new float[MaximumDrops];
+    private bool[] dropIgnoredContainerAssignmentReleased = new bool[MaximumDrops];
     private byte[] dropVolumes = new byte[MaximumDrops];
     // Drop radii normally follow integer volume; fixed-amount spawned drops can be smaller.
     // Route every volume write through SetDropVolume to refresh the cached radius.
@@ -1480,6 +1481,8 @@ internal sealed partial class LiquidSimulation
                 dropIgnoredContainerIndices[closestDrop];
             dropIgnoreContainerAfterSeconds[transferredDrop] =
                 dropIgnoreContainerAfterSeconds[closestDrop];
+            dropIgnoredContainerAssignmentReleased[transferredDrop] =
+                dropIgnoredContainerAssignmentReleased[closestDrop];
             ResetDensitySwapState(transferredDrop);
             ResetWallSegmentStartIndices(transferredDrop);
             SetDropVolume(transferredDrop, transferVolume);
@@ -1821,6 +1824,7 @@ internal sealed partial class LiquidSimulation
         dropIds[count] = nextDropId++;
         dropIgnoredContainerIndices[count] = -1;
         dropIgnoreContainerAfterSeconds[count] = 0f;
+        dropIgnoredContainerAssignmentReleased[count] = false;
         ResetWallSegmentStartIndices(count);
         dropDensityCacheValid[count] = false;
         ResetDensitySwapState(count);

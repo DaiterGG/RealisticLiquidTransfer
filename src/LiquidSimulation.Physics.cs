@@ -71,6 +71,7 @@ internal sealed partial class LiquidSimulation
             frameStartPositions[drop] = positions[drop];
             frameStartContainerMemberships[drop] = containerMemberships[drop];
         }
+        ReleaseExpiredDropAssignments();
         foreach (var container in containers)
         {
             container.BeginFrame();
@@ -1992,6 +1993,30 @@ internal sealed partial class LiquidSimulation
         }
     }
 
+    private void ReleaseExpiredDropAssignments()
+    {
+        for (var drop = 0; drop < count; drop++)
+        {
+            var ignoredContainerIndex = dropIgnoredContainerIndices[drop];
+            if (dropIgnoredContainerAssignmentReleased[drop]
+                || (uint)ignoredContainerIndex >= containers.Length
+                || elapsedSimulationSeconds < dropIgnoreContainerAfterSeconds[drop])
+            {
+                continue;
+            }
+
+            dropIgnoredContainerAssignmentReleased[drop] = true;
+            var ignoredMembership = (byte)(1 << ignoredContainerIndex);
+            if ((containerMemberships[drop] & ignoredMembership) == 0)
+            {
+                continue;
+            }
+
+            containerMemberships[drop] &= (byte)~ignoredMembership;
+            RefreshDebugDropColor(drop);
+        }
+    }
+
     private void ReconcileDropAssignment(int drop, byte startingMemberships)
     {
         var startingAssignment = GetContainerAssignment(startingMemberships);
@@ -2089,6 +2114,8 @@ internal sealed partial class LiquidSimulation
                 dropIgnoredContainerIndices[drop] = dropIgnoredContainerIndices[count];
                 dropIgnoreContainerAfterSeconds[drop] =
                     dropIgnoreContainerAfterSeconds[count];
+                dropIgnoredContainerAssignmentReleased[drop] =
+                    dropIgnoredContainerAssignmentReleased[count];
                 var destinationWallCacheIndex = drop * containers.Length;
                 var sourceWallCacheIndex = count * containers.Length;
                 Array.Copy(
