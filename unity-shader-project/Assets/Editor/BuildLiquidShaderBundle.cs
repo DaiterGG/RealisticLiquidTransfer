@@ -30,6 +30,22 @@ namespace RealisticLiquidTransfer.Editor
 
         public static void Build()
         {
+            Build(
+                BuildTarget.StandaloneWindows64,
+                "AssetBundles",
+                "Built URP liquid shader and container impact audio bundle");
+        }
+
+        public static void BuildLinuxPreview()
+        {
+            Build(
+                BuildTarget.StandaloneLinux64,
+                Path.Combine("AssetBundles", "Linux64"),
+                "Built Linux URP liquid shader and container impact audio bundle");
+        }
+
+        private static void Build(BuildTarget target, string outputDirectoryName, string successMessage)
+        {
             if (Application.unityVersion != "2022.3.62f3")
             {
                 throw new InvalidOperationException(
@@ -70,7 +86,8 @@ namespace RealisticLiquidTransfer.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            var outputDirectory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "AssetBundles"));
+            var outputDirectory = Path.GetFullPath(
+                Path.Combine(Application.dataPath, "..", outputDirectoryName));
             Directory.CreateDirectory(outputDirectory);
             if (!Directory.Exists(AudioDirectory))
             {
@@ -196,7 +213,7 @@ namespace RealisticLiquidTransfer.Editor
                 new[] { bundleBuild },
                 BuildAssetBundleOptions.ChunkBasedCompression
                     | BuildAssetBundleOptions.ForceRebuildAssetBundle,
-                BuildTarget.StandaloneWindows64);
+                target);
             var bundlePath = Path.Combine(outputDirectory, BundleName);
             if (manifest == null || !File.Exists(bundlePath))
             {
@@ -244,8 +261,7 @@ namespace RealisticLiquidTransfer.Editor
             }
 
             Debug.Log(
-                $"Built URP liquid shader and container impact audio bundle with "
-                + $"Unity {Application.unityVersion}: {bundlePath}");
+                $"{successMessage} with Unity {Application.unityVersion}: {bundlePath}");
         }
 
         private static void EnsureUniversalPipeline()

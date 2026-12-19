@@ -6,8 +6,8 @@
     <LangVersion>latest</LangVersion>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
-    <GamePath Condition="'$(GamePath)' == ''">D:\SteamLibrary\steamapps\common\Casualties Unknown</GamePath>
-    <TogetherAssemblyPath Condition="'$(TogetherAssemblyPath)' == ''">$(GamePath)\BepInEx\plugins\Together\CasualtiesMP.dll</TogetherAssemblyPath>
+    <GamePath Condition="'$(GamePath)' == ''">/run/media/user1/CCC46898C4688714/SteamLibrary/steamapps/common/Casualties Unknown</GamePath>
+    <TogetherAssemblyPath Condition="'$(TogetherAssemblyPath)' == ''">$(GamePath)/BepInEx/plugins/Together/CasualtiesMP.dll</TogetherAssemblyPath>
     <EnableDebugLogging Condition="'$(EnableDebugLogging)' == ''">false</EnableDebugLogging>
   </PropertyGroup>
   <PropertyGroup Condition="'$(EnableDebugLogging)' == 'true'">
@@ -20,49 +20,49 @@
     <DefineConstants>$(DefineConstants);RLT_TOGETHER_API</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="src\Plugin.cs" />
-    <Compile Include="src\LiquidTransferMinigame.cs" />
-    <Compile Include="src\LiquidTransferMinigame.Syringe.cs" />
-    <Compile Include="src\LiquidTransferMinigame.Funnel.cs" />
-    <Compile Include="src\LiquidTransferMinigame.Container.cs" />
-    <Compile Include="src\LiquidTransferMinigame.ContainerCommit.cs" />
-    <Compile Include="src\CraftingBottleCapacity.cs" />
-    <Compile Include="src\LiquidTransferMinigame.Debug.cs" />
-    <Compile Include="src\LiquidTransferAudioController.cs" />
-    <Compile Include="src\LiquidContainerLayout.cs" />
-    <Compile Include="src\HandAlphaGradient.cs" />
-    <Compile Include="src\DebugLog.cs" />
-    <Compile Include="src\LiquidSimulation.cs" />
-    <Compile Include="src\LiquidSimulation.MultiContainer.cs" />
-    <Compile Include="src\LiquidSimulation.Physics.cs" />
-    <Compile Include="src\LiquidSimulation.Geometry.cs" />
-    <Compile Include="src\LiquidSimulation.ContainerShape.cs" />
-    <Compile Include="src\LiquidSimulation.DensitySwaps.cs" />
-    <Compile Include="src\LiquidSimulation.ContainerModule.cs" />
-    <Compile Include="src\LiquidSimulation.GraphicsModule.cs" />
-    <Compile Include="src\LiquidSimulation.Debug.cs" />
-    <Compile Include="src\LiquidDensityCatalog.cs" />
-    <Compile Include="src\CustomLiquidCatalog.cs" />
-    <Compile Include="src\ContainerMaterialCatalog.cs" />
-    <Compile Include="src\ContainerImpactAudioCatalog.cs" />
-    <Compile Include="src\ContainerBoundaryData.cs" />
-    <Compile Include="src\Generated\ContainerBoundaries.g.cs" />
-    <Compile Include="src\LiquidShaderAssets.cs" />
-    <Compile Include="src\ContainerShapeCollision.cs" />
-    <Compile Include="src\ContainerRotationController.cs" />
-    <Compile Include="src\ModSprites.cs" />
-    <Compile Include="src\FunnelGeometry.cs" />
-    <Compile Include="src\FunnelItem.cs" />
-    <Compile Include="src\MultiplayerTransferBridge.cs" />
-    <Compile Include="src\Patches.cs" />
-    <Compile Include="src\CerealCrafting.cs" />
-    <Compile Include="src\GlowfruitCrafting.cs" />
-    <Compile Include="src\DebugLaunchSetup.cs" />
-    <Compile Include="src\TogetherCompatibility.cs" />
+    <Compile Include="src/Plugin.cs" />
+    <Compile Include="src/LiquidTransferMinigame.cs" />
+    <Compile Include="src/LiquidTransferMinigame.Syringe.cs" />
+    <Compile Include="src/LiquidTransferMinigame.Funnel.cs" />
+    <Compile Include="src/LiquidTransferMinigame.Container.cs" />
+    <Compile Include="src/LiquidTransferMinigame.ContainerCommit.cs" />
+    <Compile Include="src/CraftingBottleCapacity.cs" />
+    <Compile Include="src/LiquidTransferMinigame.Debug.cs" />
+    <Compile Include="src/LiquidTransferAudioController.cs" />
+    <Compile Include="src/LiquidContainerLayout.cs" />
+    <Compile Include="src/HandAlphaGradient.cs" />
+    <Compile Include="src/DebugLog.cs" />
+    <Compile Include="src/LiquidSimulation.cs" />
+    <Compile Include="src/LiquidSimulation.MultiContainer.cs" />
+    <Compile Include="src/LiquidSimulation.Physics.cs" />
+    <Compile Include="src/LiquidSimulation.Geometry.cs" />
+    <Compile Include="src/LiquidSimulation.ContainerShape.cs" />
+    <Compile Include="src/LiquidSimulation.DensitySwaps.cs" />
+    <Compile Include="src/LiquidSimulation.ContainerModule.cs" />
+    <Compile Include="src/LiquidSimulation.GraphicsModule.cs" />
+    <Compile Include="src/LiquidSimulation.Debug.cs" />
+    <Compile Include="src/LiquidDensityCatalog.cs" />
+    <Compile Include="src/CustomLiquidCatalog.cs" />
+    <Compile Include="src/ContainerMaterialCatalog.cs" />
+    <Compile Include="src/ContainerImpactAudioCatalog.cs" />
+    <Compile Include="src/ContainerBoundaryData.cs" />
+    <Compile Include="src/Generated/ContainerBoundaries.g.cs" />
+    <Compile Include="src/LiquidShaderAssets.cs" />
+    <Compile Include="src/ContainerShapeCollision.cs" />
+    <Compile Include="src/ContainerRotationController.cs" />
+    <Compile Include="src/ModSprites.cs" />
+    <Compile Include="src/FunnelGeometry.cs" />
+    <Compile Include="src/FunnelItem.cs" />
+    <Compile Include="src/MultiplayerTransferBridge.cs" />
+    <Compile Include="src/Patches.cs" />
+    <Compile Include="src/CerealCrafting.cs" />
+    <Compile Include="src/GlowfruitCrafting.cs" />
+    <Compile Include="src/DebugLaunchSetup.cs" />
+    <Compile Include="src/TogetherCompatibility.cs" />
   </ItemGroup>
   <ItemGroup>
-    <ContainerBoundarySprite Include="resources\sprites\containers\*.png" />
-    <ContainerBoundaryDefinition Include="resources\container-boundaries\*.json" />
+    <ContainerBoundarySprite Include="resources/sprites/containers/*.png" />
+    <ContainerBoundaryDefinition Include="resources/container-boundaries/*.json" />
   </ItemGroup>
   <Target Name="UpdateContainerBoundarySpriteManifest" BeforeTargets="GenerateContainerBoundaries">
     <WriteLinesToFile
@@ -74,79 +74,79 @@
   <Target
     Name="GenerateContainerBoundaries"
     BeforeTargets="CoreCompile"
-    Inputs="@(ContainerBoundarySprite);@(ContainerBoundaryDefinition);$(IntermediateOutputPath)ContainerBoundarySprites.list;tools\SpriteBoundaryGenerator\Program.cs;tools\SpriteBoundaryGenerator\BoundaryDocument.cs;tools\SpriteBoundaryGenerator\BoundaryEditorForm.cs;tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj;src\ContainerBoundaryData.cs"
-    Outputs="src\Generated\ContainerBoundaries.g.cs">
-    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\tools\SpriteBoundaryGenerator\SpriteBoundaryGenerator.csproj&quot; --configuration Release -- &quot;$(MSBuildProjectDirectory)\resources\sprites\containers&quot; &quot;$(MSBuildProjectDirectory)\src\Generated\ContainerBoundaries.g.cs&quot; &quot;$(MSBuildProjectDirectory)\resources\container-boundaries&quot;" />
+    Inputs="@(ContainerBoundarySprite);@(ContainerBoundaryDefinition);$(IntermediateOutputPath)ContainerBoundarySprites.list;tools/SpriteBoundaryGenerator/Program.cs;tools/SpriteBoundaryGenerator/BoundaryDocument.cs;tools/SpriteBoundaryGenerator/BoundaryEditorForm.cs;tools/SpriteBoundaryGenerator/SpriteBoundaryGenerator.csproj;src/ContainerBoundaryData.cs"
+    Outputs="src/Generated/ContainerBoundaries.g.cs">
+    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)/tools/SpriteBoundaryGenerator/SpriteBoundaryGenerator.csproj&quot; --configuration Release -- &quot;$(MSBuildProjectDirectory)/resources/sprites/containers&quot; &quot;$(MSBuildProjectDirectory)/src/Generated/ContainerBoundaries.g.cs&quot; &quot;$(MSBuildProjectDirectory)/resources/container-boundaries&quot;" />
   </Target>
   <ItemGroup>
-    <EmbeddedResource Include="resources\*.png">
+    <EmbeddedResource Include="resources/*.png">
       <LogicalName>RealisticLiquidTransfer.Resources.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="resources\sprites\containers\*.png">
+    <EmbeddedResource Include="resources/sprites/containers/*.png">
       <LogicalName>RealisticLiquidTransfer.Resources.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="resources\sprites\funnel.png">
+    <EmbeddedResource Include="resources/sprites/funnel.png">
       <LogicalName>RealisticLiquidTransfer.Resources.funnel-inventory.png</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="resources\*.bundle">
+    <EmbeddedResource Include="resources/*.bundle">
       <LogicalName>RealisticLiquidTransfer.Resources.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Assembly-CSharp">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="BepInEx">
-      <HintPath>$(GamePath)\BepInEx\core\BepInEx.dll</HintPath>
+      <HintPath>$(GamePath)/BepInEx/core/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="0Harmony">
-      <HintPath>$(GamePath)\BepInEx\core\0Harmony.dll</HintPath>
+      <HintPath>$(GamePath)/BepInEx/core/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.Physics2DModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.Physics2DModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.Physics2DModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.AssetBundleModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.AssetBundleModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.AssetBundleModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.AudioModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.AudioModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.InputLegacyModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.InputLegacyModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.UI">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.UI.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.UIModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.UIModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.TextRenderingModule">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Unity.TextMeshPro">
-      <HintPath>$(GamePath)\CasualtiesUnknown_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+      <HintPath>$(GamePath)/CasualtiesUnknown_Data/Managed/Unity.TextMeshPro.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="CasualtiesMP" Condition="Exists('$(TogetherAssemblyPath)')">

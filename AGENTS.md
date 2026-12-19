@@ -8,7 +8,7 @@ After making changes commit all task changes on current branch.
 only run or add tests if explicitly asked
 
 - Add scenarios to `tools/LiquidSimulationDiagnostics/Runner.cs` and keep the
-  scenario name in the `ValidateSet` in `tools/LiquidSimulationDiagnostics/Run.ps1`.
+  scenario name in the choices in `tools/LiquidSimulationDiagnostics/Run.sh`.
 - Use fake simple container or real container boundary outlines from `GeneratedContainerBoundaryCatalog`
 - For simple test, seed one drop and log its parameters throut the simulation
 - Trace every frame for membership, accounting owner, position, velocity,
@@ -20,15 +20,15 @@ only run or add tests if explicitly asked
   If test reveal nothing abnormal, set reasonable boundaries based on observed behaviour and complete the test
 - Run only the affected scenario while developing:
 
-  ```powershell
-  & .\tools\LiquidSimulationDiagnostics\Run.ps1 -Scenario <scenario>
+  ```bash
+  ./tools/LiquidSimulationDiagnostics/Run.sh --scenario <scenario>
   ```
 
 ## Headless liquid profiling
 
 - Rerun the separate one-second simulated Deep Profile scenario and generate its report with:
-  `& .\tools\LiquidSimulationDiagnostics\Profile-HeadlessScenario.ps1`
-- Profiling captures, Markdown reports, method/per-frame CSVs, diagnostics, and Unity logs are stored in `obj\liquid-simulation-profiling\`.
+  `./tools/LiquidSimulationDiagnostics/Profile-HeadlessScenario.sh`
+- Profiling captures, Markdown reports, method/per-frame CSVs, diagnostics, and Unity logs are stored in `obj/liquid-simulation-profiling/`.
 
 never use git before making edits, unless explicitly asked
 

@@ -2439,7 +2439,7 @@ internal sealed class TruePreviewBootstrap : MonoBehaviour
         if (!sourceSprite)
         {
             throw new System.InvalidOperationException(
-                $"Preview sprite '{spriteName}.png' is missing. Run TruePreview\\Open.ps1.");
+                $"Preview sprite '{spriteName}.png' is missing. Run TruePreview/Open.sh.");
         }
 
         var texture = sourceSprite.texture;

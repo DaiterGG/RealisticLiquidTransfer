@@ -47,7 +47,7 @@ internal sealed class TruePreviewLauncher : EditorWindow
             || !File.Exists(Path.Combine(sourcePath, "LiquidSimulation.cs")))
         {
             EditorGUILayout.HelpBox(
-                "The shared source files are missing. Close this project and launch it with TruePreview\\Open.ps1.",
+                "The shared source files are missing. Close this project and launch it with TruePreview/Open.sh.",
                 MessageType.Error);
             return;
         }
@@ -77,7 +77,7 @@ internal sealed class TruePreviewLauncher : EditorWindow
             {
                 EditorUtility.DisplayDialog(
                     "Sync src",
-                    "Close the Editor and rerun TruePreview\\Open.ps1 to copy the latest source files.",
+                    "Close the Editor and rerun TruePreview/Open.sh to copy the latest source files.",
                     "OK");
             }
         }

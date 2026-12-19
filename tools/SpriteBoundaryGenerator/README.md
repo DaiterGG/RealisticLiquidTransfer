@@ -1,6 +1,8 @@
 # Container boundary editor
 
-Run `.\tools\SpriteBoundaryGenerator\Run.ps1` from the repository root on Windows.
+Run `./tools/SpriteBoundaryGenerator/Run.sh` from the repository root on Linux.
+The launcher builds the .NET Framework tool and runs its WinForms editor with
+Mono; Mono's WinForms support and `libgdiplus` are required.
 The editor lists every PNG in `resources\sprites\containers`. Its first view for
 each sprite uses the existing automatic boundary as a starting point; saved
 edits are reopened automatically the next time that sprite is selected.

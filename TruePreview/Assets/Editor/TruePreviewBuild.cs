@@ -16,6 +16,16 @@ internal static class TruePreviewBuild
 
     public static void BuildWindowsPlayer()
     {
+        BuildPlayer(BuildTarget.StandaloneWindows64, "Build/TruePreview.exe");
+    }
+
+    public static void BuildLinuxPlayer()
+    {
+        BuildPlayer(BuildTarget.StandaloneLinux64, "Build/TruePreview.x86_64");
+    }
+
+    private static void BuildPlayer(BuildTarget target, string defaultOutputPath)
+    {
         EnsurePreviewSpritesReadable();
 
         if (File.Exists(ScenePath))
@@ -35,7 +45,7 @@ internal static class TruePreviewBuild
         var buildScenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         EditorBuildSettings.scenes = buildScenes;
 
-        var outputPath = GetOutputPath();
+        var outputPath = GetOutputPath(defaultOutputPath);
         var outputDirectory = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrEmpty(outputDirectory))
         {
@@ -48,7 +58,7 @@ internal static class TruePreviewBuild
                 .Select(buildScene => buildScene.path)
                 .ToArray(),
             locationPathName = outputPath,
-            target = BuildTarget.StandaloneWindows64,
+            target = target,
             options = BuildOptions.None
         });
         if (report.summary.result != BuildResult.Succeeded)
@@ -93,7 +103,7 @@ internal static class TruePreviewBuild
         }
     }
 
-    private static string GetOutputPath()
+    private static string GetOutputPath(string defaultOutputPath)
     {
         var arguments = Environment.GetCommandLineArgs();
         var outputIndex = Array.IndexOf(arguments, "-buildOutput");
@@ -102,7 +112,7 @@ internal static class TruePreviewBuild
             return Path.GetFullPath(arguments[outputIndex + 1]);
         }
 
-        return Path.GetFullPath("Build/TruePreview.exe");
+        return Path.GetFullPath(defaultOutputPath);
     }
 }
 }
