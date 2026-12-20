@@ -39,7 +39,7 @@ The script temporarily renames `QoL Unknown.dll` and/or `Together/CasualtiesMP.d
 
 ## Run the Glowfruit crafting comparison
 
-Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL enabled or disabled (Together remains enabled in both). Both entry points share `RunCraftScenario.sh`, which builds and temporarily installs the debug mod and recorder, enables the scenario, captures the relevant logs, closes the game at replay completion, and waits for the process to exit before restoring files. Cleanup removes `InGameTestRecorder.dll` so a later direct launch does not load the test mod, restores the other backed-up files, and sets the game's saved display mode to fullscreen without changing its saved resolution. If the game cannot be stopped, the runner does not replace mapped DLLs and keeps the backup path in its error:
+Use the dedicated scripts to run the same Glowfruit Biochem scenario with QoL enabled or disabled (Together remains enabled in both). Both entry points share `RunCraftScenario.sh`, which builds and temporarily installs the debug mod and recorder, enables the scenario, captures the relevant logs, closes the game at replay completion, and waits for the process to exit before restoring files. Local scenarios temporarily disable Together, run windowed at 1024x640, and restore the saved game settings afterward; multiplayer scenarios keep Together enabled. Cleanup removes `InGameTestRecorder.dll` so a later direct launch does not load the test mod. If the game cannot be stopped, the runner does not replace mapped DLLs and keeps the backup path in its error:
 
 ```bash
 ./InGameTestRecorder/TestCraftWithQoL.sh
@@ -94,14 +94,16 @@ To open and capture the Glowfruit minigame layouts in fullscreen without third-p
 ./InGameTestRecorder/RunTutorialGlowfruitMinigameFullscreenTest.sh
 ```
 
-The single game launch captures the no-existing-Biochem craft layout, the craft layout with a
+The single fullscreen game launch captures the no-existing-Biochem craft layout, the craft layout with a
 490 mL bottle (98% of its 500 mL capacity), and a regular container transfer with a nearly-full
 source. It closes each minigame without finishing or committing it, then closes the game. Only the
 test recorder and Realistic Liquid Transfer remain enabled. The last capture is the one-container
 liquid-draining minigame, also using a 490 mL source, and the cereal crafting minigame. The cereal
 minigame is only opened and captured; it is closed without transferring liquid or finishing the craft.
 The same run also captures a minibarrel-source transfer, a transfer with a funnel, and a transfer
-between two soda cans; those are closed without committing liquid as well.
+between two soda cans; those are closed without committing liquid as well. The PNG captures are saved
+under `Application.persistentDataPath/InGameTestRecorder/Captures`, and the runner restores the
+game's saved display settings and plugin filenames after the game exits.
 
 For the equivalent single-player Basic Training run, without starting a multiplayer host:
 
@@ -204,7 +206,6 @@ The included `Scenarios/tutorial-craft-glowfruit-biochem.csv` uses the debug Bas
 
 The `Scenarios/nonsteam-host-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostCraftScenario.sh`; Together's supported launch flags start a non-Steam host and Basic Training before the scenario equips its focused crafting loadout.
 
-<<<<<<< HEAD
 The `Scenarios/nonsteam-host-craft-multiple-glowfruit-craftingbottle-biochem.csv` scenario is run by `RunNonSteamHostMultiGlowfruitCraftScenario.sh`; it runs a host without a client, equips three fruits with no existing Biochem container, starts every source, and verifies all fruit and output-liquid state after minigame exit.
 
 The `Scenarios/nonsteam-host-client-craft-glowfruit-biochem.csv` scenario is run by `RunNonSteamHostClientCraftScenario.sh`; both instances wait for two connected players and the host-provisioned test loadout, then commit the Glowfruit craft. It does not exit either game from the scenario; the runner closes both only after both per-process result logs report success.

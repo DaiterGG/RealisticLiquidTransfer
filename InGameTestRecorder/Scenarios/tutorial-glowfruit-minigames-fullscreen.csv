@@ -54,3 +54,4 @@ time_ms,action,x,y,button,key
 13000,capture-screen,,,,
 14000,close-liquid-transfer-minigame-without-finishing,,,,
 14250,wait-liquid-transfer-minigame-closed,,,,
+14500,exit,,,,

@@ -107,6 +107,20 @@ def proton_command(game: Path, arguments: list[str],
         "SteamAppId": app_id,
         "SteamGameId": app_id,
     })
+    overrides = []
+    has_winhttp_override = False
+    for override in env.get("WINEDLLOVERRIDES", "").split(";"):
+        override = override.strip()
+        if not override:
+            continue
+        if override.split("=", 1)[0].lower() == "winhttp":
+            overrides.append("winhttp=n,b")
+            has_winhttp_override = True
+        else:
+            overrides.append(override)
+    if not has_winhttp_override:
+        overrides.append("winhttp=n,b")
+    env["WINEDLLOVERRIDES"] = ";".join(overrides)
     if extra_env:
         env.update(extra_env)
     prefix.mkdir(parents=True, exist_ok=True)
@@ -167,19 +181,43 @@ def launch_game(game: Path, arguments: list[str] | None = None,
 
 def launch_scenario_game(game: Path, arguments: list[str],
                          extra_env: dict[str, str] | None,
-                         disable_qol: bool) -> subprocess.Popen[Any]:
-    plugin = game / "BepInEx/plugins/QoL Unknown.dll"
-    disabled: Path | None = None
+                         disable_qol: bool,
+                         disable_together: bool = False,
+                         disable_external_mods: bool = False) -> subprocess.Popen[Any]:
+    plugin_root = game / "BepInEx/plugins"
+    if disable_external_mods:
+        test_plugins = {
+            (plugin_root / "RealisticLiquidTransfer.dll").resolve(),
+            (plugin_root / "InGameTestRecorder.dll").resolve(),
+        }
+        plugins = [("external plugin", [
+            path for path in plugin_root.rglob("*.dll") if path.resolve() not in test_plugins
+        ], True)]
+    else:
+        plugins = [
+            ("QoL Unknown", [plugin_root / "QoL Unknown.dll"], disable_qol),
+            ("Together", list(plugin_root.rglob("CasualtiesMP.dll")), disable_together),
+        ]
+    disabled: list[tuple[str, Path, Path]] = []
     log_path = game / "BepInEx/LogOutput.log"
     launch_time = time.time()
-    if disable_qol and plugin.is_file():
-        disabled = Path(str(plugin) + ".disabled")
-        if disabled.exists():
-            disabled = Path(f"{plugin}.disabled-run-{os.getpid()}-{time.time_ns()}")
-        plugin.rename(disabled)
-    elif disable_qol:
-        print("Warning: QoL Unknown is not installed; continuing without it.")
     try:
+        for label, plugin_paths, should_disable in plugins:
+            if not should_disable:
+                continue
+            if not plugin_paths:
+                print(f"Warning: {label} is not installed; continuing without it.")
+                continue
+            for plugin in plugin_paths:
+                if not plugin.is_file():
+                    continue
+                backup = Path(str(plugin) + ".disabled")
+                if backup.exists():
+                    backup = Path(f"{plugin}.disabled-run-{os.getpid()}-{time.time_ns()}")
+                plugin.rename(backup)
+                disabled.append((label, plugin, backup))
+                print(f"Disabled {label} for this scenario run.")
+
         process = launch_game(game, arguments, extra_env)
         if disabled:
             deadline = time.monotonic() + 120
@@ -194,14 +232,22 @@ def launch_scenario_game(game: Path, arguments: list[str],
                 time.sleep(1)
             else:
                 if child_alive(process):
-                    print("BepInEx startup was not confirmed; waiting for game exit before restoring QoL.")
+                    print("BepInEx startup was not confirmed; waiting for game exit before restoring plugins.")
                     process.wait()
         return process
     finally:
-        if disabled and disabled.exists():
-            if plugin.exists():
-                fail(f"Cannot restore QoL Unknown: both '{plugin}' and '{disabled}' exist.")
-            disabled.rename(plugin)
+        restore_errors: list[str] = []
+        for label, plugin, backup in reversed(disabled):
+            if backup.exists():
+                if plugin.exists():
+                    restore_errors.append(f"Cannot restore {label}: both '{plugin}' and '{backup}' exist.")
+                    continue
+                try:
+                    backup.rename(plugin)
+                except OSError as exc:
+                    restore_errors.append(f"Cannot restore {label} '{plugin}': {exc}")
+        if restore_errors:
+            fail("\n".join(restore_errors))
 
 
 def do_run_game(argv: list[str]) -> None:
@@ -319,6 +365,9 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "RunTutorialLiquidSourceDeletionScenario": {"scenario": "tutorial-liquid-source-deletion"},
     "RunTutorialMultiGlowfruitCraftScenario": {
         "scenario": "tutorial-multi-glowfruit-tempcontainer-biochem", "multi_glowfruit": True},
+    "RunTutorialGlowfruitMinigameFullscreenTest": {
+        "scenario": "tutorial-glowfruit-minigames-fullscreen", "multi_glowfruit": True,
+        "disable_external_mods": True, "fullscreen": True},
 }
 
 
@@ -357,18 +406,21 @@ def settings_file() -> Path | None:
     return candidates[0] if candidates else None
 
 
-def set_fullscreen() -> None:
-    path = settings_file()
-    if not path:
-        print("No saved game settings found; the game defaults to fullscreen.")
-        return
+def set_display_mode_for_test(path: Path, fullscreen: bool) -> None:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
-    matches = [item for item in data if item.get("name") == "fullscreen"]
-    if len(matches) != 1:
-        fail(f"Expected one fullscreen preference in '{path}', found {len(matches)}.")
-    matches[0]["value"] = True
+    settings = [("fullscreen", fullscreen)]
+    if not fullscreen:
+        settings.extend((("reswidth", 1024), ("resheight", 640)))
+    for name, value in settings:
+        matches = [item for item in data if item.get("name") == name]
+        if len(matches) != 1:
+            fail(f"Expected one '{name}' preference in '{path}', found {len(matches)}.")
+        matches[0]["value"] = value
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print("Set the saved game display mode to fullscreen.")
+    if fullscreen:
+        print("Set the saved game display mode to fullscreen for the test.")
+    else:
+        print("Set the saved game display mode to a 1024x640 window for the test.")
 
 
 def game_processes() -> list[int]:
@@ -460,12 +512,16 @@ def run_craft(config: dict[str, Any]) -> None:
     caps = bool(config.get("caps"))
     cereal = bool(config.get("cereal"))
     disable_qol = bool(config.get("disable_qol"))
+    disable_external_mods = bool(config.get("disable_external_mods"))
+    fullscreen = bool(config.get("fullscreen"))
     if config.get("multi_glowfruit") and (nonsteam_host or host_client):
         fail("The local tutorial multi-fruit scenario cannot be combined with multiplayer.")
     if config.get("ground_deletion") and (nonsteam_host or host_client or config.get("multi_glowfruit")):
         fail("The local ground-fruit deletion scenario cannot be combined with other launch modes.")
     if caps and nonsteam_host:
         fail("The Bottles Now With Caps scenario cannot use non-Steam host-only mode.")
+    if disable_external_mods and (nonsteam_host or host_client):
+        fail("External mods cannot be disabled for a multiplayer launch.")
     if (expected_no_craft or cereal) and not host_client:
         fail("This scenario option requires the host/client runner.")
     if cereal and scenario not in {
@@ -486,6 +542,7 @@ def run_craft(config: dict[str, Any]) -> None:
     scenario_source = RECORDER / "Scenarios" / f"{scenario}.csv"
     rlt_plugin = plugins / "RealisticLiquidTransfer.dll"
     recorder_plugin = plugins / "InGameTestRecorder.dll"
+    saved_settings = settings_file()
     rlt_build = ROOT / "bin/Release/net48/RealisticLiquidTransfer.dll"
     recorder_build = RECORDER / "bin/Release/net48/InGameTestRecorder.dll"
     caps_source = game / "BepInEx/BottlesNowWithCaps.dll"
@@ -506,6 +563,8 @@ def run_craft(config: dict[str, Any]) -> None:
     modified = [rlt_plugin, recorder_plugin, cfg_file, main_log, scenario_file]
     if caps:
         modified.extend((caps_plugin, caps_cfg))
+    if saved_settings:
+        modified.append(saved_settings)
     existed = {path: path.is_file() for path in modified}
     backup_dir = Path(tempfile.mkdtemp(prefix="rlt-craft-test-"))
     prior_debug = set(debug_root.glob("RealisticLiquidTransfer-debug-*.log")) if debug_root.is_dir() else set()
@@ -553,6 +612,8 @@ def run_craft(config: dict[str, Any]) -> None:
         else:
             text = f"[Playback]\nAuto Run Scenario = {scenario}\n"
         cfg_file.write_text(text, encoding="utf-8")
+        if saved_settings:
+            set_display_mode_for_test(saved_settings, fullscreen)
 
         if host_client:
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
@@ -626,8 +687,15 @@ def run_craft(config: dict[str, Any]) -> None:
                 game_args = ["--rlt-ground-glowfruit-deletion"]
             else:
                 game_args = []
+            if not host_client:
+                display_args = (["-screen-fullscreen", "1"] if fullscreen else [
+                    "-screen-fullscreen", "0", "-screen-width", "1024", "-screen-height", "640",
+                ])
+                game_args = [*display_args, *game_args]
             started = time.time()
-            processes["game"] = launch_scenario_game(game, game_args, None, disable_qol)
+            processes["game"] = launch_scenario_game(
+                game, game_args, None, disable_qol, disable_together=not nonsteam_host,
+                disable_external_mods=disable_external_mods)
             result = monitor_single(scenario, timeout, processes["game"], main_log, started)
 
         if result != "completed":
@@ -650,7 +718,10 @@ def run_craft(config: dict[str, Any]) -> None:
                     all_stopped = False
         else:
             for process in reversed(list(processes.values())):
-                all_stopped = stop_process(process) and all_stopped
+                if result == "completed":
+                    all_stopped = wait_exit(process, 30) and all_stopped
+                else:
+                    all_stopped = stop_process(process) and all_stopped
 
         if host_client and run_dir:
             copy_host_logs(run_dir, run_logs, debug_root, client_game, started,
@@ -678,10 +749,6 @@ def run_craft(config: dict[str, Any]) -> None:
                         path.unlink()
                 if not scenario_root_was_present and scenario_root.exists() and not any(scenario_root.iterdir()):
                     scenario_root.rmdir()
-                try:
-                    set_fullscreen()
-                except Exception as exc:
-                    print(f"Could not set the game's saved display mode to fullscreen: {exc}", file=sys.stderr)
                 for path in (debug_root.glob("RealisticLiquidTransfer-debug-*.log")
                              if debug_root.is_dir() else []):
                     if path not in prior_debug and path.is_file():
@@ -719,7 +786,16 @@ def monitor_single(scenario: str, timeout: int, process: subprocess.Popen[Any],
             text = main_log.read_text(encoding="utf-8", errors="replace") if main_log.exists() else ""
         except OSError:
             text = ""
+        run_path = find_run_log(scenario, started)
+        try:
+            run_text = run_path.read_text(encoding="utf-8", errors="replace") if run_path else ""
+        except OSError:
+            run_text = ""
         saw_start |= f"Starting configured scenario '{scenario}'" in text
+        if "RESULT=PASS" in run_text:
+            return "completed"
+        if "RESULT=FAIL" in run_text:
+            return "failed"
         if saw_start and ("Replay completed:" in text or
                           f"Scenario '{scenario}' passed; exiting the game." in text):
             return "completed"
@@ -730,6 +806,15 @@ def monitor_single(scenario: str, timeout: int, process: subprocess.Popen[Any],
         text = main_log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         text = ""
+    run_path = find_run_log(scenario, started)
+    try:
+        run_text = run_path.read_text(encoding="utf-8", errors="replace") if run_path else ""
+    except OSError:
+        run_text = ""
+    if "RESULT=PASS" in run_text:
+        return "completed"
+    if "RESULT=FAIL" in run_text:
+        return "failed"
     if saw_start and ("Replay completed:" in text or
                       f"Scenario '{scenario}' passed; exiting the game." in text):
         return "completed"
