@@ -678,7 +678,11 @@ def run_craft(config: dict[str, Any]) -> None:
                         result = "host did not exit after coordinated shutdown"
         else:
             if nonsteam_host:
-                game_args = ["--mp-starthost", "--mp-immidiate-start", "--mp-nosteam"]
+                game_args = [
+                    "--mp-setname", "RLT_Host",
+                    "--mp-setrule", "LateJoinAllowed", "1",
+                    "--mp-starthost", "--mp-immidiate-start", "--mp-nosteam",
+                ]
                 if scenario != "nonsteam-host-crafting-disabled":
                     game_args.append("--mp-setstarttutorial")
             elif config.get("multi_glowfruit"):
