@@ -14,7 +14,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private InputRecorderController controller;
     private ConfigEntry<string> autoRunScenario;
-    private float nextUpdateDiagnostic;
+    private int nextUpdateDiagnosticFrame;
 
     private void Awake()
     {
@@ -34,9 +34,10 @@ public sealed class Plugin : BaseUnityPlugin
     {
         EnableBackgroundExecution();
         controller?.Tick();
-        if (Time.realtimeSinceStartup >= nextUpdateDiagnostic)
+        if (Time.frameCount >= nextUpdateDiagnosticFrame)
         {
-            nextUpdateDiagnostic = Time.realtimeSinceStartup + 5f;
+            nextUpdateDiagnosticFrame = Time.frameCount + 60;
+            controller?.LogUpdateCount(Time.frameCount);
             Logger.LogInfo($"Test loop state: {controller.GetDiagnosticState()}.");
         }
     }

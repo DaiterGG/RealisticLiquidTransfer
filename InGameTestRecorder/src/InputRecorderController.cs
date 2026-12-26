@@ -108,13 +108,13 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
     private const int WindowHeight = 360;
-    private const int BasicTutorialTimeoutMilliseconds = 120000;
-    private const int NonSteamHostTimeoutMilliseconds = 120000;
-    private const int CerealCraftMultiplayerTimeoutMilliseconds = 240000;
-    private const int InventoryTimeoutMilliseconds = 15000;
-    private const int MinigameCloseTimeoutMilliseconds = 3000;
-    private const int GlowfruitCraftVerificationTimeoutMilliseconds = 30000;
-    private const int CerealCraftVerificationTimeoutMilliseconds = 120000;
+    private const int BasicTutorialTimeoutUpdates = 7200;
+    private const int NonSteamHostTimeoutUpdates = 7200;
+    private const int CerealCraftMultiplayerTimeoutUpdates = 14400;
+    private const int InventoryTimeoutUpdates = 900;
+    private const int MinigameCloseTimeoutUpdates = 180;
+    private const int GlowfruitCraftVerificationTimeoutUpdates = 1800;
+    private const int CerealCraftVerificationTimeoutUpdates = 7200;
     private const float CerealIngredientAmountMilliliters = 500f;
     private const float CerealSimulationLossToleranceMilliliters = 15f;
     private const float CerealCraftAmountTolerance = 0.1f;
@@ -204,7 +204,7 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool waitingForCondition;
     private int waitingConditionType;
     private StreamWriter playbackRunLog;
-    private long conditionDeadlineTicks;
+    private int conditionDeadlineFrame;
     private float playbackMouseX = 0.5f;
     private float playbackMouseY = 0.5f;
     private bool testWindowConfigured;
@@ -275,7 +275,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         return $"focused={Application.isFocused}, runInBackground={Application.runInBackground}, "
             + $"playback={(playbackScenario != null ? playbackScenario.name : "none")}, "
             + $"event={playbackEventIndex}/{playbackScenario?.events.Count ?? 0}, "
-            + $"waiting={waitingForCondition}, "
+            + $"waiting={waitingForCondition}, frameCount={Time.frameCount}, "
             + $"worldReady={(world && world.worldExists && !world.generatingWorld)}, "
             + $"tutorial='{(tutorial && tutorial.activeCourse ? tutorial.activeCourse.GetType().Name : "none")}', "
             + $"inventoryOpen={(player && player.radialOpen)}, paused={PauseHandler.paused}, "
@@ -287,6 +287,14 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"worldGenerationPatch={(worldGenerationPatchInstalled ? "installed" : "not-installed")}, "
             + $"multiplayerDestroyPatch={(multiplayerDestroyPatchInstalled ? "installed" : "not-installed")}, "
             + $"multiplayerDisabledButtonPatch={(multiplayerDisabledButtonPatchInstalled ? "installed" : "not-installed")}";
+    }
+
+    internal void LogUpdateCount(int frameCount)
+    {
+        if (playbackRunLog != null)
+        {
+            WritePlaybackRunLog($"UPDATE_COUNT={frameCount}");
+        }
     }
 
     internal void OnApplicationFocus(bool hasFocus)
@@ -1094,6 +1102,7 @@ internal sealed class InputRecorderController : MonoBehaviour
         WritePlaybackRunLog($"PID={Process.GetCurrentProcess().Id}");
         WritePlaybackRunLog($"SCENARIO={scenario.name}");
         WritePlaybackRunLog("STATUS=RUNNING");
+        WritePlaybackRunLog($"UPDATE_COUNT={Time.frameCount}");
     }
 
     private void AdvancePlayback()
@@ -1141,7 +1150,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 playbackEventIndex++;
                 playbackStartMilliseconds = now;
             }
-            else if (now >= conditionDeadlineTicks)
+            else if (Time.frameCount >= conditionDeadlineFrame)
             {
                 StopPlayback(GetConditionTimeoutMessage(waitingConditionType), true);
                 return;
@@ -1180,29 +1189,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                     && (inputEvent.type == WaitForNonSteamMultiplayerPair
                         || inputEvent.type == WaitForNonSteamClientLateJoin
                         || inputEvent.type == WaitForCerealCraftLoadout);
-                var timeoutMilliseconds = cerealMultiplayerWait
-                    ? CerealCraftMultiplayerTimeoutMilliseconds
-                    : inputEvent.type == WaitForNonSteamHostGameplay
-                    || inputEvent.type == WaitForNonSteamMultiplayerPair
-                    || inputEvent.type == WaitForNonSteamClientLateJoin
-                    || inputEvent.type == WaitForGlowfruitCraftLoadout
-                    || inputEvent.type == WaitForCerealCraftLoadout
-                    || inputEvent.type == WaitForGroundGlowfruitDeletionLoadout
-                    || inputEvent.type == WaitForGroundGlowfruitDeleted
-                    || inputEvent.type == WaitForBottleCapsTransferLoadout
-                    || inputEvent.type == WaitForBottleCapsStateChange
-                    ? NonSteamHostTimeoutMilliseconds
-                    : inputEvent.type == WaitForGlowfruitCraftVerified
-                        ? GlowfruitCraftVerificationTimeoutMilliseconds
-                    : inputEvent.type == WaitForCerealCraftVerified
-                        ? CerealCraftVerificationTimeoutMilliseconds
-                    : inputEvent.type == WaitForBasicTutorial
-                        ? BasicTutorialTimeoutMilliseconds
-                        : inputEvent.type == WaitForLiquidTransferMinigameClosed
-                            ? MinigameCloseTimeoutMilliseconds
-                            : InventoryTimeoutMilliseconds;
-                conditionDeadlineTicks = now
-                    + timeoutMilliseconds * Stopwatch.Frequency / 1000L;
+                var timeoutUpdates = GetConditionTimeoutUpdates(inputEvent.type, cerealMultiplayerWait);
+                conditionDeadlineFrame = Time.frameCount + timeoutUpdates;
                 logger.LogInfo(
                     $"Scenario waiting for {GetConditionName(inputEvent.type)}.");
                 WritePlaybackRunLog($"WAITING_FOR={GetConditionName(inputEvent.type)}");
@@ -7014,6 +7002,49 @@ internal sealed class InputRecorderController : MonoBehaviour
         || conditionType == WaitForLiquidTransferMinigame
         || conditionType == WaitForLiquidTransferMinigameClosed
         || conditionType == WaitForGlowfruitCraftVerified;
+
+    private static int GetConditionTimeoutUpdates(int conditionType, bool cerealMultiplayerWait)
+    {
+        if (cerealMultiplayerWait)
+        {
+            return CerealCraftMultiplayerTimeoutUpdates;
+        }
+
+        if (conditionType == WaitForNonSteamHostGameplay
+            || conditionType == WaitForNonSteamMultiplayerPair
+            || conditionType == WaitForNonSteamClientLateJoin
+            || conditionType == WaitForGlowfruitCraftLoadout
+            || conditionType == WaitForCerealCraftLoadout
+            || conditionType == WaitForGroundGlowfruitDeletionLoadout
+            || conditionType == WaitForGroundGlowfruitDeleted
+            || conditionType == WaitForBottleCapsTransferLoadout
+            || conditionType == WaitForBottleCapsStateChange)
+        {
+            return NonSteamHostTimeoutUpdates;
+        }
+
+        if (conditionType == WaitForGlowfruitCraftVerified)
+        {
+            return GlowfruitCraftVerificationTimeoutUpdates;
+        }
+
+        if (conditionType == WaitForCerealCraftVerified)
+        {
+            return CerealCraftVerificationTimeoutUpdates;
+        }
+
+        if (conditionType == WaitForBasicTutorial)
+        {
+            return BasicTutorialTimeoutUpdates;
+        }
+
+        if (conditionType == WaitForLiquidTransferMinigameClosed)
+        {
+            return MinigameCloseTimeoutUpdates;
+        }
+
+        return InventoryTimeoutUpdates;
+    }
 
     private static string GetConditionName(int conditionType)
     {

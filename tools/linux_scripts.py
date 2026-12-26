@@ -26,6 +26,10 @@ DIAGNOSTICS = ROOT / "tools" / "LiquidSimulationDiagnostics"
 UNITY_PROJECT = ROOT / "unity-shader-project"
 GAME_DEFAULT = "/run/media/user1/CCC46898C4688714/SteamLibrary/steamapps/common/Casualties Unknown"
 APP_ID_DEFAULT = "4576490"
+UPDATES_PER_SECOND = 60
+DEFAULT_UPDATE_BUDGET = 240 * UPDATES_PER_SECOND
+UNRESPONSIVE_GAME_STALL_SECONDS = 900
+UPDATE_COUNT_PATTERN = re.compile(r"(?:UPDATE_COUNT|frameCount)=(\d+)")
 def fail(message: str, code: int = 1) -> None:
     print(message, file=sys.stderr)
     raise SystemExit(code)
@@ -328,19 +332,21 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "TestCraftWithoutQoL": {"scenario": "tutorial-craft-glowfruit-biochem", "disable_qol": True},
     "RunNonSteamHostClientBottleCapsLiquidTransferScenario": {
         "scenario": "nonsteam-host-client-bottle-caps-liquid-transfer",
-        "host_client": True, "caps": True, "timeout": 300},
+        "host_client": True, "caps": True, "update_budget": 300 * UPDATES_PER_SECOND},
     "RunNonSteamHostClientCerealCraftWithoutQoLScenario": {
         "scenario": "nonsteam-host-client-cereal-craft-without-qol",
-        "host_client": True, "cereal": True, "disable_qol": True, "timeout": 600},
+        "host_client": True, "cereal": True, "disable_qol": True,
+        "update_budget": 1000 * UPDATES_PER_SECOND},
     "RunNonSteamHostClientCerealCraftWithPowderedMilkAndWaterScenario": {
         "scenario": "nonsteam-host-client-cereal-craft-qol-intermediate",
-        "host_client": True, "cereal": True, "timeout": 600},
+        "host_client": True, "cereal": True, "update_budget": 1000 * UPDATES_PER_SECOND},
     "RunNonSteamHostClientCraftScenario": {
         "scenario": "nonsteam-host-client-craft-glowfruit-biochem",
-        "host_client": True, "timeout": 300},
+        "host_client": True, "update_budget": 300 * UPDATES_PER_SECOND},
     "RunNonSteamHostClientGroundGlowfruitDeletionScenario": {
         "scenario": "nonsteam-host-client-ground-glowfruit-deleted",
-        "host_client": True, "expected_no_craft": True, "timeout": 300},
+        "host_client": True, "expected_no_craft": True,
+        "update_budget": 300 * UPDATES_PER_SECOND},
     "RunNonSteamHostCraftingDisabledScenario": {
         "scenario": "nonsteam-host-crafting-disabled", "nonsteam_host": True,
         "disable_qol": True},
@@ -353,11 +359,14 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "scenario": "nonsteam-host-multi-glowfruit-no-qol",
         "nonsteam_host": True, "disable_qol": True},
     "RunTutorialBottleCapsLiquidTransferScenario": {
-        "scenario": "tutorial-bottle-caps-liquid-transfer", "caps": True},
+        "scenario": "tutorial-bottle-caps-liquid-transfer", "caps": True,
+        "update_budget": 300 * UPDATES_PER_SECOND},
     "RunTutorialCerealCraftWithoutQoLScenario": {
-        "scenario": "tutorial-cereal-craft-without-qol", "disable_qol": True},
+        "scenario": "tutorial-cereal-craft-without-qol", "disable_qol": True,
+        "update_budget": 1000 * UPDATES_PER_SECOND},
     "RunTutorialCerealCraftWithPowderedMilkAndWaterScenario": {
-        "scenario": "tutorial-cereal-craft-qol-intermediate"},
+        "scenario": "tutorial-cereal-craft-qol-intermediate",
+        "update_budget": 1000 * UPDATES_PER_SECOND},
     "RunTutorialGroundGlowfruitDeletionScenario": {
         "scenario": "tutorial-ground-glowfruit-deleted", "ground_deletion": True},
     "RunTutorialLiquidDrainScenario": {"scenario": "tutorial-liquid-drain-transfer"},
@@ -471,7 +480,10 @@ def scenario_parser(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run an in-game recorder scenario under Steam Proton.")
     parser.add_argument("--game-path")
     parser.add_argument("--scenario-name", default="tutorial-craft-glowfruit-biochem")
-    parser.add_argument("--scenario-timeout-seconds", type=int, default=240)
+    parser.add_argument("--scenario-update-budget", type=int,
+                        help="Maximum Unity frame updates before the replay fails.")
+    parser.add_argument("--scenario-timeout-seconds", type=int, dest="legacy_timeout_seconds",
+                        help=argparse.SUPPRESS)
     parser.add_argument("--non-steam-host", action="store_true")
     parser.add_argument("--host-client", action="store_true")
     parser.add_argument("--expected-no-craft", action="store_true")
@@ -480,7 +492,16 @@ def scenario_parser(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--enable-bottles-now-with-caps", action="store_true")
     parser.add_argument("--cereal-craft", action="store_true")
     parser.add_argument("--disable-qol", action="store_true")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.scenario_update_budget is not None and args.legacy_timeout_seconds is not None:
+        fail("Use only one of --scenario-update-budget or --scenario-timeout-seconds.")
+    args.update_budget = args.scenario_update_budget
+    if args.update_budget is None:
+        args.update_budget = (
+            args.legacy_timeout_seconds * UPDATES_PER_SECOND
+            if args.legacy_timeout_seconds is not None
+            else DEFAULT_UPDATE_BUDGET)
+    return args
 
 
 def scenario_from_wrapper(wrapper: str, argv: list[str]) -> None:
@@ -489,11 +510,22 @@ def scenario_from_wrapper(wrapper: str, argv: list[str]) -> None:
     config = dict(SCENARIOS[wrapper])
     parser = argparse.ArgumentParser(description=f"Run {wrapper}.")
     parser.add_argument("--game-path")
-    parser.add_argument("--scenario-timeout-seconds", type=int, default=config.get("timeout", 240))
+    parser.add_argument("--scenario-update-budget", type=int,
+                        help="Maximum Unity frame updates before the replay fails.")
+    parser.add_argument("--scenario-timeout-seconds", type=int, dest="legacy_timeout_seconds",
+                        help=argparse.SUPPRESS)
     parser.add_argument("--disable-qol", action="store_true")
     args = parser.parse_args(argv)
+    if args.scenario_update_budget is not None and args.legacy_timeout_seconds is not None:
+        fail("Use only one of --scenario-update-budget or --scenario-timeout-seconds.")
+    configured_budget = int(config.get("update_budget", DEFAULT_UPDATE_BUDGET))
     config["game_path"] = args.game_path
-    config["timeout"] = args.scenario_timeout_seconds
+    config["update_budget"] = args.scenario_update_budget
+    if config["update_budget"] is None:
+        config["update_budget"] = (
+            args.legacy_timeout_seconds * UPDATES_PER_SECOND
+            if args.legacy_timeout_seconds is not None
+            else configured_budget)
     config["disable_qol"] = bool(config.get("disable_qol")) or args.disable_qol
     run_craft(config)
 
@@ -501,9 +533,9 @@ def scenario_from_wrapper(wrapper: str, argv: list[str]) -> None:
 def run_craft(config: dict[str, Any]) -> None:
     game = game_path(config.get("game_path"))
     scenario = config.get("scenario", "tutorial-craft-glowfruit-biochem")
-    timeout = int(config.get("timeout", 240))
-    if not 30 <= timeout <= 600:
-        fail("--scenario-timeout-seconds must be between 30 and 600.")
+    update_budget = int(config.get("update_budget", DEFAULT_UPDATE_BUDGET))
+    if not 60 <= update_budget <= 10_000_000:
+        fail("--scenario-update-budget must be between 60 and 10000000.")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", scenario):
         fail(f"Invalid scenario name: {scenario}")
     nonsteam_host = bool(config.get("nonsteam_host"))
@@ -642,9 +674,11 @@ def run_craft(config: dict[str, Any]) -> None:
             ]
             host_env = {"RLT_HOST_CLIENT_SHUTDOWN_SIGNAL": str(host_signal)}
             processes["host"] = launch_scenario_game(game, host_args, host_env, disable_qol)
-            host_run = wait_scenario_log(scenario, started, min(timeout, 90), processes["host"])
+            host_run = wait_scenario_log(
+                scenario, started, min(update_budget, 90 * UPDATES_PER_SECOND),
+                processes["host"], main_log)
             if not host_run:
-                fail("Host did not become ready for a client before the startup deadline.")
+                fail("Host did not become ready for a client within its Unity update budget.")
             if "RESULT=FAIL" in host_run.read_text(encoding="utf-8", errors="replace"):
                 fail(f"Host scenario failed before client launch; see {host_run}")
             ready_text = host_run.read_text(encoding="utf-8", errors="replace")
@@ -663,11 +697,13 @@ def run_craft(config: dict[str, Any]) -> None:
                 client_game, client_args, {"RLT_HOST_CLIENT_SHUTDOWN_SIGNAL": str(client_signal)}, disable_qol)
             run_logs["host"] = host_run
             excluded = {host_run}
-            run_logs["client"] = wait_scenario_log(scenario, started, timeout,
-                                                    processes["client"], excluded)
+            client_main_log = client_game / "BepInEx/LogOutput.log"
+            run_logs["client"] = wait_scenario_log(
+                scenario, started, update_budget, processes["client"], client_main_log, excluded)
             result = monitor_host_client(
-                scenario, timeout, processes, run_logs, client_game,
-                started, expected_no_craft or caps or cereal, game)
+                scenario, update_budget, processes, run_logs, client_game,
+                started, expected_no_craft or caps or cereal, game,
+                {"host": main_log, "client": client_main_log})
             if result == "completed":
                 client_signal.write_text("Both peers passed; client may exit.\n", encoding="utf-8")
                 if not wait_exit(processes["client"], 30):
@@ -700,7 +736,8 @@ def run_craft(config: dict[str, Any]) -> None:
             processes["game"] = launch_scenario_game(
                 game, game_args, None, disable_qol, disable_together=not nonsteam_host,
                 disable_external_mods=disable_external_mods)
-            result = monitor_single(scenario, timeout, processes["game"], main_log, started)
+            result = monitor_single(
+                scenario, update_budget, processes["game"], main_log, started)
 
         if result != "completed":
             fail(f"Crafting scenario did not complete successfully ({result}).")
@@ -767,25 +804,50 @@ def run_craft(config: dict[str, Any]) -> None:
             shutil.rmtree(backup_dir, ignore_errors=True)
 
 
-def wait_scenario_log(scenario: str, started: float, timeout: int,
-                      process: subprocess.Popen[Any] | None,
+def read_update_counts(path: Path | None) -> list[int]:
+    if path is None or not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [int(value) for value in UPDATE_COUNT_PATTERN.findall(text)]
+
+
+def wait_scenario_log(scenario: str, started: float, update_budget: int,
+                      process: subprocess.Popen[Any] | None, update_log: Path,
                       excluded: set[Path] | None = None) -> Path | None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    start_frame: int | None = None
+    last_frame: int | None = None
+    last_update_at = time.monotonic()
+    while True:
         path = find_run_log(scenario, started, excluded)
         if path:
             return path
         if process and not child_alive(process):
             return None
+        counts = read_update_counts(update_log)
+        if counts:
+            if start_frame is None:
+                start_frame = counts[0]
+            current_frame = counts[-1]
+            if last_frame is None or current_frame > last_frame:
+                last_frame = current_frame
+                last_update_at = time.monotonic()
+            if current_frame - start_frame >= update_budget:
+                return None
+        if time.monotonic() - last_update_at >= UNRESPONSIVE_GAME_STALL_SECONDS:
+            return None
         time.sleep(0.25)
-    return None
 
 
-def monitor_single(scenario: str, timeout: int, process: subprocess.Popen[Any],
+def monitor_single(scenario: str, update_budget: int, process: subprocess.Popen[Any],
                    main_log: Path, started: float) -> str:
-    deadline = time.monotonic() + timeout
     saw_start = False
-    while time.monotonic() < deadline and child_alive(process):
+    start_frame: int | None = None
+    last_frame: int | None = None
+    last_update_at = time.monotonic()
+    while child_alive(process):
         try:
             text = main_log.read_text(encoding="utf-8", errors="replace") if main_log.exists() else ""
         except OSError:
@@ -805,6 +867,23 @@ def monitor_single(scenario: str, timeout: int, process: subprocess.Popen[Any],
             return "completed"
         if saw_start and "Replay failed:" in text:
             return "failed"
+        count_path = run_path if run_path else main_log
+        counts = read_update_counts(count_path)
+        if counts:
+            current_start = counts[0]
+            if start_frame is None or count_path == run_path and start_frame != current_start:
+                start_frame = current_start
+                last_frame = None
+            current_frame = counts[-1]
+            if last_frame is None or current_frame > last_frame:
+                last_frame = current_frame
+                last_update_at = time.monotonic()
+            if current_frame - start_frame >= update_budget:
+                return (f"update budget exceeded ({current_frame - start_frame}/"
+                        f"{update_budget} Unity updates)")
+        if time.monotonic() - last_update_at >= UNRESPONSIVE_GAME_STALL_SECONDS:
+            return (f"game update count stopped advancing for "
+                    f"{UNRESPONSIVE_GAME_STALL_SECONDS} seconds")
         time.sleep(1)
     try:
         text = main_log.read_text(encoding="utf-8", errors="replace")
@@ -824,7 +903,7 @@ def monitor_single(scenario: str, timeout: int, process: subprocess.Popen[Any],
         return "completed"
     if saw_start and "Replay failed:" in text:
         return "failed"
-    return "timed out or game exited"
+    return "game exited without a terminal replay result"
 
 
 def wait_exit(process: subprocess.Popen[Any] | None, timeout: int) -> bool:
@@ -837,14 +916,17 @@ def wait_exit(process: subprocess.Popen[Any] | None, timeout: int) -> bool:
         return stop_process(process, timeout=10)
 
 
-def monitor_host_client(scenario: str, timeout: int,
+def monitor_host_client(scenario: str, update_budget: int,
                         processes: dict[str, subprocess.Popen[Any]],
                         logs: dict[str, Path | None], client_game: Path,
-                        started: float, simple_pass: bool, host_game: Path) -> str:
-    deadline = time.monotonic() + timeout
+                        started: float, simple_pass: bool, host_game: Path,
+                        update_logs: dict[str, Path]) -> str:
     results: dict[str, bool] = {}
-    pass_since: dict[str, float] = {}
-    while time.monotonic() < deadline:
+    start_frames: dict[str, int] = {}
+    last_frames: dict[str, int] = {}
+    last_update_at = {"host": time.monotonic(), "client": time.monotonic()}
+    pass_frames: dict[str, int] = {}
+    while True:
         for role in ("host", "client"):
             path = logs.get(role)
             if path is None:
@@ -858,6 +940,23 @@ def monitor_host_client(scenario: str, timeout: int,
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
+            scenario_update_counts = read_update_counts(path)
+            update_counts = read_update_counts(update_logs.get(role)) or scenario_update_counts
+            if scenario_update_counts:
+                start_frames.setdefault(role, scenario_update_counts[0])
+            if update_counts:
+                start_frames.setdefault(role, update_counts[0])
+                current_frame = update_counts[-1]
+                if last_frames.get(role) != current_frame:
+                    last_frames[role] = current_frame
+                    last_update_at[role] = time.monotonic()
+                if current_frame - start_frames[role] >= update_budget:
+                    return (f"{role} exceeded the update budget "
+                            f"({current_frame - start_frames[role]}/{update_budget} Unity updates)")
+            elif time.monotonic() - last_update_at[role] >= UNRESPONSIVE_GAME_STALL_SECONDS:
+                return f"{role} produced no Unity update count for {UNRESPONSIVE_GAME_STALL_SECONDS} seconds"
+            if time.monotonic() - last_update_at[role] >= UNRESPONSIVE_GAME_STALL_SECONDS:
+                return f"{role} Unity update count stopped advancing"
             if "RESULT=FAIL" in text:
                 return f"{role} replay failed; see {path}"
             if "RESULT=PASS" in text:
@@ -869,15 +968,14 @@ def monitor_host_client(scenario: str, timeout: int,
                     if log and route in log.read_text(encoding="utf-8", errors="replace"):
                         results[role] = True
                     else:
-                        pass_since.setdefault(role, time.monotonic())
-                        if time.monotonic() - pass_since[role] >= 5:
+                        pass_frames.setdefault(role, last_frames.get(role, 0))
+                        if last_frames.get(role, 0) - pass_frames[role] >= 300:
                             return f"{role} replay passed without a completed Glowfruit result"
             elif not child_alive(processes.get(role)):
                 return f"{role} process exited without a terminal replay result"
         if all(results.get(role) for role in ("host", "client")):
             return "completed"
         time.sleep(0.25)
-    return "timed out waiting for both host and client replays"
 
 
 def copy_host_logs(run_dir: Path, logs: dict[str, Path | None], debug_root: Path,
@@ -1642,7 +1740,7 @@ def main() -> None:
         run_craft({
             "game_path": options["game_path"],
             "scenario": options["scenario_name"],
-            "timeout": options["scenario_timeout_seconds"],
+            "update_budget": options["update_budget"],
             "nonsteam_host": options["non_steam_host"],
             "host_client": options["host_client"],
             "expected_no_craft": options["expected_no_craft"],

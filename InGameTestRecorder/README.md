@@ -52,9 +52,9 @@ To start a non-Steam Together host directly into Basic Training and run the mini
 ./InGameTestRecorder/RunNonSteamHostCraftScenario.sh
 ```
 
-The shared runner launches Together with `--mp-starthost --mp-immidiate-start --mp-setstarttutorial --mp-nosteam`, waits for an active non-Steam host world, equips one Glowplant fruit and a waterbottle containing 10 mL of Biochem, then performs and commits the craft. The mod also skips the game's Steam API initialization whenever `--mp-nosteam` is present. The scenario starts the selected Glowfruit source and invokes the game's minigame commit path directly so it works when the game is running unfocused. It supports the same `--game-path`, `--disable-qol`, and `--scenario-timeout-seconds` options.
+The shared runner launches Together with `--mp-starthost --mp-immidiate-start --mp-setstarttutorial --mp-nosteam`, waits for an active non-Steam host world, equips one Glowplant fruit and a waterbottle containing 10 mL of Biochem, then performs and commits the craft. The mod also skips the game's Steam API initialization whenever `--mp-nosteam` is present. The scenario starts the selected Glowfruit source and invokes the game's minigame commit path directly so it works when the game is running unfocused. It supports the same `--game-path`, `--disable-qol`, and `--scenario-update-budget` options.
 
-Pass `--game-path` to use another game installation, or `--scenario-timeout-seconds` to adjust the replay deadline.
+Pass `--game-path` to use another game installation, or `--scenario-update-budget` to adjust the replay's maximum Unity `Time.frameCount` updates. Budgets are independent of rendered FPS: the default is 14,400 updates, and cereal scenarios use 60,000. A 15-minute wall-clock watchdog is only used if the update counter stops advancing; process startup and shutdown retain their own safeguards. The old `--scenario-timeout-seconds` option remains as a compatibility alias, converted at 60 updates per second.
 
 To test cereal crafting directly with QoL Unknown disabled, then through QoL's powdered-milk-and-water intermediate recipe:
 
@@ -72,7 +72,7 @@ To run both cereal workflows with a non-Steam Together host and client:
 ./InGameTestRecorder/RunNonSteamHostClientCerealCraftWithPowderedMilkAndWaterScenario.sh
 ```
 
-In each run, the host prepares cereal ingredients for both players and performs one cereal craft. The client skips the local minigame, waits for the host's synchronized bowls and consumed inputs, and independently verifies the same result. The runner reports success only after both peers pass; the direct workflow disables QoL, while the intermediate workflow requires it.
+In each run, the host prepares cereal ingredients for both players and performs one cereal craft. The client skips the local minigame, waits for the host's synchronized bowls and consumed inputs, and independently verifies the same result. The runner reports success only after both peers pass; the direct workflow disables QoL, while the intermediate workflow requires it. These scenarios use update-count budgets rather than elapsed-time deadlines, so slow frame rates do not consume the available budget.
 
 To test several fruits in one host-only run, with no pre-existing Biochem bottle:
 
@@ -175,7 +175,7 @@ To launch a local host and client together and have each craft with the same tes
 ./InGameTestRecorder/RunNonSteamHostClientCraftScenario.sh
 ```
 
-The runner starts a non-Steam host and a client connecting to `127.0.0.1:7790`, with independent BepInEx directories so each process has its own plugin logs and cache. The client confirms its character at Together's late-join screen; the host equips both players and each waits for its local loadout to synchronize before crafting. Both game processes stay open until both scenarios report results. Only then does the runner signal the client to quit through Unity; after the client exits, it signals the host, with forced termination only as a fallback. It saves role-separated scenario, liquid-simulation, and Unity logs under `obj/liquid-multiplayer-scenarios/host-client-*`; each scenario also writes a per-process log under `Application.persistentDataPath/InGameTestRecorder/Runs`. The runner accepts `--game-path`, `--disable-qol`, and `--scenario-timeout-seconds`.
+The runner starts a non-Steam host and a client connecting to `127.0.0.1:7790`, with independent BepInEx directories so each process has its own plugin logs and cache. The client confirms its character at Together's late-join screen; the host equips both players and each waits for its local loadout to synchronize before crafting. Both game processes stay open until both scenarios report results. Only then does the runner signal the client to quit through Unity; after the client exits, it signals the host, with forced termination only as a fallback. It saves role-separated scenario, liquid-simulation, and Unity logs under `obj/liquid-multiplayer-scenarios/host-client-*`; each scenario also writes a per-process log under `Application.persistentDataPath/InGameTestRecorder/Runs`. The runner accepts `--game-path`, `--disable-qol`, and `--scenario-update-budget`.
 
 ## Use
 
