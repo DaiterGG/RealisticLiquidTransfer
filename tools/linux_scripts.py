@@ -225,17 +225,21 @@ def launch_scenario_game(game: Path, arguments: list[str],
         process = launch_game(game, arguments, extra_env)
         if disabled:
             deadline = time.monotonic() + 120
+            saw_scenario_start = False
             while time.monotonic() < deadline and child_alive(process):
                 if log_path.is_file() and log_path.stat().st_mtime >= launch_time:
                     try:
-                        if "Chainloader startup complete" in log_path.read_text(
-                                encoding="utf-8", errors="replace"):
+                        startup_log = log_path.read_text(encoding="utf-8", errors="replace")
+                        if "Chainloader startup complete" in startup_log:
                             break
+                        saw_scenario_start |= "Starting configured scenario '" in startup_log
                     except OSError:
                         pass
                 time.sleep(1)
             else:
-                if child_alive(process):
+                if child_alive(process) and saw_scenario_start:
+                    print("BepInEx startup was not confirmed; the recorder scenario started, continuing.")
+                elif child_alive(process):
                     print("BepInEx startup was not confirmed; waiting for game exit before restoring plugins.")
                     process.wait()
         return process
