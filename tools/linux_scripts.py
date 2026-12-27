@@ -442,6 +442,9 @@ def game_processes() -> list[int]:
         if not entry.name.isdigit():
             continue
         try:
+            process_state = (entry / "stat").read_text(encoding="ascii").rsplit(")", 1)[1]
+            if process_state.lstrip().startswith("Z"):
+                continue
             command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
         except OSError:
             continue
