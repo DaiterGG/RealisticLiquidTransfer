@@ -1,4 +1,8 @@
 # Changelog
+## v1.0.0
+
+- New crafting minigames for cereal and glowfruits
+- bugfixes
 
 ## v0.3.0
 
