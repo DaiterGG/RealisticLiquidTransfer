@@ -119,7 +119,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int GlowfruitClickHandMoveTimeoutUpdates = 600;
     private const int GlowfruitClickStartTimeoutUpdates = 60;
     private const int GlowfruitClickStateLogIntervalUpdates = 15;
+    private const int GlowfruitClickCount = 30;
+    private const int GlowfruitHandStableUpdates = 10;
     private const float GlowfruitClickPositionTolerance = 12f;
+    private const float GlowfruitHandStillTolerance = 0.5f;
     private const int CerealCraftVerificationTimeoutUpdates = 7200;
     private const float CerealIngredientAmountMilliliters = 500f;
     private const float CerealSimulationLossToleranceMilliliters = 15f;
@@ -230,6 +233,12 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool glowfruitInputClickSent;
     private int glowfruitInputClickDeadlineFrame;
     private int nextGlowfruitHandPositionLogFrame;
+    private int glowfruitInputClickCount;
+    private int glowfruitNextClickFrame;
+    private int glowfruitHandStableUpdateCount;
+    private bool glowfruitHandPositionInitialized;
+    private bool glowfruitSourceStartVerified;
+    private Vector2 glowfruitLastHandPosition;
     private Vector2 glowfruitInputClickTargetHandPosition;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
@@ -2257,6 +2266,11 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         glowfruitInputClickPending = true;
         glowfruitInputClickSent = false;
+        glowfruitInputClickCount = 0;
+        glowfruitNextClickFrame = 0;
+        glowfruitHandStableUpdateCount = 0;
+        glowfruitHandPositionInitialized = false;
+        glowfruitSourceStartVerified = false;
         glowfruitInputClickDeadlineFrame =
             Time.frameCount + GlowfruitClickHandMoveTimeoutUpdates;
         nextGlowfruitHandPositionLogFrame = Time.frameCount;
@@ -2300,6 +2314,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 middleGlowfruitSource.anchoredPosition);
             if (layoutError > GlowfruitClickPositionTolerance)
             {
+                glowfruitHandStableUpdateCount = 0;
+                glowfruitHandPositionInitialized = false;
                 if (Time.frameCount >= glowfruitInputClickDeadlineFrame)
                 {
                     StopPlayback(
@@ -2324,6 +2340,41 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return false;
             }
 
+            if (!glowfruitHandPositionInitialized
+                || Vector2.Distance(currentHandPosition, glowfruitLastHandPosition)
+                    > GlowfruitHandStillTolerance)
+            {
+                glowfruitHandStableUpdateCount = 1;
+            }
+            else
+            {
+                glowfruitHandStableUpdateCount++;
+            }
+
+            glowfruitLastHandPosition = currentHandPosition;
+            glowfruitHandPositionInitialized = true;
+            if (glowfruitHandStableUpdateCount < GlowfruitHandStableUpdates)
+            {
+                if (Time.frameCount >= nextGlowfruitHandPositionLogFrame)
+                {
+                    WritePlaybackRunLog(
+                        $"GLOWFRUIT_HAND_SETTLING frame={Time.frameCount} "
+                        + $"position=({currentHandPosition.x:0.###},"
+                        + $"{currentHandPosition.y:0.###}) "
+                        + $"stableUpdates={glowfruitHandStableUpdateCount}/"
+                        + $"{GlowfruitHandStableUpdates}");
+                    nextGlowfruitHandPositionLogFrame =
+                        Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
+                }
+
+                return false;
+            }
+
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_HAND_STABLE frame={Time.frameCount} "
+                + $"position=({currentHandPosition.x:0.###},"
+                + $"{currentHandPosition.y:0.###}) "
+                + $"stableUpdates={glowfruitHandStableUpdateCount}");
             RecordGlowfruitPosition("before-grab");
             if (!NativeInput.PostMouseButton(
                 playbackWindow,
@@ -2341,12 +2392,16 @@ internal sealed class InputRecorderController : MonoBehaviour
             injectedMouseButtonsDown.Add(1);
             glowfruitRightClickReleaseFrame = Time.frameCount + 1;
             glowfruitInputClickSent = true;
+            glowfruitInputClickCount = 1;
             glowfruitInputClickDeadlineFrame =
                 Time.frameCount + GlowfruitClickStartTimeoutUpdates;
             nextGlowfruitHandPositionLogFrame =
                 Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
             WritePlaybackRunLog(
-                $"Sent right-click to '{middleGlowfruitSource.name}' after hand alignment "
+                $"GLOWFRUIT_CLICK index=1 frame={Time.frameCount} "
+                + $"source={middleGlowfruitSource.name} sent=true "
+                + $"handStableUpdates={glowfruitHandStableUpdateCount}; "
+                + $"Sent right-click after hand alignment "
                 + $"at frame={Time.frameCount}; "
                 + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
                 + $"{glowfruitInputClickTargetHandPosition.y:0.###}), "
@@ -2355,53 +2410,99 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        if (!TryReadGlowfruitSourceStarted(
-            middleGlowfruitSource,
-            out var sourceStarted,
-            out var stateError))
+        if (!glowfruitSourceStartVerified)
         {
-            StopPlayback($"Replay failed: {stateError}", true);
+            if (!TryReadGlowfruitSourceStarted(
+                middleGlowfruitSource,
+                out var sourceStarted,
+                out var stateError))
+            {
+                StopPlayback($"Replay failed: {stateError}", true);
+                return false;
+            }
+
+            if (sourceStarted)
+            {
+                if (glowfruitCraftVerification != null)
+                {
+                    glowfruitCraftVerification.StartedSources++;
+                }
+
+                glowfruitSourceStartVerified = true;
+                glowfruitNextClickFrame = Time.frameCount + 2;
+                RecordGlowfruitPosition("after-grab");
+                WritePlaybackRunLog(
+                    $"Verified right-click started Glowfruit source "
+                    + $"'{middleGlowfruitSource.name}' at frame={Time.frameCount}.");
+            }
+            else if (Time.frameCount >= glowfruitInputClickDeadlineFrame)
+            {
+                var actualHandPosition = MinigameBase.main.handPos;
+                StopPlayback(
+                    $"Replay failed: the real right-click did not start "
+                    + $"'{middleGlowfruitSource.name}' "
+                    + $"(hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}), "
+                    + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
+                    + $"{glowfruitInputClickTargetHandPosition.y:0.###})).",
+                    true);
+                return false;
+            }
+            else if (Time.frameCount >= nextGlowfruitHandPositionLogFrame)
+            {
+                var actualHandPosition = MinigameBase.main.handPos;
+                WritePlaybackRunLog(
+                    $"GLOWFRUIT_CLICK_STATE frame={Time.frameCount} "
+                    + $"source={middleGlowfruitSource.name} "
+                    + $"hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}) "
+                    + "started=false");
+                nextGlowfruitHandPositionLogFrame =
+                    Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
+            }
+
+            if (!glowfruitSourceStartVerified)
+            {
+                return false;
+            }
+        }
+
+        if (glowfruitInputClickCount < GlowfruitClickCount
+            && Time.frameCount >= glowfruitNextClickFrame)
+        {
+            if (!NativeInput.PostMouseButton(
+                playbackWindow,
+                1,
+                true,
+                GetInjectedMouseButtonMask() | GetMouseButtonMask(1),
+                playbackMouseX,
+                playbackMouseY,
+                out var clickError))
+            {
+                StopPlayback($"Replay failed: {clickError}", true);
+                return false;
+            }
+
+            injectedMouseButtonsDown.Add(1);
+            glowfruitRightClickReleaseFrame = Time.frameCount + 1;
+            glowfruitInputClickCount++;
+            glowfruitNextClickFrame = Time.frameCount + 3;
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_CLICK index={glowfruitInputClickCount} "
+                + $"frame={Time.frameCount} source={middleGlowfruitSource.name} "
+                + "sent=true sequenceStarted=true");
             return false;
         }
 
-        if (sourceStarted)
+        if (glowfruitInputClickCount == GlowfruitClickCount
+            && glowfruitRightClickReleaseFrame < 0)
         {
-            if (glowfruitCraftVerification != null)
-            {
-                glowfruitCraftVerification.StartedSources++;
-            }
-
-            RecordGlowfruitPosition("after-grab");
+            RecordGlowfruitPosition("after-clicks");
             WritePlaybackRunLog(
-                $"Verified right-click started Glowfruit source '{middleGlowfruitSource.name}' "
-                + $"at frame={Time.frameCount}.");
+                $"GLOWFRUIT_CLICK_SUMMARY requested={GlowfruitClickCount} "
+                + $"sent={glowfruitInputClickCount} sequenceStarted=true");
             glowfruitInputClickPending = false;
             glowfruitInputClickSent = false;
             playbackStartMilliseconds = Stopwatch.GetTimestamp();
             return true;
-        }
-
-        if (Time.frameCount >= glowfruitInputClickDeadlineFrame)
-        {
-            var actualHandPosition = MinigameBase.main.handPos;
-            StopPlayback(
-                $"Replay failed: the real right-click did not start '{middleGlowfruitSource.name}' "
-                + $"(hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}), "
-                + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
-                + $"{glowfruitInputClickTargetHandPosition.y:0.###})).",
-                true);
-            return false;
-        }
-
-        if (Time.frameCount >= nextGlowfruitHandPositionLogFrame)
-        {
-            var actualHandPosition = MinigameBase.main.handPos;
-            WritePlaybackRunLog(
-                $"GLOWFRUIT_CLICK_STATE frame={Time.frameCount} source={middleGlowfruitSource.name} "
-                + $"hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}) "
-                + "started=false");
-            nextGlowfruitHandPositionLogFrame =
-                Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
         }
 
         return false;
@@ -7762,6 +7863,11 @@ internal sealed class InputRecorderController : MonoBehaviour
         glowfruitRightClickReleaseFrame = -1;
         glowfruitInputClickPending = false;
         glowfruitInputClickSent = false;
+        glowfruitInputClickCount = 0;
+        glowfruitNextClickFrame = 0;
+        glowfruitHandStableUpdateCount = 0;
+        glowfruitHandPositionInitialized = false;
+        glowfruitSourceStartVerified = false;
         playbackWindow = IntPtr.Zero;
         if (panel)
         {

@@ -560,14 +560,22 @@ def show_glowfruit_click_position_result(scenario: str, started: float) -> None:
     print(f"Glowfruit position samples: {len(trace_lines)}")
     phase_samples = {
         phase: [line for line in trace_lines if f"phase={phase} " in line]
-        for phase in ("before-grab", "after-grab")
+        for phase in ("before-grab", "after-grab", "after-clicks")
     }
     if any(len(samples) != 1 for samples in phase_samples.values()):
-        fail("Glowfruit click scenario must record exactly one position before and after the grab.")
+        fail("Glowfruit click scenario must record one position before, after the grab, "
+             "and after all clicks.")
     for phase, samples in phase_samples.items():
         print(f"Position {phase}: {samples[0]}")
+    click_lines = [line for line in lines if "GLOWFRUIT_CLICK index=" in line]
+    if len(click_lines) != 30:
+        fail(f"Glowfruit click scenario sent {len(click_lines)} clicks; expected 30.")
+    if not any("GLOWFRUIT_HAND_STABLE " in line for line in lines):
+        fail("Glowfruit click scenario did not confirm a stable hand position.")
     for line in lines:
         if any(marker in line for marker in (
+                "GLOWFRUIT_HAND_STABLE ",
+                "GLOWFRUIT_CLICK_SUMMARY ",
                 "Captured Glowfruit outcomes:",
                 "Verified Glowfruit craft results:",
                 "RESULT=")):

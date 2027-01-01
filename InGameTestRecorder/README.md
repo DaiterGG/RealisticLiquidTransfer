@@ -105,17 +105,20 @@ between two soda cans; those are closed without committing liquid as well. The P
 under `Application.persistentDataPath/InGameTestRecorder/Captures`, and the runner restores the
 game's saved display settings and plugin filenames after the game exits.
 
-To grab one Glowfruit once and record its position immediately before and after:
+To wait for the in-game hand to stop moving, send 30 right-clicks to one Glowfruit, and record its
+position before the grab, after the grab, and after the clicks:
 
 ```bash
 ./InGameTestRecorder/RunTutorialGlowfruitClickPositionScenario.sh
 ```
 
 This Debian/Proton scenario opens the Basic Training Glowfruit recipe and crafting minigame, moves
-the mouse to one source, waits for the in-game hand to reach it, and sends one real right-click.
-It records that source's anchored and screen position at the click and again when its sequence
-starts, then exits without moving the grabbed source or committing the craft. A missed click fails
-the run. The runner prints both position samples and the pass/fail result. It requires the mounted
+the mouse to one source, waits until the hand remains within a small movement tolerance for ten
+consecutive updates, and sends 30 real right-clicks. It verifies that the first click starts the
+source sequence, records the source position before and after the grab and after all clicks, then
+exits without moving the source or committing the craft. Missing clicks, position samples, or hand
+stability fail the run. The runner prints the stable hand position, all three source-position
+samples, click count, and pass/fail result. It requires the mounted
 Casualties: Unknown game install, BepInEx, .NET SDK, Steam Proton, and the configured Steam
 compatibility prefix; pass `--game-path` if the game is installed elsewhere.
 
