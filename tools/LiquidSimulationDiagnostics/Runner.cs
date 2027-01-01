@@ -6224,8 +6224,6 @@ public static class LiquidSimulationDiagnosticsRunner
             const float syringeCapacity = CenterBottleSyringeCapacity;
             const float syringeAmount = 1f;
             const float barrelAmount = 1f;
-            const int syringeReceiverIndex = 0;
-            const int barrelSourceIndex = 1;
             var barrelSpriteSize = LoadVisibleSpriteSize(
                 Path.Combine(
                     repositoryRoot,
@@ -6301,22 +6299,24 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 new LiquidProfileEntry("water", barrelAmount, waterColor)
             };
+            const int barrelReceiverIndex = 0;
+            const int syringeSourceIndex = 1;
             var simulation = new LiquidSimulation(
                 root,
-                syringe,
-                syringeOutline,
-                syringeCapacity,
                 barrel,
                 barrelBoundary.WallCenterlinePoints,
                 MiniBarrelCapacity,
-                syringeAmount,
                 barrelAmount,
-                syringeLiquids,
+                syringe,
+                syringeOutline,
+                syringeCapacity,
+                syringeAmount,
                 barrelLiquids,
+                syringeLiquids,
                 LiquidSimulation.DefaultPackingTenths / 100f,
                 headless: true);
             simulation.SetSyringePistonPosition(
-                syringeReceiverIndex,
+                syringeSourceIndex,
                 Mathf.Lerp(
                     syringeFluidBottom,
                     syringeFluidTop,
@@ -6332,7 +6332,7 @@ public static class LiquidSimulationDiagnosticsRunner
                     var rootPoint = (Vector2)root.InverseTransformPoint(
                         syringe.TransformPoint(point));
                     var interiorPoint = Vector2.Lerp(rootPoint, syringeCenter, 0.02f);
-                    if (!simulation.ContainsContainer(barrelSourceIndex, interiorPoint))
+                    if (!simulation.ContainsContainer(barrelReceiverIndex, interiorPoint))
                     {
                         return false;
                     }
@@ -6358,7 +6358,7 @@ public static class LiquidSimulationDiagnosticsRunner
             var initialSyringeDropId = -1;
             foreach (var drop in initialDrops)
             {
-                if (drop.ContainerAssignment == syringeReceiverIndex + 1)
+                if (drop.ContainerAssignment == syringeSourceIndex + 1)
                 {
                     initialSyringeDropId = drop.Id;
                     break;
@@ -6379,8 +6379,8 @@ public static class LiquidSimulationDiagnosticsRunner
             WriteLine(
                 $"Fixture: syringe={syringeAmount:F0}/{syringeCapacity:F0}ml "
                 + $"barrel={barrelAmount:F0}/{MiniBarrelCapacity:F0}ml, "
-                + $"roles=syringe(receiver:{syringeReceiverIndex}),"
-                + $"barrel(source:{barrelSourceIndex}), "
+                + $"roles=(syringe source index {syringeSourceIndex}, "
+                + $"barrel receiver index {barrelReceiverIndex}), "
                 + $"initialDrops={initialDrops.Length}, initialLiquid={initialLiquid}ml, "
                 + $"syringeStart=({startPosition.x:F2},{startPosition.y:F2}), "
                 + $"syringeEnd=({endPosition.x:F2},{endPosition.y:F2}), "
@@ -6411,10 +6411,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 {
                     liveDropIds.Add(drop.Id);
                     var insideSyringe = simulation.ContainsContainer(
-                        syringeReceiverIndex,
+                        syringeSourceIndex,
                         drop.Position);
                     var insideBarrel = simulation.ContainsContainer(
-                        barrelSourceIndex,
+                        barrelReceiverIndex,
                         drop.Position);
                     var syringeLocal = GetSourceLocalPosition(root, syringe, drop.Position);
                     var hasPrevious = previousDrops.TryGetValue(drop.Id, out var previousDrop);
@@ -6445,13 +6445,12 @@ public static class LiquidSimulationDiagnosticsRunner
                     var ownerIndex = drop.ContainerAssignment > 0
                         ? drop.ContainerAssignment - 1
                         : byte.MaxValue;
-                    var ownerLocal = ownerIndex == syringeReceiverIndex
+                    var ownerLocal = ownerIndex == syringeSourceIndex
                         ? GetSourceLocalPosition(root, syringe, drop.Position)
-                        : ownerIndex == barrelSourceIndex
+                        : ownerIndex == barrelReceiverIndex
                             ? GetSourceLocalPosition(root, barrel, drop.Position)
                             : Vector2.zero;
-                    var ownerLocalText = ownerIndex == syringeReceiverIndex
-                        || ownerIndex == barrelSourceIndex
+                    var ownerLocalText = ownerIndex < 2
                         ? $"({ownerLocal.x:F3},{ownerLocal.y:F3})"
                         : "unassigned";
                     WriteLine(
@@ -6460,8 +6459,8 @@ public static class LiquidSimulationDiagnosticsRunner
                         + $"insideSyringe={insideSyringe} insideBarrel={insideBarrel} "
                         + $"memberships={drop.ContainerMemberships} "
                         + $"accountingOwner={drop.ContainerAssignment} "
-                        + $"syringeOwned={simulation.GetContainerLiquidAmount(syringeReceiverIndex):F3}ml "
-                        + $"barrelOwned={simulation.GetContainerLiquidAmount(barrelSourceIndex):F3}ml "
+                        + $"syringeOwned={simulation.GetContainerLiquidAmount(syringeSourceIndex):F3}ml "
+                        + $"barrelOwned={simulation.GetContainerLiquidAmount(barrelReceiverIndex):F3}ml "
                         + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
                         + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
                         + $"syringeLocal=({syringeLocal.x:F3},{syringeLocal.y:F3}) "
@@ -6522,8 +6521,8 @@ public static class LiquidSimulationDiagnosticsRunner
 
                 WriteLine(
                     $"membership frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
-                    + $"syringeOwned={simulation.GetContainerLiquidAmount(syringeReceiverIndex):F3}ml "
-                    + $"barrelOwned={simulation.GetContainerLiquidAmount(barrelSourceIndex):F3}ml "
+                    + $"syringeOwned={simulation.GetContainerLiquidAmount(syringeSourceIndex):F3}ml "
+                    + $"barrelOwned={simulation.GetContainerLiquidAmount(barrelReceiverIndex):F3}ml "
                     + $"live={liveLiquid}/{initialLiquid}ml "
                     + $"particles={drops.Length} syringeInsideBarrel={IsSyringeInsideBarrel()}.");
 
@@ -6542,9 +6541,8 @@ public static class LiquidSimulationDiagnosticsRunner
             }
 
             WriteLine(
-                $"Observations: finalSyringe="
-                + $"{simulation.GetContainerLiquidAmount(syringeReceiverIndex):F3}ml, "
-                + $"finalBarrel={simulation.GetContainerLiquidAmount(barrelSourceIndex):F3}ml, "
+                $"Observations: finalSyringe={simulation.GetContainerLiquidAmount(syringeSourceIndex):F3}ml, "
+                + $"finalBarrel={simulation.GetContainerLiquidAmount(barrelReceiverIndex):F3}ml, "
                 + $"liveLiquid={finalLiquid}ml/{initialLiquid}ml, "
                 + $"finalDrops={finalDrops.Length}, "
                 + $"syringeInsideBarrel={IsSyringeInsideBarrel()}, "
