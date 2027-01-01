@@ -1095,6 +1095,7 @@ DIAGNOSTIC_SCENARIOS = [
     "static-full-minibarrel-containment",
     "minibarrel-rises-under-outside-drop",
     "bottle-lowered-into-minibarrel-dual-membership",
+    "syringe-lowered-into-partially-filled-minibarrel",
     "upright-barrel-up-bottle-source",
     "water-bottle-self-drain",
     "angled-cup-opening-dwell",
@@ -1103,7 +1104,6 @@ DIAGNOSTIC_SCENARIOS = [
     "three-container-third-ownership-physics",
     "three-container-owner-accounting",
     "three-container-third-container-carry",
-    "syringe-dragged-inside-barrel",
 ]
 DIAGNOSTIC_CHOICES = DIAGNOSTIC_SCENARIOS[:12] + ["funnel-wall-single-drop"] + DIAGNOSTIC_SCENARIOS[12:]
 

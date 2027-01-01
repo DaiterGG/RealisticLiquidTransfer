@@ -49,7 +49,8 @@ public static class LiquidSimulationDiagnosticsRunner
     private const float CenterBottleSyringeScaleMultiplier = 1.2f;
     private const float CenterBottleSyringeSourceDistanceMultiplier = 4f;
     private const string SyringeCenterBottleScenario = "syringe-center-bottle-intake";
-    private const string SyringeDraggedInsideBarrelScenario = "syringe-dragged-inside-barrel";
+    private const string SyringeIntoMiniBarrelScenario =
+        "syringe-lowered-into-partially-filled-minibarrel";
     private const byte MinimumVisibleAlpha = 32;
     private const string SingleDropScenario = "water-bottle-single-drop";
     private const string WaterOilDensitySwapVelocityScenario =
@@ -153,9 +154,9 @@ public static class LiquidSimulationDiagnosticsRunner
                 return;
             }
 
-            if (scenario == SyringeDraggedInsideBarrelScenario)
+            if (scenario == SyringeIntoMiniBarrelScenario)
             {
-                RunSyringeDraggedInsideBarrelScenario();
+                RunSyringeIntoMiniBarrelScenario();
                 return;
             }
 
@@ -6158,6 +6159,421 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
+    private static void RunSyringeIntoMiniBarrelScenario()
+    {
+        GameObject screenObject = null;
+        var exitCode = 0;
+        try
+        {
+            var logPath = GetArgument("-diagnosticLog");
+            var repositoryRoot = GetArgument("-repositoryRoot");
+            if (string.IsNullOrWhiteSpace(logPath) || string.IsNullOrWhiteSpace(repositoryRoot))
+            {
+                throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
+            }
+
+            if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
+                || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
+                || !barrelBoundary.HasOpening)
+            {
+                throw new InvalidOperationException(
+                    "Generated coffee or minibarrel boundaries are missing.");
+            }
+
+            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
+            var barrelArea = EstimateArea(barrelBoundary.WallCenterlinePoints);
+            if (referenceArea <= 0d || barrelArea <= 0d)
+            {
+                throw new InvalidOperationException("Could not calculate gameplay container areas.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
+            DebugLog.Sink = WriteLine;
+            Plugin.LogSink = WriteLine;
+            WriteLine(
+                $"Scenario '{SyringeIntoMiniBarrelScenario}' started at {DateTime.Now:O}.");
+
+            var screenPixelSize = new Vector2(Screen.width, Screen.height);
+            var uiScale = screenPixelSize.y / 1080f;
+            if (screenPixelSize.x <= 0f || screenPixelSize.y <= 0f || uiScale <= 0f)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid Unity screen dimensions: {screenPixelSize}.");
+            }
+
+            var viewportSize = screenPixelSize / uiScale;
+            screenObject = new GameObject(
+                "SyringeIntoMiniBarrelDiagnosticsCanvas",
+                typeof(RectTransform));
+            var canvasRoot = screenObject.GetComponent<RectTransform>();
+            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
+            canvasRoot.localScale = Vector3.one * uiScale;
+            var screen = new GameObject(
+                "SyringeIntoMiniBarrelDiagnosticsScreen",
+                typeof(RectTransform)).GetComponent<RectTransform>();
+            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
+            var root = new GameObject(
+                "SyringeIntoMiniBarrelDiagnosticsRoot",
+                typeof(RectTransform)).GetComponent<RectTransform>();
+            ConfigureRect(root, screen, viewportSize, Vector2.zero);
+
+            const float syringeCapacity = CenterBottleSyringeCapacity;
+            const float syringeAmount = 1f;
+            const float barrelAmount = 1f;
+            var barrelSpriteSize = LoadVisibleSpriteSize(
+                Path.Combine(
+                    repositoryRoot,
+                    "resources",
+                    "sprites",
+                    "containers",
+                    "minibarreltop.png"));
+            var syringe = CreateContainer(
+                root,
+                "PartiallyFilledSyringe",
+                new Vector2(30f, 141f));
+            var barrel = CreateContainer(root, "PartiallyFilledMiniBarrel", barrelSpriteSize);
+            var barrelScale = LiquidContainerLayout.TryGetAreaScaledScale(
+                MiniBarrelCapacity,
+                ReferenceCapacity,
+                referenceArea,
+                barrelArea,
+                out var calculatedBarrelScale)
+                ? calculatedBarrelScale
+                : throw new InvalidOperationException("Could not calculate the minibarrel scale.");
+            var syringeScale =
+                LiquidContainerLayout.ContainerScale * CenterBottleSyringeScaleMultiplier;
+            syringe.localScale = Vector3.one * syringeScale;
+            barrel.localScale = Vector3.one * barrelScale;
+            syringe.localRotation = Quaternion.identity;
+            barrel.localRotation = Quaternion.identity;
+            barrel.anchoredPosition = Vector2.zero;
+
+            Vector2 SyringeFromTop(float x, float y)
+            {
+                return new Vector2(x - 15f, 70.5f - y);
+            }
+
+            var syringeOutline = new[]
+            {
+                SyringeFromTop(6f, 12f),
+                SyringeFromTop(24f, 12f),
+                SyringeFromTop(24f, 87f),
+                SyringeFromTop(6f, 87f),
+                SyringeFromTop(6f, 12f)
+            };
+            var syringeFluidBottom = SyringeFromTop(6f, 87f).y;
+            var syringeFluidTop = SyringeFromTop(6f, 12f).y;
+            var syringeBodyBottom = SyringeFromTop(15f, 87f).y;
+            var barrelOpening = (Vector2)root.InverseTransformPoint(
+                barrel.TransformPoint(barrelBoundary.OpeningPosition));
+            var barrelMinimumY = float.PositiveInfinity;
+            foreach (var point in barrelBoundary.WallCenterlinePoints)
+            {
+                barrelMinimumY = Mathf.Min(barrelMinimumY, point.y);
+            }
+
+            var barrelBottom = (Vector2)root.InverseTransformPoint(
+                barrel.TransformPoint(new Vector2(0f, barrelMinimumY)));
+            var startPosition = new Vector2(
+                barrelOpening.x,
+                barrelOpening.y + 20f - syringeBodyBottom * syringeScale);
+            var endPosition = new Vector2(
+                barrelOpening.x,
+                barrelBottom.y
+                    + LiquidSimulation.DefaultDropRadius * 3f
+                    - syringeBodyBottom * syringeScale);
+            syringe.anchoredPosition = startPosition;
+            var fitScale = LiquidContainerLayout.GetFitScale(screen, root, syringe, barrel);
+            root.localScale = Vector3.one * fitScale;
+
+            var waterColor = new Color(0.16f, 0.5f, 0.95f);
+            var syringeLiquids = new[]
+            {
+                new LiquidProfileEntry("water", syringeAmount, waterColor)
+            };
+            var barrelLiquids = new[]
+            {
+                new LiquidProfileEntry("water", barrelAmount, waterColor)
+            };
+            var simulation = new LiquidSimulation(
+                root,
+                syringe,
+                syringeOutline,
+                syringeCapacity,
+                barrel,
+                barrelBoundary.WallCenterlinePoints,
+                MiniBarrelCapacity,
+                syringeAmount,
+                barrelAmount,
+                syringeLiquids,
+                barrelLiquids,
+                LiquidSimulation.DefaultPackingTenths / 100f,
+                headless: true);
+            simulation.SetSyringePistonPosition(
+                0,
+                Mathf.Lerp(
+                    syringeFluidBottom,
+                    syringeFluidTop,
+                    syringeAmount / syringeCapacity));
+            simulation.ConfigureForMinigame(false);
+
+            bool IsSyringeInsideBarrel()
+            {
+                var syringeCenter = (Vector2)root.InverseTransformPoint(
+                    syringe.TransformPoint(Vector2.zero));
+                foreach (var point in syringeOutline)
+                {
+                    var rootPoint = (Vector2)root.InverseTransformPoint(
+                        syringe.TransformPoint(point));
+                    var interiorPoint = Vector2.Lerp(rootPoint, syringeCenter, 0.02f);
+                    if (!simulation.ContainsContainer(1, interiorPoint))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            const int durationSeconds = 16;
+            const int movementDurationSeconds = 8;
+            var totalFrames = durationSeconds * GameUpdatesPerSecond;
+            var movementFrames = movementDurationSeconds * GameUpdatesPerSecond;
+            var initialDrops = simulation.CaptureDropSnapshots();
+            var previousDrops = new Dictionary<int, LiquidDropSnapshot>();
+            var initialSyringeLocalPositions = new Dictionary<int, Vector2>();
+            foreach (var drop in initialDrops)
+            {
+                previousDrops[drop.Id] = drop;
+                initialSyringeLocalPositions[drop.Id] =
+                    GetSourceLocalPosition(root, syringe, drop.Position);
+            }
+
+            var initialSyringeDropId = -1;
+            foreach (var drop in initialDrops)
+            {
+                if (drop.ContainerAssignment == 1)
+                {
+                    initialSyringeDropId = drop.Id;
+                    break;
+                }
+            }
+
+            var maximumSyringeFrameMovement = 0f;
+            var maximumSyringeSourceRelativeDrift = 0f;
+            var maximumSyringeVelocity = 0f;
+            var syringeDropRemoved = false;
+            var syringeDropRemovalFrame = -1;
+            var initialLiquid = 0;
+            foreach (var drop in initialDrops)
+            {
+                initialLiquid += drop.Volume;
+            }
+
+            WriteLine(
+                $"Fixture: syringe={syringeAmount:F0}/{syringeCapacity:F0}ml "
+                + $"barrel={barrelAmount:F0}/{MiniBarrelCapacity:F0}ml, "
+                + $"initialDrops={initialDrops.Length}, initialLiquid={initialLiquid}ml, "
+                + $"syringeStart=({startPosition.x:F2},{startPosition.y:F2}), "
+                + $"syringeEnd=({endPosition.x:F2},{endPosition.y:F2}), "
+                + $"barrelOpening=({barrelOpening.x:F2},{barrelOpening.y:F2}), "
+                + $"barrelBottomY={barrelBottom.y:F2}, "
+                + $"movement={movementDurationSeconds}s trace={durationSeconds}s.");
+
+            for (var frame = 0; frame <= totalFrames; frame++)
+            {
+                if (frame > 0 && frame <= movementFrames)
+                {
+                    var progress = (float)frame / movementFrames;
+                    syringe.anchoredPosition = Vector2.Lerp(
+                        startPosition,
+                        endPosition,
+                        progress);
+                    simulation.RefreshContainerGeometry(syringe);
+                }
+
+                if (frame > 0)
+                {
+                    simulation.Tick(UpdateDeltaTime);
+                }
+
+                var drops = simulation.CaptureDropSnapshots();
+                var liveDropIds = new HashSet<int>();
+                foreach (var drop in drops)
+                {
+                    liveDropIds.Add(drop.Id);
+                    var insideSyringe = simulation.ContainsContainer(0, drop.Position);
+                    var insideBarrel = simulation.ContainsContainer(1, drop.Position);
+                    var syringeLocal = GetSourceLocalPosition(root, syringe, drop.Position);
+                    var hasPrevious = previousDrops.TryGetValue(drop.Id, out var previousDrop);
+                    var frameMovement = hasPrevious
+                        ? Vector2.Distance(previousDrop.Position, drop.Position)
+                        : 0f;
+                    var initialSyringeLocal = initialSyringeLocalPositions.TryGetValue(
+                        drop.Id,
+                        out var initialLocal)
+                        ? initialLocal
+                        : syringeLocal;
+                    var sourceRelativeDrift = Vector2.Distance(
+                        initialSyringeLocal,
+                        syringeLocal);
+                    if (drop.Id == initialSyringeDropId)
+                    {
+                        maximumSyringeFrameMovement = Mathf.Max(
+                            maximumSyringeFrameMovement,
+                            frameMovement);
+                        maximumSyringeSourceRelativeDrift = Mathf.Max(
+                            maximumSyringeSourceRelativeDrift,
+                            sourceRelativeDrift);
+                        maximumSyringeVelocity = Mathf.Max(
+                            maximumSyringeVelocity,
+                            drop.Velocity.magnitude);
+                    }
+
+                    var ownerIndex = drop.ContainerAssignment > 0
+                        ? drop.ContainerAssignment - 1
+                        : byte.MaxValue;
+                    var ownerLocal = ownerIndex == 0
+                        ? GetSourceLocalPosition(root, syringe, drop.Position)
+                        : ownerIndex == 1
+                            ? GetSourceLocalPosition(root, barrel, drop.Position)
+                            : Vector2.zero;
+                    var ownerLocalText = ownerIndex < 2
+                        ? $"({ownerLocal.x:F3},{ownerLocal.y:F3})"
+                        : "unassigned";
+                    WriteLine(
+                        $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={drop.Id} volume={drop.Volume} "
+                        + $"insideSyringe={insideSyringe} insideBarrel={insideBarrel} "
+                        + $"memberships={drop.ContainerMemberships} "
+                        + $"accountingOwner={drop.ContainerAssignment} "
+                        + $"syringeOwned={simulation.GetContainerLiquidAmount(0):F3}ml "
+                        + $"barrelOwned={simulation.GetContainerLiquidAmount(1):F3}ml "
+                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
+                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
+                        + $"syringeLocal=({syringeLocal.x:F3},{syringeLocal.y:F3}) "
+                        + $"ownerLocal={ownerLocalText} "
+                        + $"frameMove={frameMovement:F3} "
+                        + $"sourceRelativeDrift={sourceRelativeDrift:F3} removed=false.");
+                }
+
+                foreach (var previous in previousDrops)
+                {
+                    if (liveDropIds.Contains(previous.Key))
+                    {
+                        continue;
+                    }
+
+                    var removedDrop = previous.Value;
+                    var removedPosition = removedDrop.Position;
+                    var removedVelocity = removedDrop.Velocity;
+                    var removedMemberships = removedDrop.ContainerMemberships;
+                    var removedOwner = removedDrop.ContainerAssignment;
+                    if (simulation.TryGetLastOffscreenRemovedDropState(
+                            previous.Key,
+                            out var lastPosition,
+                            out var lastVelocity,
+                            out var lastMemberships,
+                            out var lastOwner))
+                    {
+                        removedPosition = lastPosition;
+                        removedVelocity = lastVelocity;
+                        removedMemberships = lastMemberships;
+                        removedOwner = lastOwner;
+                    }
+
+                    var syringeLocal = GetSourceLocalPosition(
+                        root,
+                        syringe,
+                        removedPosition);
+                    WriteLine(
+                        $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
+                        + $"id={previous.Key} volume={removedDrop.Volume} "
+                        + $"memberships={removedMemberships} accountingOwner={removedOwner} "
+                        + $"position=({removedPosition.x:F3},{removedPosition.y:F3}) "
+                        + $"velocity=({removedVelocity.x:F3},{removedVelocity.y:F3}) "
+                        + $"syringeLocal=({syringeLocal.x:F3},{syringeLocal.y:F3}) "
+                        + "frameMove=removed sourceRelativeDrift=removed removed=true.");
+                    if (previous.Key == initialSyringeDropId)
+                    {
+                        syringeDropRemoved = true;
+                        syringeDropRemovalFrame = frame;
+                    }
+                }
+
+                var liveLiquid = 0;
+                foreach (var drop in drops)
+                {
+                    liveLiquid += drop.Volume;
+                }
+
+                WriteLine(
+                    $"membership frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
+                    + $"syringeOwned={simulation.GetContainerLiquidAmount(0):F3}ml "
+                    + $"barrelOwned={simulation.GetContainerLiquidAmount(1):F3}ml "
+                    + $"live={liveLiquid}/{initialLiquid}ml "
+                    + $"particles={drops.Length} syringeInsideBarrel={IsSyringeInsideBarrel()}.");
+
+                previousDrops.Clear();
+                foreach (var drop in drops)
+                {
+                    previousDrops[drop.Id] = drop;
+                }
+            }
+
+            var finalDrops = simulation.CaptureDropSnapshots();
+            var finalLiquid = 0;
+            foreach (var drop in finalDrops)
+            {
+                finalLiquid += drop.Volume;
+            }
+
+            WriteLine(
+                $"Observations: finalSyringe={simulation.GetContainerLiquidAmount(0):F3}ml, "
+                + $"finalBarrel={simulation.GetContainerLiquidAmount(1):F3}ml, "
+                + $"liveLiquid={finalLiquid}ml/{initialLiquid}ml, "
+                + $"finalDrops={finalDrops.Length}, "
+                + $"syringeInsideBarrel={IsSyringeInsideBarrel()}, "
+                + $"trackedSyringeDropId={initialSyringeDropId}, "
+                + $"trackedSyringeDropRemoved={syringeDropRemoved}, "
+                + $"trackedSyringeDropRemovalFrame={syringeDropRemovalFrame}, "
+                + $"maximumSyringeFrameMovement={maximumSyringeFrameMovement:F3}px/frame, "
+                + $"maximumSyringeSourceRelativeDrift="
+                + $"{maximumSyringeSourceRelativeDrift:F3}px, "
+                + $"maximumSyringeVelocity={maximumSyringeVelocity:F3}px/s.");
+            WriteLine(
+                "PASS: 16-second syringe/barrel observation completed; "
+                + "no behavior assertions were applied.");
+        }
+        catch (Exception exception)
+        {
+            WriteLine($"FAIL: {exception}");
+            exitCode = 1;
+        }
+        finally
+        {
+            DebugLog.Sink = null;
+            Plugin.LogSink = null;
+            if (screenObject)
+            {
+                UnityEngine.Object.DestroyImmediate(screenObject);
+            }
+
+            if (log != null)
+            {
+                log.Flush();
+                log.Dispose();
+                log = null;
+            }
+
+            EditorApplication.Exit(exitCode);
+        }
+    }
+
     private static void RunBottleLoweredIntoMiniBarrelScenario()
     {
         GameObject screenObject = null;
@@ -7018,355 +7434,6 @@ public static class LiquidSimulationDiagnosticsRunner
             {
                 UnityEngine.Object.DestroyImmediate(screenObject);
             }
-            if (log != null)
-            {
-                log.Flush();
-                log.Dispose();
-                log = null;
-            }
-        }
-
-        EditorApplication.Exit(exitCode);
-    }
-
-    private static void RunSyringeDraggedInsideBarrelScenario()
-    {
-        GameObject screenObject = null;
-        var exitCode = 0;
-        try
-        {
-            var logPath = GetArgument("-diagnosticLog");
-            var repositoryRoot = GetArgument("-repositoryRoot");
-            if (string.IsNullOrWhiteSpace(logPath) || string.IsNullOrWhiteSpace(repositoryRoot))
-            {
-                throw new ArgumentException("Expected diagnostic-log and repository-root arguments.");
-            }
-
-            if (!GeneratedContainerBoundaryCatalog.TryGet("coffee", out var referenceBoundary)
-                || !GeneratedContainerBoundaryCatalog.TryGet("minibarreltop", out var barrelBoundary)
-                || !referenceBoundary.HasOpening
-                || !barrelBoundary.HasOpening)
-            {
-                throw new InvalidOperationException(
-                    "Generated coffee or minibarrel boundaries are missing.");
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
-            log = new StreamWriter(logPath, false, new System.Text.UTF8Encoding(false))
-            {
-                AutoFlush = false
-            };
-            DebugLog.Sink = WriteLine;
-            Plugin.LogSink = WriteLine;
-            WriteLine(
-                $"Scenario '{SyringeDraggedInsideBarrelScenario}' started at {DateTime.Now:O}.");
-
-            var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
-            var barrelArea = EstimateArea(barrelBoundary.WallCenterlinePoints);
-            if (referenceArea <= 0d || barrelArea <= 0d)
-            {
-                throw new InvalidOperationException("Could not calculate container areas.");
-            }
-
-            const float syringeCapacity = 100f;
-            const float syringeAmount = 1f;
-            const float barrelAmount = 1f;
-            const int durationSeconds = 16;
-            const int dragDurationSeconds = 8;
-            const float dragDistance = 120f;
-            const float syringeScale = LiquidContainerLayout.ContainerScale
-                * CenterBottleSyringeScaleMultiplier;
-            var viewportSize = new Vector2(1920f, 1080f);
-            screenObject = new GameObject(
-                "SyringeBarrelDragDiagnosticsCanvas",
-                typeof(RectTransform));
-            var canvasRoot = screenObject.GetComponent<RectTransform>();
-            ConfigureRect(canvasRoot, null, viewportSize, Vector2.zero);
-            var screen = new GameObject(
-                "SyringeBarrelDragDiagnosticsScreen",
-                typeof(RectTransform)).GetComponent<RectTransform>();
-            ConfigureRect(screen, canvasRoot, viewportSize, Vector2.zero);
-            var root = new GameObject(
-                "SyringeBarrelDragDiagnosticsRoot",
-                typeof(RectTransform)).GetComponent<RectTransform>();
-            ConfigureRect(root, screen, viewportSize, Vector2.zero);
-
-            var barrelSpriteSize = LoadVisibleSpriteSize(
-                Path.Combine(
-                    repositoryRoot,
-                    "resources",
-                    "sprites",
-                    "containers",
-                    "minibarreltop.png"));
-            var barrel = CreateContainer(root, "MiniBarrel", barrelSpriteSize);
-            var syringe = CreateContainer(root, "Syringe", new Vector2(30f, 141f));
-            var barrelScale = LiquidContainerLayout.TryGetAreaScaledScale(
-                MiniBarrelCapacity,
-                ReferenceCapacity,
-                referenceArea,
-                barrelArea,
-                out var calculatedBarrelScale)
-                ? calculatedBarrelScale
-                : throw new InvalidOperationException("Could not calculate the minibarrel scale.");
-            barrel.localScale = Vector3.one * barrelScale;
-            syringe.localScale = Vector3.one * syringeScale;
-            barrel.anchoredPosition = Vector2.zero;
-
-            Vector2 SyringeFromTop(float x, float y)
-            {
-                return new Vector2(x - 15f, 70.5f - y);
-            }
-
-            var syringeFluidBottom = SyringeFromTop(6f, 87f).y;
-            var syringeFluidTop = SyringeFromTop(6f, 12f).y;
-            var syringeOutline = new[]
-            {
-                SyringeFromTop(6f, 12f),
-                SyringeFromTop(24f, 12f),
-                SyringeFromTop(24f, 87f),
-                SyringeFromTop(6f, 87f),
-                SyringeFromTop(6f, 12f)
-            };
-            var barrelMinimumY = float.PositiveInfinity;
-            foreach (var point in barrelBoundary.WallCenterlinePoints)
-            {
-                barrelMinimumY = Mathf.Min(barrelMinimumY, point.y);
-            }
-
-            var barrelBottom = (Vector2)root.InverseTransformPoint(
-                barrel.TransformPoint(new Vector2(0f, barrelMinimumY)));
-            var initialSyringeX = -dragDistance * 0.5f;
-            const float bottomClearance = 8f;
-            var syringePositionY = barrelBottom.y
-                + bottomClearance
-                - syringeFluidBottom * syringeScale;
-            syringe.anchoredPosition = new Vector2(initialSyringeX, syringePositionY);
-
-            var water = new[]
-            {
-                new LiquidProfileEntry("water", syringeAmount, new Color(0.16f, 0.5f, 0.95f))
-            };
-            var barrelWater = new[]
-            {
-                new LiquidProfileEntry("water", barrelAmount, new Color(0.16f, 0.5f, 0.95f))
-            };
-            var simulation = new LiquidSimulation(
-                root,
-                syringe,
-                syringeOutline,
-                syringeCapacity,
-                barrel,
-                barrelBoundary.WallCenterlinePoints,
-                MiniBarrelCapacity,
-                syringeAmount,
-                barrelAmount,
-                water,
-                barrelWater,
-                LiquidSimulation.DefaultPackingTenths / 100f,
-                headless: true);
-            var syringePistonY = Mathf.Lerp(
-                syringeFluidBottom,
-                syringeFluidTop,
-                syringeAmount / syringeCapacity);
-            simulation.SetSyringePistonPosition(0, syringePistonY);
-            simulation.ConfigureForMinigame(false);
-
-            Vector2 GetSyringeFluidCenter()
-            {
-                return syringe.anchoredPosition
-                    + Vector2.up * ((syringeFluidBottom + syringeFluidTop) * 0.5f * syringeScale);
-            }
-
-            var initialDrops = simulation.CaptureDropSnapshots();
-            var initialUnits = (int)(syringeAmount + barrelAmount);
-            var initialSyringeUnits = simulation.GetContainerLiquidAmount(0);
-            var initialBarrelUnits = simulation.GetContainerLiquidAmount(1);
-            if (initialDrops.Length != 2
-                || initialSyringeUnits <= 0f
-                || initialBarrelUnits <= 0f
-                || simulation.Count != initialUnits
-                || !simulation.ContainsContainer(1, GetSyringeFluidCenter()))
-            {
-                throw new InvalidOperationException(
-                    $"Fixture must seed liquid in both containers: "
-                    + $"drops={initialDrops.Length}, syringe={initialSyringeUnits:F1}ml, "
-                    + $"barrel={initialBarrelUnits:F1}ml, live={simulation.Count}/{initialUnits}ml, "
-                    + $"syringeInsideBarrel="
-                    + $"{simulation.ContainsContainer(1, GetSyringeFluidCenter())}.");
-            }
-
-            var dropSources = new Dictionary<int, int>();
-            var initialSourceOffsets = new Dictionary<int, Vector2>();
-            foreach (var drop in initialDrops)
-            {
-                var sourceIndex = drop.ContainerAssignment - 1;
-                if ((uint)sourceIndex >= 2u)
-                {
-                    throw new InvalidOperationException(
-                        $"Seed drop {drop.Id} has invalid accounting owner {drop.ContainerAssignment}.");
-                }
-
-                var source = sourceIndex == 0 ? syringe : barrel;
-                dropSources.Add(drop.Id, sourceIndex);
-                initialSourceOffsets.Add(
-                    drop.Id,
-                    GetSourceLocalPosition(root, source, drop.Position));
-            }
-
-            WriteLine(
-                $"Fixture: syringe={initialSyringeUnits:F0}ml barrel={initialBarrelUnits:F0}ml, "
-                + $"syringeScale={syringeScale:F3}, barrelScale={barrelScale:F3}, "
-                + $"syringeStart=({syringe.anchoredPosition.x:F2},{syringe.anchoredPosition.y:F2}), "
-                + $"dragDistance={dragDistance:F1}, dragDuration={dragDurationSeconds}s, "
-                + $"duration={durationSeconds}s.");
-            WriteLine(
-                $"Trace begins: updates={GameUpdatesPerSecond}Hz, trackedDrops={initialDrops.Length}; "
-                + "no movement limits applied in this observation run.");
-
-            var maximumFrameMovement = 0f;
-            var maximumSourceRelativeDrift = 0f;
-            var maximumVelocity = 0f;
-            var maximumUnaccounted = 0;
-            var removedDropIds = new HashSet<int>();
-            var lastSnapshots = new Dictionary<int, LiquidDropSnapshot>();
-            foreach (var drop in initialDrops)
-            {
-                lastSnapshots[drop.Id] = drop;
-            }
-
-            for (var frame = 0; frame <= durationSeconds * GameUpdatesPerSecond; frame++)
-            {
-                if (frame > 0 && frame <= dragDurationSeconds * GameUpdatesPerSecond)
-                {
-                    var progress = (float)frame
-                        / (dragDurationSeconds * GameUpdatesPerSecond);
-                    syringe.anchoredPosition = new Vector2(
-                        Mathf.Lerp(initialSyringeX, initialSyringeX + dragDistance, progress),
-                        syringePositionY);
-                    simulation.RefreshContainerGeometry(syringe);
-                }
-
-                if (!simulation.ContainsContainer(1, GetSyringeFluidCenter()))
-                {
-                    throw new InvalidOperationException(
-                        $"Frame {frame}: syringe center left the barrel while being dragged.");
-                }
-
-                if (frame > 0)
-                {
-                    simulation.Tick(UpdateDeltaTime);
-                }
-
-                var snapshots = simulation.CaptureDropSnapshots();
-                var liveDrops = new Dictionary<int, LiquidDropSnapshot>();
-                var liveUnits = 0;
-                var syringeUnits = 0f;
-                var barrelUnits = 0f;
-                foreach (var drop in snapshots)
-                {
-                    liveDrops[drop.Id] = drop;
-                    liveUnits += drop.Volume;
-                    if (drop.ContainerAssignment == 1)
-                    {
-                        syringeUnits += drop.Volume;
-                    }
-                    else if (drop.ContainerAssignment == 2)
-                    {
-                        barrelUnits += drop.Volume;
-                    }
-                }
-
-                var unaccounted = Mathf.Abs(initialUnits - liveUnits);
-                maximumUnaccounted = Mathf.Max(maximumUnaccounted, unaccounted);
-                foreach (var tracked in dropSources)
-                {
-                    var id = tracked.Key;
-                    var source = tracked.Value == 0 ? syringe : barrel;
-                    if (!liveDrops.TryGetValue(id, out var drop))
-                    {
-                        var removed = lastSnapshots[id];
-                        var removedSourceLocal = GetSourceLocalPosition(root, source, removed.Position);
-                        removedDropIds.Add(id);
-                        WriteLine(
-                            $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
-                            + $"id={id} memberships=removed accountingOwner=removed "
-                            + $"position=({removed.Position.x:F3},{removed.Position.y:F3}) "
-                            + $"velocity=({removed.Velocity.x:F3},{removed.Velocity.y:F3}) "
-                            + $"sourceLocal=({removedSourceLocal.x:F3},{removedSourceLocal.y:F3}) "
-                            + "frameMove=removed sourceDrift=removed removed=true.");
-                        continue;
-                    }
-
-                    var sourceLocal = GetSourceLocalPosition(root, source, drop.Position);
-                    var initialSourceLocal = initialSourceOffsets[id];
-                    var frameMovement = Vector2.Distance(lastSnapshots[id].Position, drop.Position);
-                    var sourceDrift = Vector2.Distance(initialSourceLocal, sourceLocal);
-                    maximumFrameMovement = Mathf.Max(maximumFrameMovement, frameMovement);
-                    maximumSourceRelativeDrift = Mathf.Max(maximumSourceRelativeDrift, sourceDrift);
-                    maximumVelocity = Mathf.Max(maximumVelocity, drop.Velocity.magnitude);
-                    WriteLine(
-                        $"trace frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
-                        + $"id={id} memberships=0x{drop.ContainerMemberships:X2} "
-                        + $"insideSyringe={simulation.ContainsContainer(0, drop.Position)} "
-                        + $"insideBarrel={simulation.ContainsContainer(1, drop.Position)} "
-                        + $"accountingOwner={drop.ContainerAssignment} "
-                        + $"position=({drop.Position.x:F3},{drop.Position.y:F3}) "
-                        + $"velocity=({drop.Velocity.x:F3},{drop.Velocity.y:F3}) "
-                        + $"sourceLocal=({sourceLocal.x:F3},{sourceLocal.y:F3}) "
-                        + $"frameMove={frameMovement:F3} sourceDrift={sourceDrift:F3} removed=false.");
-                    lastSnapshots[id] = drop;
-                }
-
-                WriteLine(
-                    $"membership frame={frame:D4} t={frame * UpdateDeltaTime:F3}s "
-                    + $"syringe={simulation.GetContainerLiquidAmount(0):F1}ml "
-                    + $"barrel={simulation.GetContainerLiquidAmount(1):F1}ml "
-                    + $"ownedSyringe={syringeUnits:F0}ml ownedBarrel={barrelUnits:F0}ml "
-                    + $"live={liveUnits}/{initialUnits}ml unaccounted={unaccounted}ml "
-                    + $"particles={snapshots.Length}.");
-            }
-
-            var finalSyringeUnits = simulation.GetContainerLiquidAmount(0);
-            var finalBarrelUnits = simulation.GetContainerLiquidAmount(1);
-            WriteLine(
-                $"Observations: finalSyringe={finalSyringeUnits:F1}ml, "
-                + $"finalBarrel={finalBarrelUnits:F1}ml, live={simulation.Count}/{initialUnits}ml, "
-                + $"removedDrops={removedDropIds.Count}, maximumUnaccounted={maximumUnaccounted}ml, "
-                + $"maximumFrameMovement={maximumFrameMovement:F3}px/frame, "
-                + $"maximumSourceRelativeDrift={maximumSourceRelativeDrift:F3}px, "
-                + $"maximumVelocity={maximumVelocity:F3}px/s.");
-            if (simulation.Count != initialUnits
-                || maximumUnaccounted != 0
-                || removedDropIds.Count > 0
-                || finalSyringeUnits <= 0f
-                || finalBarrelUnits <= 0f)
-            {
-                throw new InvalidOperationException(
-                    $"Syringe-in-barrel drag did not conserve liquid in both containers: "
-                    + $"live={simulation.Count}/{initialUnits}ml, "
-                    + $"syringe={finalSyringeUnits:F1}ml, barrel={finalBarrelUnits:F1}ml, "
-                    + $"maximumUnaccounted={maximumUnaccounted}ml, "
-                    + $"removedDrops={removedDropIds.Count}.");
-            }
-
-            WriteLine(
-                "PASS: syringe stayed inside the liquid-filled barrel while dragged for 8s, "
-                + "both containers retained liquid, and all tracked drops remained accounted for.");
-        }
-        catch (Exception exception)
-        {
-            WriteLine($"FAIL: {exception}");
-            exitCode = 1;
-        }
-        finally
-        {
-            DebugLog.Sink = null;
-            Plugin.LogSink = null;
-            if (screenObject)
-            {
-                UnityEngine.Object.DestroyImmediate(screenObject);
-            }
-
             if (log != null)
             {
                 log.Flush();
