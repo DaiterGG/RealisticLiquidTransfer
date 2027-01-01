@@ -1103,6 +1103,7 @@ DIAGNOSTIC_SCENARIOS = [
     "three-container-third-ownership-physics",
     "three-container-owner-accounting",
     "three-container-third-container-carry",
+    "syringe-dragged-inside-barrel",
 ]
 DIAGNOSTIC_CHOICES = DIAGNOSTIC_SCENARIOS[:12] + ["funnel-wall-single-drop"] + DIAGNOSTIC_SCENARIOS[12:]
 
