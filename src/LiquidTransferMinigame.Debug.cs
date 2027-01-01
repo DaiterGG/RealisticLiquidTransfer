@@ -36,6 +36,31 @@ internal sealed partial class LiquidTransferMinigame
         return false;
     }
 
+    internal bool IsGlowfruitBiochemSequenceStartedForTest(RectTransform sourceTransform)
+    {
+        if (!sourceTransform
+            || interactiveContainers == null
+            || glowfruitSequences == null)
+        {
+            return false;
+        }
+
+        for (var index = 1; index < interactiveContainers.Length; index++)
+        {
+            if (interactiveContainers[index].Transform != sourceTransform)
+            {
+                continue;
+            }
+
+            var sourceIndex = index - 1;
+            return sourceIndex < glowfruitSequences.Length
+                && glowfruitSequences[sourceIndex] != null
+                && glowfruitSequences[sourceIndex].Started;
+        }
+
+        return false;
+    }
+
     partial void InitializeDebugOptions()
     {
         CreateDebugOptionsPanel();

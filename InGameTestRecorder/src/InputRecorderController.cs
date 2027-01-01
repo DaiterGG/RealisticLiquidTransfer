@@ -116,6 +116,10 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int InventoryTimeoutUpdates = 900;
     private const int MinigameCloseTimeoutUpdates = 180;
     private const int GlowfruitCraftVerificationTimeoutUpdates = 1800;
+    private const int GlowfruitClickHandMoveTimeoutUpdates = 600;
+    private const int GlowfruitClickStartTimeoutUpdates = 60;
+    private const int GlowfruitClickStateLogIntervalUpdates = 15;
+    private const float GlowfruitClickPositionTolerance = 12f;
     private const int CerealCraftVerificationTimeoutUpdates = 7200;
     private const float CerealIngredientAmountMilliliters = 500f;
     private const float CerealSimulationLossToleranceMilliliters = 15f;
@@ -222,6 +226,11 @@ internal sealed class InputRecorderController : MonoBehaviour
     private bool groundGlowfruitDeletionLoadoutPrepared;
     private bool glowfruitPositionTraceActive;
     private int glowfruitRightClickReleaseFrame = -1;
+    private bool glowfruitInputClickPending;
+    private bool glowfruitInputClickSent;
+    private int glowfruitInputClickDeadlineFrame;
+    private int nextGlowfruitHandPositionLogFrame;
+    private Vector2 glowfruitInputClickTargetHandPosition;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -360,6 +369,11 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && IsControlPressed())
             {
                 StopPlayback("Replay cancelled.", false);
+                return;
+            }
+
+            if (glowfruitInputClickPending && !AdvancePendingGlowfruitInputClick())
+            {
                 return;
             }
 
@@ -2021,6 +2035,12 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        if (PlayerCamera.uiScale <= 0f || !MinigameBase.main.minigameScreen)
+        {
+            error = "the game UI scale or minigame screen is unavailable.";
+            return false;
+        }
+
         var minigame = MinigameBase.main.currentMinigame;
         if (!minigame)
         {
@@ -2041,17 +2061,34 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
+        var handPosition = (
+            (Vector2)screenPosition - (Vector2)MinigameBase.main.minigameScreen.position)
+            / PlayerCamera.uiScale;
+        glowfruitInputClickTargetHandPosition = handPosition;
         playbackMouseX = normalizedX;
         playbackMouseY = normalizedY;
         middleGlowfruitSource = source;
-        var handPosition = source.anchoredPosition * effectiveScale;
-        MinigameBase.main.handPos = handPosition;
-        MinigameBase.main.handVelocity = Vector2.zero;
+        if (!NativeInput.PostMouseMove(
+            playbackWindow,
+            normalizedX,
+            normalizedY,
+            GetInjectedMouseButtonMask(),
+            out error))
+        {
+            return false;
+        }
+
+        var targetLayoutPosition = handPosition / effectiveScale;
+        var sourceMappingError = Vector2.Distance(
+            targetLayoutPosition,
+            source.anchoredPosition);
         logger.LogInfo(
-            $"Scenario positioned the game hand over the center Glowfruit source '{source.name}' "
+            $"Scenario moved the mouse toward the center Glowfruit source '{source.name}' "
             + $"at ({normalizedX:0.###}, {normalizedY:0.###}); "
-            + $"layoutHand=({handPosition.x:0.###},{handPosition.y:0.###}), "
-            + $"layoutScale={effectiveScale:0.###}.");
+            + $"expectedHand=({handPosition.x:0.###},{handPosition.y:0.###}), "
+            + $"layoutTarget=({targetLayoutPosition.x:0.###},{targetLayoutPosition.y:0.###}), "
+            + $"source=({source.anchoredPosition.x:0.###},{source.anchoredPosition.y:0.###}), "
+            + $"mappingError={sourceMappingError:0.###}, scale={effectiveScale:0.###}.");
         error = null;
         return true;
     }
@@ -2207,43 +2244,203 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        if (!middleGlowfruitSource
-            || !NativeInput.PostMouseButton(
+        if (!middleGlowfruitSource)
+        {
+            error = "the center Glowfruit source ended before the click.";
+            return false;
+        }
+
+        glowfruitInputClickPending = true;
+        glowfruitInputClickSent = false;
+        glowfruitInputClickDeadlineFrame =
+            Time.frameCount + GlowfruitClickHandMoveTimeoutUpdates;
+        nextGlowfruitHandPositionLogFrame = Time.frameCount;
+        WritePlaybackRunLog(
+            $"Waiting for the game hand to reach '{middleGlowfruitSource.name}' before right-clicking.");
+        error = null;
+        return true;
+    }
+
+    private bool AdvancePendingGlowfruitInputClick()
+    {
+        if (!IsLiquidTransferMinigameOpen()
+            || !MinigameBase.main
+            || !middleGlowfruitSource)
+        {
+            StopPlayback(
+                "Replay failed: the Glowfruit minigame or selected source ended before activation.",
+                true);
+            return false;
+        }
+
+        if (!glowfruitInputClickSent)
+        {
+            var minigame = MinigameBase.main.currentMinigame;
+            var scaleProperty = minigame.GetType().GetProperty(
+                "EffectiveScale",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (scaleProperty == null
+                || scaleProperty.GetValue(minigame, null) is not float effectiveScale
+                || float.IsNaN(effectiveScale)
+                || float.IsInfinity(effectiveScale)
+                || effectiveScale <= 0f)
+            {
+                StopPlayback("Replay failed: the minigame layout scale became unavailable.", true);
+                return false;
+            }
+
+            var currentHandPosition = MinigameBase.main.handPos;
+            var layoutError = Vector2.Distance(
+                currentHandPosition / effectiveScale,
+                middleGlowfruitSource.anchoredPosition);
+            if (layoutError > GlowfruitClickPositionTolerance)
+            {
+                if (Time.frameCount >= glowfruitInputClickDeadlineFrame)
+                {
+                    StopPlayback(
+                        $"Replay failed: the game hand did not reach '{middleGlowfruitSource.name}' "
+                        + $"before the click (layoutError={layoutError:0.###}, "
+                        + $"tolerance={GlowfruitClickPositionTolerance:0.###}).",
+                        true);
+                    return false;
+                }
+
+                if (Time.frameCount >= nextGlowfruitHandPositionLogFrame)
+                {
+                    WritePlaybackRunLog(
+                        $"GLOWFRUIT_HAND_POSITION frame={Time.frameCount} "
+                        + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
+                        + $"{glowfruitInputClickTargetHandPosition.y:0.###}) "
+                        + $"actual=({currentHandPosition.x:0.###},{currentHandPosition.y:0.###}) "
+                        + $"layoutError={layoutError:0.###}");
+                    nextGlowfruitHandPositionLogFrame = Time.frameCount + 30;
+                }
+
+                return false;
+            }
+
+            if (!NativeInput.PostMouseButton(
                 playbackWindow,
                 1,
                 true,
                 GetInjectedMouseButtonMask() | GetMouseButtonMask(1),
                 playbackMouseX,
                 playbackMouseY,
-                out error))
-        {
-            if (string.IsNullOrEmpty(error))
+                out var clickError))
             {
-                error = "the Glowfruit source could not receive a right-click.";
+                StopPlayback($"Replay failed: {clickError}", true);
+                return false;
             }
 
+            injectedMouseButtonsDown.Add(1);
+            glowfruitRightClickReleaseFrame = Time.frameCount + 1;
+            glowfruitInputClickSent = true;
+            glowfruitInputClickDeadlineFrame =
+                Time.frameCount + GlowfruitClickStartTimeoutUpdates;
+            nextGlowfruitHandPositionLogFrame =
+                Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
+            WritePlaybackRunLog(
+                $"Sent right-click to '{middleGlowfruitSource.name}' after hand alignment "
+                + $"at frame={Time.frameCount}; "
+                + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
+                + $"{glowfruitInputClickTargetHandPosition.y:0.###}), "
+                + $"actual=({currentHandPosition.x:0.###},{currentHandPosition.y:0.###}), "
+                + $"layoutError={layoutError:0.###}.");
             return false;
         }
 
-        injectedMouseButtonsDown.Add(1);
-        glowfruitRightClickReleaseFrame = Time.frameCount + 1;
-        if (!TryStartGlowfruitSourceForTest(middleGlowfruitSource, out error))
+        if (!TryReadGlowfruitSourceStarted(
+            middleGlowfruitSource,
+            out var sourceStarted,
+            out var stateError))
         {
+            StopPlayback($"Replay failed: {stateError}", true);
             return false;
         }
 
-        if (glowfruitCraftVerification != null)
+        if (sourceStarted)
         {
-            glowfruitCraftVerification.StartedSources++;
+            if (glowfruitCraftVerification != null)
+            {
+                glowfruitCraftVerification.StartedSources++;
+            }
+
+            WritePlaybackRunLog(
+                $"Verified right-click started Glowfruit source '{middleGlowfruitSource.name}' "
+                + $"at frame={Time.frameCount}.");
+            glowfruitInputClickPending = false;
+            glowfruitInputClickSent = false;
+            playbackStartMilliseconds = Stopwatch.GetTimestamp();
+            return true;
         }
 
-        var message = $"Scenario queued a right-click at Glowfruit source "
-            + $"'{middleGlowfruitSource.name}' ({playbackMouseX:0.###},{playbackMouseY:0.###}) "
-            + "and activated that source through the test hook.";
-        logger.LogInfo(message);
-        WritePlaybackRunLog(message);
-        error = null;
-        return true;
+        if (Time.frameCount >= glowfruitInputClickDeadlineFrame)
+        {
+            var actualHandPosition = MinigameBase.main.handPos;
+            StopPlayback(
+                $"Replay failed: the real right-click did not start '{middleGlowfruitSource.name}' "
+                + $"(hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}), "
+                + $"target=({glowfruitInputClickTargetHandPosition.x:0.###},"
+                + $"{glowfruitInputClickTargetHandPosition.y:0.###})).",
+                true);
+            return false;
+        }
+
+        if (Time.frameCount >= nextGlowfruitHandPositionLogFrame)
+        {
+            var actualHandPosition = MinigameBase.main.handPos;
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_CLICK_STATE frame={Time.frameCount} source={middleGlowfruitSource.name} "
+                + $"hand=({actualHandPosition.x:0.###},{actualHandPosition.y:0.###}) "
+                + "started=false");
+            nextGlowfruitHandPositionLogFrame =
+                Time.frameCount + GlowfruitClickStateLogIntervalUpdates;
+        }
+
+        return false;
+    }
+
+    private bool TryReadGlowfruitSourceStarted(
+        RectTransform source,
+        out bool started,
+        out string error)
+    {
+        started = false;
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        var getStarted = minigame
+            ? minigame.GetType().GetMethod(
+                "IsGlowfruitBiochemSequenceStartedForTest",
+                BindingFlags.Instance | BindingFlags.NonPublic)
+            : null;
+        if (getStarted == null)
+        {
+            error = "the debug Glowfruit sequence-state query is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (getStarted.Invoke(minigame, new object[] { source }) is not bool sequenceStarted)
+            {
+                error = "the Glowfruit sequence-state query returned no result.";
+                return false;
+            }
+
+            started = sequenceStarted;
+            error = null;
+            return true;
+        }
+        catch (System.Reflection.TargetInvocationException exception)
+        {
+            error = $"could not read the Glowfruit sequence state: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"could not read the Glowfruit sequence state: {exception.Message}";
+            return false;
+        }
     }
 
     private bool ReleaseGlowfruitRightClick(out string error)
@@ -7533,6 +7730,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         waitingForCondition = false;
         glowfruitPositionTraceActive = false;
         glowfruitRightClickReleaseFrame = -1;
+        glowfruitInputClickPending = false;
+        glowfruitInputClickSent = false;
         playbackWindow = IntPtr.Zero;
         if (panel)
         {
