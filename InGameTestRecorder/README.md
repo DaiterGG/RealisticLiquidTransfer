@@ -105,20 +105,17 @@ between two soda cans; those are closed without committing liquid as well. The P
 under `Application.persistentDataPath/InGameTestRecorder/Captures`, and the runner restores the
 game's saved display settings and plugin filenames after the game exits.
 
-To exercise an actual right-click on a Glowfruit in the crafting minigame, trace its UI position
-each frame, and verify the committed Biochem output:
+To grab one Glowfruit once and record its position immediately before and after:
 
 ```bash
 ./InGameTestRecorder/RunTutorialGlowfruitClickPositionScenario.sh
 ```
 
-This Debian/Proton scenario builds and temporarily installs the debug-enabled mod and recorder,
-opens the Basic Training Glowfruit recipe, starts the real crafting minigame, moves the mouse to the
-center source, waits for the in-game hand to reach it, then sends a right-click. It verifies that
-the source's real minigame sequence starts before committing; a missed click fails the run. The
-per-process run log records each source's anchored and screen position with its Unity frame/time,
-plus hand-position convergence and spawned/retained liquid and final inventory Biochem. The runner
-prints the log path, sample count, first/last positions, and craft result. It requires the mounted
+This Debian/Proton scenario opens the Basic Training Glowfruit recipe and crafting minigame, moves
+the mouse to one source, waits for the in-game hand to reach it, and sends one real right-click.
+It records that source's anchored and screen position at the click and again when its sequence
+starts, then exits without moving the grabbed source or committing the craft. A missed click fails
+the run. The runner prints both position samples and the pass/fail result. It requires the mounted
 Casualties: Unknown game install, BepInEx, .NET SDK, Steam Proton, and the configured Steam
 compatibility prefix; pass `--game-path` if the game is installed elsewhere.
 

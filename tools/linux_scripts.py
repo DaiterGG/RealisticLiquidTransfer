@@ -555,12 +555,14 @@ def show_glowfruit_click_position_result(scenario: str, started: float) -> None:
     except OSError as exception:
         print(f"Could not read Glowfruit position/outcome log: {exception}")
         return
-    trace_lines = [line for line in lines if "GLOWFRUIT_POSITION frame=" in line]
+    trace_lines = [line for line in lines if "GLOWFRUIT_POSITION phase=" in line]
     print(f"Glowfruit position/outcome log: {run_log}")
     print(f"Glowfruit position samples: {len(trace_lines)}")
     if trace_lines:
-        print(f"First position: {trace_lines[0]}")
-        print(f"Last position:  {trace_lines[-1]}")
+        for phase in ("before-grab", "after-grab"):
+            sample = next((line for line in trace_lines if f"phase={phase} " in line), None)
+            if sample:
+                print(f"Position {phase}: {sample}")
     for line in lines:
         if any(marker in line for marker in (
                 "Captured Glowfruit outcomes:",

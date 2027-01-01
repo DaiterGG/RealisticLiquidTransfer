@@ -2324,6 +2324,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 return false;
             }
 
+            RecordGlowfruitPosition("before-grab");
             if (!NativeInput.PostMouseButton(
                 playbackWindow,
                 1,
@@ -2370,6 +2371,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 glowfruitCraftVerification.StartedSources++;
             }
 
+            RecordGlowfruitPosition("after-grab");
             WritePlaybackRunLog(
                 $"Verified right-click started Glowfruit source '{middleGlowfruitSource.name}' "
                 + $"at frame={Time.frameCount}.");
@@ -2403,6 +2405,29 @@ internal sealed class InputRecorderController : MonoBehaviour
         }
 
         return false;
+    }
+
+    private void RecordGlowfruitPosition(string phase)
+    {
+        if (!middleGlowfruitSource)
+        {
+            return;
+        }
+
+        var source = middleGlowfruitSource;
+        var anchoredPosition = source.anchoredPosition;
+        var canvas = source.GetComponentInParent<Canvas>();
+        var eventCamera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+            ? canvas.worldCamera
+            : null;
+        var screenPosition = RectTransformUtility.WorldToScreenPoint(
+            eventCamera,
+            source.position);
+        WritePlaybackRunLog(
+            $"GLOWFRUIT_POSITION phase={phase} frame={Time.frameCount} "
+            + $"elapsed={Time.unscaledTime:0.000} source={source.name} "
+            + $"anchored=({anchoredPosition.x:0.000},{anchoredPosition.y:0.000}) "
+            + $"screen=({screenPosition.x:0.0},{screenPosition.y:0.0})");
     }
 
     private bool TryReadGlowfruitSourceStarted(
