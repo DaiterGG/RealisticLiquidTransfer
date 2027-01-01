@@ -114,7 +114,9 @@ each frame, and verify the committed Biochem output:
 
 This Debian/Proton scenario builds and temporarily installs the debug-enabled mod and recorder,
 opens the Basic Training Glowfruit recipe, starts the real crafting minigame, injects a right-click
-at the center Glowfruit source, and commits the result. The per-process run log records each source's
+at the center Glowfruit source, confirms that exact source through the minigame's test activation
+hook (so background window input cannot silently miss it), and commits the result. The per-process
+run log records each source's
 anchored and screen position with its Unity frame/time, plus spawned/retained liquid and final
 inventory Biochem. The runner prints the log path, sample count, first/last positions, and craft
 result. It requires the mounted Casualties: Unknown game install, BepInEx, .NET SDK, Steam Proton,

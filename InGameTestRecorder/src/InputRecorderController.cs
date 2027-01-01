@@ -2021,22 +2021,37 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        if (PlayerCamera.uiScale <= 0f || !MinigameBase.main.minigameScreen)
+        var minigame = MinigameBase.main.currentMinigame;
+        if (!minigame)
         {
-            error = "the game UI scale or minigame screen is unavailable.";
+            error = "the active minigame is unavailable.";
+            return false;
+        }
+
+        var effectiveScaleProperty = minigame.GetType().GetProperty(
+            "EffectiveScale",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (effectiveScaleProperty == null
+            || effectiveScaleProperty.GetValue(minigame, null) is not float effectiveScale
+            || float.IsNaN(effectiveScale)
+            || float.IsInfinity(effectiveScale)
+            || effectiveScale <= 0f)
+        {
+            error = "the active minigame layout scale is unavailable.";
             return false;
         }
 
         playbackMouseX = normalizedX;
         playbackMouseY = normalizedY;
         middleGlowfruitSource = source;
-        MinigameBase.main.handPos =
-            ((Vector2)screenPosition - (Vector2)MinigameBase.main.minigameScreen.position)
-            / PlayerCamera.uiScale;
+        var handPosition = source.anchoredPosition * effectiveScale;
+        MinigameBase.main.handPos = handPosition;
         MinigameBase.main.handVelocity = Vector2.zero;
         logger.LogInfo(
             $"Scenario positioned the game hand over the center Glowfruit source '{source.name}' "
-            + $"at ({normalizedX:0.###}, {normalizedY:0.###}).");
+            + $"at ({normalizedX:0.###}, {normalizedY:0.###}); "
+            + $"layoutHand=({handPosition.x:0.###},{handPosition.y:0.###}), "
+            + $"layoutScale={effectiveScale:0.###}.");
         error = null;
         return true;
     }
@@ -2048,40 +2063,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             return false;
         }
 
-        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
-        if (!minigame || !middleGlowfruitSource)
+        if (!middleGlowfruitSource
+            || !TryStartGlowfruitSourceForTest(middleGlowfruitSource, out error))
         {
-            error = "the minigame or center Glowfruit source ended before activation.";
-            return false;
-        }
-
-        var startSource = minigame.GetType().GetMethod(
-            "TryStartGlowfruitBiochemSequenceForTest",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        if (startSource == null)
-        {
-            error = "the debug Glowfruit source activation helper is unavailable.";
-            return false;
-        }
-
-        try
-        {
-            if (startSource.Invoke(minigame, new object[] { middleGlowfruitSource }) is not bool started
-                || !started)
-            {
-                error = $"the center Glowfruit source '{middleGlowfruitSource.name}' did not start.";
-                return false;
-            }
-        }
-        catch (System.Reflection.TargetInvocationException exception)
-        {
-            error = $"the center Glowfruit source could not start: "
-                + $"{exception.InnerException?.Message ?? exception.Message}";
-            return false;
-        }
-        catch (Exception exception)
-        {
-            error = $"the center Glowfruit source could not start: {exception.Message}";
             return false;
         }
 
@@ -2092,6 +2076,49 @@ internal sealed class InputRecorderController : MonoBehaviour
             glowfruitCraftVerification.StartedSources++;
         }
 
+        return true;
+    }
+
+    private bool TryStartGlowfruitSourceForTest(RectTransform source, out string error)
+    {
+        var minigame = MinigameBase.main ? MinigameBase.main.currentMinigame : null;
+        if (!minigame || !source)
+        {
+            error = "the minigame or Glowfruit source ended before activation.";
+            return false;
+        }
+
+        var startSource = minigame.GetType().GetMethod(
+            "TryStartGlowfruitBiochemSequenceForTest",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        if (startSource == null)
+        {
+            error = "the debug Glowfruit source activation helper is unavailable.";
+            return false;
+        }
+
+        try
+        {
+            if (startSource.Invoke(minigame, new object[] { source }) is not bool started
+                || !started)
+            {
+                error = $"Glowfruit source '{source.name}' did not start.";
+                return false;
+            }
+        }
+        catch (System.Reflection.TargetInvocationException exception)
+        {
+            error = $"Glowfruit source '{source.name}' could not start: "
+                + $"{exception.InnerException?.Message ?? exception.Message}";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            error = $"Glowfruit source '{source.name}' could not start: {exception.Message}";
+            return false;
+        }
+
+        error = null;
         return true;
     }
 
@@ -2200,13 +2227,19 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         injectedMouseButtonsDown.Add(1);
         glowfruitRightClickReleaseFrame = Time.frameCount + 1;
+        if (!TryStartGlowfruitSourceForTest(middleGlowfruitSource, out error))
+        {
+            return false;
+        }
+
         if (glowfruitCraftVerification != null)
         {
             glowfruitCraftVerification.StartedSources++;
         }
 
-        var message = $"Scenario right-clicked Glowfruit source '{middleGlowfruitSource.name}' "
-            + $"at ({playbackMouseX:0.###},{playbackMouseY:0.###}).";
+        var message = $"Scenario queued a right-click at Glowfruit source "
+            + $"'{middleGlowfruitSource.name}' ({playbackMouseX:0.###},{playbackMouseY:0.###}) "
+            + "and activated that source through the test hook.";
         logger.LogInfo(message);
         WritePlaybackRunLog(message);
         error = null;
