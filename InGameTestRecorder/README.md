@@ -105,6 +105,21 @@ between two soda cans; those are closed without committing liquid as well. The P
 under `Application.persistentDataPath/InGameTestRecorder/Captures`, and the runner restores the
 game's saved display settings and plugin filenames after the game exits.
 
+To exercise an actual right-click on a Glowfruit in the crafting minigame, trace its UI position
+each frame, and verify the committed Biochem output:
+
+```bash
+./InGameTestRecorder/RunTutorialGlowfruitClickPositionScenario.sh
+```
+
+This Debian/Proton scenario builds and temporarily installs the debug-enabled mod and recorder,
+opens the Basic Training Glowfruit recipe, starts the real crafting minigame, injects a right-click
+at the center Glowfruit source, and commits the result. The per-process run log records each source's
+anchored and screen position with its Unity frame/time, plus spawned/retained liquid and final
+inventory Biochem. The runner prints the log path, sample count, first/last positions, and craft
+result. It requires the mounted Casualties: Unknown game install, BepInEx, .NET SDK, Steam Proton,
+and the configured Steam compatibility prefix; pass `--game-path` if the game is installed elsewhere.
+
 For the equivalent single-player Basic Training run, without starting a multiplayer host:
 
 ```bash

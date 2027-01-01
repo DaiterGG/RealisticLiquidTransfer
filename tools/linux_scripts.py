@@ -30,6 +30,9 @@ UPDATES_PER_SECOND = 60
 DEFAULT_UPDATE_BUDGET = 240 * UPDATES_PER_SECOND
 UNRESPONSIVE_GAME_STALL_SECONDS = 900
 UPDATE_COUNT_PATTERN = re.compile(r"(?:UPDATE_COUNT|frameCount)=(\d+)")
+GLOWFRUIT_CLICK_POSITION_SCENARIO = "tutorial-glowfruit-click-position"
+
+
 def fail(message: str, code: int = 1) -> None:
     print(message, file=sys.stderr)
     raise SystemExit(code)
@@ -373,6 +376,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "update_budget": 1000 * UPDATES_PER_SECOND},
     "RunTutorialGroundGlowfruitDeletionScenario": {
         "scenario": "tutorial-ground-glowfruit-deleted", "ground_deletion": True},
+    "RunTutorialGlowfruitClickPositionScenario": {
+        "scenario": GLOWFRUIT_CLICK_POSITION_SCENARIO},
     "RunTutorialLiquidDrainScenario": {"scenario": "tutorial-liquid-drain-transfer"},
     "RunTutorialLiquidReceiverDeletionScenario": {"scenario": "tutorial-liquid-receiver-deletion"},
     "RunTutorialLiquidSourceDeletionScenario": {"scenario": "tutorial-liquid-source-deletion"},
@@ -535,6 +540,33 @@ def scenario_from_wrapper(wrapper: str, argv: list[str]) -> None:
             else configured_budget)
     config["disable_qol"] = bool(config.get("disable_qol")) or args.disable_qol
     run_craft(config)
+
+
+def show_glowfruit_click_position_result(scenario: str, started: float) -> None:
+    if scenario != GLOWFRUIT_CLICK_POSITION_SCENARIO:
+        return
+    run_log = find_run_log(scenario, started)
+    if not run_log:
+        print("Glowfruit position trace log was not found in the Proton prefix.")
+        return
+
+    try:
+        lines = run_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exception:
+        print(f"Could not read Glowfruit position/outcome log: {exception}")
+        return
+    trace_lines = [line for line in lines if "GLOWFRUIT_POSITION frame=" in line]
+    print(f"Glowfruit position/outcome log: {run_log}")
+    print(f"Glowfruit position samples: {len(trace_lines)}")
+    if trace_lines:
+        print(f"First position: {trace_lines[0]}")
+        print(f"Last position:  {trace_lines[-1]}")
+    for line in lines:
+        if any(marker in line for marker in (
+                "Captured Glowfruit outcomes:",
+                "Verified Glowfruit craft results:",
+                "RESULT=")):
+            print(line)
 
 
 def run_craft(config: dict[str, Any]) -> None:
@@ -753,6 +785,7 @@ def run_craft(config: dict[str, Any]) -> None:
             print(f"Host/client run logs: {run_dir}")
         else:
             show_relevant_logs(main_log, newest_debug_log(game, started))
+            show_glowfruit_click_position_result(scenario, started)
     finally:
         all_stopped = True
         if host_client and result == "completed" and client_signal and host_signal:

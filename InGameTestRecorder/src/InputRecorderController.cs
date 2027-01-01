@@ -104,6 +104,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private const int StartMinibarrelSourceTransfer = 72;
     private const int StartFunnelTransfer = 73;
     private const int StartSodaCanTransfer = 74;
+    private const int TrackGlowfruitPositions = 75;
+    private const int ClickMiddleGlowfruitWithInput = 76;
     private const string LiquidTransferMinigameTypeName = "LiquidTransferMinigame";
     private const string CraftingDisabledScenarioName = "nonsteam-host-crafting-disabled";
     private const int WindowWidth = 640;
@@ -218,6 +220,8 @@ internal sealed class InputRecorderController : MonoBehaviour
     private GlowfruitCraftVerification glowfruitCraftVerification;
     private bool multiGlowfruitCraftLoadoutPrepared;
     private bool groundGlowfruitDeletionLoadoutPrepared;
+    private bool glowfruitPositionTraceActive;
+    private int glowfruitRightClickReleaseFrame = -1;
 
     internal bool IsBusy => recordingScenario != null || playbackScenario != null;
 
@@ -340,6 +344,17 @@ internal sealed class InputRecorderController : MonoBehaviour
 
         if (playbackScenario != null)
         {
+            if (glowfruitRightClickReleaseFrame >= 0
+                && Time.frameCount >= glowfruitRightClickReleaseFrame)
+            {
+                if (!ReleaseGlowfruitRightClick(out var releaseError))
+                {
+                    StopPlayback($"Replay failed: {releaseError}", true);
+                    return;
+                }
+            }
+
+            TraceGlowfruitPositions();
             if (!unattendedTestMode
                 && Input.GetKeyDown(KeyCode.F10)
                 && IsControlPressed())
@@ -1571,6 +1586,30 @@ internal sealed class InputRecorderController : MonoBehaviour
                 continue;
             }
 
+            if (inputEvent.type == TrackGlowfruitPositions)
+            {
+                if (!StartGlowfruitPositionTrace(out var traceError))
+                {
+                    StopPlayback($"Replay failed: {traceError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
+            if (inputEvent.type == ClickMiddleGlowfruitWithInput)
+            {
+                if (!TryClickMiddleGlowfruitWithInput(out var clickError))
+                {
+                    StopPlayback($"Replay failed: {clickError}", true);
+                    return;
+                }
+
+                playbackEventIndex++;
+                continue;
+            }
+
             if (inputEvent.type == ClickMiddleGlowfruit)
             {
                 if (!ClickMiddleGlowfruitSource(out var clickError))
@@ -2053,6 +2092,146 @@ internal sealed class InputRecorderController : MonoBehaviour
             glowfruitCraftVerification.StartedSources++;
         }
 
+        return true;
+    }
+
+    private bool StartGlowfruitPositionTrace(out string error)
+    {
+        if (!IsLiquidTransferMinigameOpen() || !MinigameBase.main.spawnedMiniGame)
+        {
+            error = "the Glowfruit crafting minigame is not open.";
+            return false;
+        }
+
+        var sourceCount = MinigameBase.main.spawnedMiniGame
+            .GetComponentsInChildren<RectTransform>(true)
+            .Count(transform =>
+                transform.gameObject.activeInHierarchy
+                && IsGlowfruitSourceTransformName(transform.name));
+        if (sourceCount == 0)
+        {
+            error = "no active Glowfruit source containers were found to trace.";
+            return false;
+        }
+
+        glowfruitPositionTraceActive = true;
+        WritePlaybackRunLog($"GLOWFRUIT_POSITION_TRACE=started sources={sourceCount}");
+        logger.LogInfo($"Scenario started Glowfruit position tracing for {sourceCount} source(s).");
+        error = null;
+        return true;
+    }
+
+    private void TraceGlowfruitPositions()
+    {
+        if (!glowfruitPositionTraceActive)
+        {
+            return;
+        }
+
+        var minigameRoot = MinigameBase.main
+            ? MinigameBase.main.spawnedMiniGame
+            : null;
+        if (!IsLiquidTransferMinigameOpen() || !minigameRoot)
+        {
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_POSITION_TRACE=closed frame={Time.frameCount} "
+                + $"elapsed={Time.unscaledTime:0.000}");
+            glowfruitPositionTraceActive = false;
+            return;
+        }
+
+        var sourceCount = 0;
+        foreach (var source in minigameRoot.GetComponentsInChildren<RectTransform>(true))
+        {
+            if (!source.gameObject.activeInHierarchy
+                || !IsGlowfruitSourceTransformName(source.name))
+            {
+                continue;
+            }
+
+            var anchoredPosition = source.anchoredPosition;
+            var canvas = source.GetComponentInParent<Canvas>();
+            var eventCamera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.worldCamera
+                : null;
+            var screenPosition = RectTransformUtility.WorldToScreenPoint(
+                eventCamera,
+                source.position);
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_POSITION frame={Time.frameCount} "
+                + $"elapsed={Time.unscaledTime:0.000} source={source.name} "
+                + $"anchored=({anchoredPosition.x:0.000},{anchoredPosition.y:0.000}) "
+                + $"screen=({screenPosition.x:0.0},{screenPosition.y:0.0})");
+            sourceCount++;
+        }
+
+        if (sourceCount == 0)
+        {
+            WritePlaybackRunLog(
+                $"GLOWFRUIT_POSITION frame={Time.frameCount} "
+                + $"elapsed={Time.unscaledTime:0.000} source=none");
+        }
+    }
+
+    private bool TryClickMiddleGlowfruitWithInput(out string error)
+    {
+        if (!MovePointerToMiddleGlowfruit(out error))
+        {
+            return false;
+        }
+
+        if (!middleGlowfruitSource
+            || !NativeInput.PostMouseButton(
+                playbackWindow,
+                1,
+                true,
+                GetInjectedMouseButtonMask() | GetMouseButtonMask(1),
+                playbackMouseX,
+                playbackMouseY,
+                out error))
+        {
+            if (string.IsNullOrEmpty(error))
+            {
+                error = "the Glowfruit source could not receive a right-click.";
+            }
+
+            return false;
+        }
+
+        injectedMouseButtonsDown.Add(1);
+        glowfruitRightClickReleaseFrame = Time.frameCount + 1;
+        if (glowfruitCraftVerification != null)
+        {
+            glowfruitCraftVerification.StartedSources++;
+        }
+
+        var message = $"Scenario right-clicked Glowfruit source '{middleGlowfruitSource.name}' "
+            + $"at ({playbackMouseX:0.###},{playbackMouseY:0.###}).";
+        logger.LogInfo(message);
+        WritePlaybackRunLog(message);
+        error = null;
+        return true;
+    }
+
+    private bool ReleaseGlowfruitRightClick(out string error)
+    {
+        var buttonMask = GetInjectedMouseButtonMask() & ~GetMouseButtonMask(1);
+        if (!NativeInput.PostMouseButton(
+            playbackWindow,
+            1,
+            false,
+            buttonMask,
+            playbackMouseX,
+            playbackMouseY,
+            out error))
+        {
+            return false;
+        }
+
+        injectedMouseButtonsDown.Remove(1);
+        glowfruitRightClickReleaseFrame = -1;
+        WritePlaybackRunLog($"Released Glowfruit source right-click at frame={Time.frameCount}.");
+        error = null;
         return true;
     }
 
@@ -7319,6 +7498,8 @@ internal sealed class InputRecorderController : MonoBehaviour
         playbackScenario = null;
         playbackEventIndex = 0;
         waitingForCondition = false;
+        glowfruitPositionTraceActive = false;
+        glowfruitRightClickReleaseFrame = -1;
         playbackWindow = IntPtr.Zero;
         if (panel)
         {
@@ -7840,6 +8021,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed:
             case MoveToMiddleGlowfruit:
             case ClickMiddleGlowfruit:
+            case TrackGlowfruitPositions:
+            case ClickMiddleGlowfruitWithInput:
             case FinishLiquidTransferMinigame:
             case PrepareGlowfruitCraftLoadout:
             case PrepareCerealDirectLoadout:
@@ -7974,6 +8157,8 @@ internal sealed class InputRecorderController : MonoBehaviour
             case WaitForLiquidTransferMinigameClosed: return "wait-liquid-transfer-minigame-closed";
             case MoveToMiddleGlowfruit: return "move-to-middle-glowfruit";
             case ClickMiddleGlowfruit: return "click-middle-glowfruit";
+            case TrackGlowfruitPositions: return "track-glowfruit-positions";
+            case ClickMiddleGlowfruitWithInput: return "click-middle-glowfruit-with-input";
             case PrepareCerealDirectLoadout: return "prepare-cereal-direct-loadout";
             case PrepareCerealIntermediateLoadout: return "prepare-cereal-intermediate-loadout";
             case PrepareMultiGlowfruitCraftLoadout: return "prepare-multi-glowfruit-craft-loadout";
@@ -8061,6 +8246,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             case "wait-liquid-transfer-minigame-closed": type = WaitForLiquidTransferMinigameClosed; return true;
             case "move-to-middle-glowfruit": type = MoveToMiddleGlowfruit; return true;
             case "click-middle-glowfruit": type = ClickMiddleGlowfruit; return true;
+            case "track-glowfruit-positions": type = TrackGlowfruitPositions; return true;
+            case "click-middle-glowfruit-with-input":
+                type = ClickMiddleGlowfruitWithInput;
+                return true;
             case "prepare-cereal-direct-loadout": type = PrepareCerealDirectLoadout; return true;
             case "prepare-cereal-intermediate-loadout":
                 type = PrepareCerealIntermediateLoadout;
