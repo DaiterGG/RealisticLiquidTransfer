@@ -7699,6 +7699,8 @@ internal sealed class InputRecorderController : MonoBehaviour
                 && inputEvent.type != WaitForLiquidTransferMinigameClosed
                 && inputEvent.type != MoveToMiddleGlowfruit
                 && inputEvent.type != ClickMiddleGlowfruit
+                && inputEvent.type != TrackGlowfruitPositions
+                && inputEvent.type != ClickMiddleGlowfruitWithInput
                 && inputEvent.type != FinishLiquidTransferMinigame
                 && inputEvent.type != PrepareGlowfruitCraftLoadout
                 && inputEvent.type != PrepareCerealDirectLoadout
