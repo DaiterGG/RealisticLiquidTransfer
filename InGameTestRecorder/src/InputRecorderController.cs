@@ -2073,7 +2073,9 @@ internal sealed class InputRecorderController : MonoBehaviour
             normalizedX,
             normalizedY,
             GetInjectedMouseButtonMask(),
-            out error))
+            out error,
+            out var clientSize,
+            out var cursorScreenPosition))
         {
             return false;
         }
@@ -2088,7 +2090,10 @@ internal sealed class InputRecorderController : MonoBehaviour
             + $"expectedHand=({handPosition.x:0.###},{handPosition.y:0.###}), "
             + $"layoutTarget=({targetLayoutPosition.x:0.###},{targetLayoutPosition.y:0.###}), "
             + $"source=({source.anchoredPosition.x:0.###},{source.anchoredPosition.y:0.###}), "
-            + $"mappingError={sourceMappingError:0.###}, scale={effectiveScale:0.###}.");
+            + $"mappingError={sourceMappingError:0.###}, scale={effectiveScale:0.###}, "
+            + $"gameScreen={Screen.width}x{Screen.height}, "
+            + $"windowClient={clientSize.x:0}x{clientSize.y:0}, "
+            + $"cursorScreen=({cursorScreenPosition.x:0},{cursorScreenPosition.y:0}).");
         error = null;
         return true;
     }
@@ -8864,6 +8869,27 @@ internal sealed class InputRecorderController : MonoBehaviour
             int buttonMask,
             out string error)
         {
+            return PostMouseMove(
+                window,
+                normalizedX,
+                normalizedY,
+                buttonMask,
+                out error,
+                out _,
+                out _);
+        }
+
+        internal static bool PostMouseMove(
+            IntPtr window,
+            float normalizedX,
+            float normalizedY,
+            int buttonMask,
+            out string error,
+            out Vector2 clientSize,
+            out Vector2 cursorScreenPosition)
+        {
+            clientSize = Vector2.zero;
+            cursorScreenPosition = Vector2.zero;
             if (!GetClientRect(window, out var clientRect))
             {
                 error = $"Could not read the game window size (Win32 {Marshal.GetLastWin32Error()}).";
@@ -8872,8 +8898,25 @@ internal sealed class InputRecorderController : MonoBehaviour
 
             var width = clientRect.Right - clientRect.Left;
             var height = clientRect.Bottom - clientRect.Top;
+            clientSize = new Vector2(width, height);
             var x = Mathf.Clamp(Mathf.RoundToInt(normalizedX * width), 0, Math.Max(width - 1, 0));
             var y = Mathf.Clamp(Mathf.RoundToInt((1f - normalizedY) * height), 0, Math.Max(height - 1, 0));
+            var cursorPoint = new NativePoint { X = x, Y = y };
+            if (!ClientToScreen(window, ref cursorPoint))
+            {
+                error = $"Could not map game client coordinates to the Xvfb screen "
+                    + $"(Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            cursorScreenPosition = new Vector2(cursorPoint.X, cursorPoint.Y);
+            if (!SetCursorPos(cursorPoint.X, cursorPoint.Y))
+            {
+                error = $"Could not move the desktop pointer to the game window "
+                    + $"(Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
             if (!PostMessage(
                 window,
                 WindowMessageMouseMove,
@@ -8918,6 +8961,21 @@ internal sealed class InputRecorderController : MonoBehaviour
             var height = clientRect.Bottom - clientRect.Top;
             var x = Mathf.Clamp(Mathf.RoundToInt(normalizedX * width), 0, Math.Max(width - 1, 0));
             var y = Mathf.Clamp(Mathf.RoundToInt((1f - normalizedY) * height), 0, Math.Max(height - 1, 0));
+            var cursorPoint = new NativePoint { X = x, Y = y };
+            if (!ClientToScreen(window, ref cursorPoint))
+            {
+                error = $"Could not map game client coordinates to the desktop "
+                    + $"(Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            if (!SetCursorPos(cursorPoint.X, cursorPoint.Y))
+            {
+                error = $"Could not move the desktop pointer to the game window "
+                    + $"(Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
             if (!PostMessage(window, WindowMessageMouseMove, new IntPtr(buttonMask), MakeLParam(x, y))
                 || !PostMessage(window, message, new IntPtr(buttonMask), MakeLParam(x, y)))
             {
@@ -8964,6 +9022,12 @@ internal sealed class InputRecorderController : MonoBehaviour
         private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
 
         [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ClientToScreen(IntPtr window, ref NativePoint point);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetCursorPos(int x, int y);
+
+        [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(
             IntPtr window,
             IntPtr insertAfter,
@@ -8992,6 +9056,13 @@ internal sealed class InputRecorderController : MonoBehaviour
         private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr lParam);
 
         private delegate bool EnumWindowsCallback(IntPtr window, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeRect
