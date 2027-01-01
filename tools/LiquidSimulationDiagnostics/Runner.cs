@@ -15,6 +15,7 @@ public static class LiquidSimulationDiagnosticsRunner
     private const int SettlingWindowFrames = GameUpdatesPerSecond;
     private const float WaterBottleCapacity = 500f;
     private const float ReferenceCapacity = 250f;
+    private const string WaterOilDensitySortingScenario = "water-oil-density-sorting";
     private const float BottleMovementDurationSeconds = 8f;
     private const float MaximumSettledSpeed = 8f;
     private const float MiniBarrelCapacity = 5000f;
@@ -166,9 +167,10 @@ public static class LiquidSimulationDiagnosticsRunner
                 return;
             }
 
-            if (scenario == WaterOilDensitySwapVelocityScenario)
+            if (scenario == WaterOilDensitySwapVelocityScenario
+                || scenario == WaterOilDensitySortingScenario)
             {
-                RunWaterOilDensitySwapVelocityScenario();
+                RunWaterOilDensitySwapVelocityScenario(scenario);
                 return;
             }
 
@@ -2094,7 +2096,7 @@ public static class LiquidSimulationDiagnosticsRunner
         EditorApplication.Exit(exitCode);
     }
 
-    private static void RunWaterOilDensitySwapVelocityScenario()
+    private static void RunWaterOilDensitySwapVelocityScenario(string scenario)
     {
         GameObject screenObject = null;
         var exitCode = 0;
@@ -2125,8 +2127,7 @@ public static class LiquidSimulationDiagnosticsRunner
             };
             DebugLog.Sink = WriteLine;
             Plugin.LogSink = WriteLine;
-            WriteLine(
-                $"Scenario '{WaterOilDensitySwapVelocityScenario}' started at {DateTime.Now:O}.");
+            WriteLine($"Scenario '{scenario}' started at {DateTime.Now:O}.");
 
             var referenceArea = EstimateArea(referenceBoundary.WallCenterlinePoints);
             var bottleArea = EstimateArea(bottleBoundary.WallCenterlinePoints);

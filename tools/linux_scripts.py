@@ -1084,6 +1084,7 @@ def show_relevant_logs(main_log: Path, debug_log: Path | None) -> None:
 
 DIAGNOSTIC_SCENARIOS = [
     "water-bottle-single-drop",
+    "water-oil-density-sorting",
     "water-oil-inverted-layer-swap-velocity",
     "water-bottle-stationary-250-drops",
     "drop-collision-assignment-groups",
