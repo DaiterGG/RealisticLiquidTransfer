@@ -1621,7 +1621,7 @@ internal sealed class InputRecorderController : MonoBehaviour
                 }
 
                 playbackEventIndex++;
-                continue;
+                return;
             }
 
             if (inputEvent.type == ClickMiddleGlowfruit)
